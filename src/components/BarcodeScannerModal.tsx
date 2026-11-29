@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Camera, AlertCircle, Scan, Volume2, Flashlight } from 'lucide-react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import { createScanConfirmer } from '../utils/barcodeValidate';
 
 interface BarcodeScannerModalProps {
   isOpen: boolean;
@@ -19,6 +20,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const [manualCode, setManualCode] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const scannerInstanceRef = useRef<Html5Qrcode | null>(null);
+  const confirmerRef = useRef(createScanConfirmer());
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
   const scannerDivId = 'reader-barcode-viewport';
 
   const playSuccessBeep = () => {
@@ -86,26 +90,48 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           Html5QrcodeSupportedFormats.QR_CODE,
         ],
         verbose: false,
+        // المحرك الأصلي للمتصفح (أدق وأسرع بكثير على أندرويد) عند توفره
+        useBarCodeDetectorIfSupported: true,
       });
+      confirmerRef.current.reset();
 
       scannerInstanceRef.current = html5QrCode;
 
-      const config = {
-        fps: 12,
-        qrbox: { width: 260, height: 180 },
-        aspectRatio: 1.0,
+      const config: any = {
+        fps: 15,
+        // مستطيل عريض يناسب الباركود الخطي (بدل مربع صغير يقصّ الصورة)
+        qrbox: (vw: number, vh: number) => ({
+          width: Math.floor(Math.min(vw * 0.92, 520)),
+          height: Math.floor(Math.min(vh * 0.46, 260)),
+        }),
+        // دقة عالية وتركيز تلقائي مستمر: السبب الأول للقراءة الخاطئة هو صورة منخفضة الدقة/غير واضحة
+        videoConstraints: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          advanced: [{ focusMode: 'continuous' }],
+        },
       };
 
       await html5QrCode.start(
         { facingMode: 'environment' },
         config,
-        (decodedText) => {
-          handleDetected(decodedText);
+        (decodedText, result: any) => {
+          const fmt: string | undefined = result?.result?.format?.formatName;
+          if (confirmerRef.current.feed(decodedText.trim(), fmt)) {
+            handleDetected(decodedText);
+          }
         },
         () => {
           // ignore scan frame misses
         }
       );
+      try {
+        const torch = html5QrCode.getRunningTrackCameraCapabilities().torchFeature();
+        setTorchSupported(!!torch.isSupported());
+      } catch {
+        setTorchSupported(false);
+      }
       setIsScanning(true);
     } catch (err: any) {
       console.warn('Camera scanner init error:', err);
@@ -130,6 +156,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       scannerInstanceRef.current = null;
     }
     setIsScanning(false);
+    setTorchOn(false);
+  };
+
+  const toggleTorch = async () => {
+    try {
+      const torch = scannerInstanceRef.current?.getRunningTrackCameraCapabilities().torchFeature();
+      if (!torch || !torch.isSupported()) return;
+      await torch.apply(!torchOn);
+      setTorchOn(!torchOn);
+    } catch {}
   };
 
   const handleDetected = (codeStr: string) => {
@@ -183,7 +219,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             <div id={scannerDivId} className="w-full h-full overflow-hidden" />
 
             {/* Scanning guide overlay */}
-            <div className="absolute inset-6 border-2 border-dashed border-emerald-400/60 rounded-xl pointer-events-none flex flex-col items-center justify-center">
+            <div className="absolute inset-x-[4%] top-[27%] bottom-[27%] border-2 border-dashed border-emerald-400/60 rounded-xl pointer-events-none flex flex-col items-center justify-center">
               <div className="w-full h-0.5 bg-emerald-400 shadow-[0_0_10px_#34d399] animate-pulse"></div>
             </div>
 
@@ -203,7 +239,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between w-full mt-2.5 px-1 text-[11px] text-slate-400">
-            <span>وجّه كاميرا الهاتف نحو باركود الصنف</span>
+            <span>اجعل الباركود داخل المستطيل وثبّت الهاتف قليلاً</span>
+            {torchSupported && (
+              <button type="button" onClick={toggleTorch} className={`px-2 py-1 rounded-lg border text-[11px] flex items-center gap-1 cursor-pointer ${torchOn ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'border-slate-600 text-slate-300'}`}>
+                <Flashlight className="w-3.5 h-3.5" /> {torchOn ? 'إطفاء الفلاش' : 'فلاش'}
+              </button>
+            )}
             <span className="flex items-center gap-1 text-emerald-400 font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
               مسح مباشر
