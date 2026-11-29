@@ -8,6 +8,8 @@ import CustomerWhatsAppModal from './CustomerWhatsAppModal';
 import CustomerStatementPrint from './CustomerStatementPrint';
 import OverdueRemindersModal from './OverdueRemindersModal';
 import { Customer, Invoice, PaymentRecord } from '../types';
+import { DateTimeField } from './DateTimeField';
+import { inDateTimeRange } from '../utils/dateTime';
 import { 
   Users, 
   Search, 
@@ -84,15 +86,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     if (!periodFrom && !periodTo) return true;
     const d = new Date(iso);
     if (isNaN(d.getTime())) return true;
-    if (periodFrom) {
-      const [y, m, dd] = periodFrom.split('-').map(Number);
-      if (d < new Date(y, m - 1, dd, 0, 0, 0, 0)) return false;
-    }
-    if (periodTo) {
-      const [y, m, dd] = periodTo.split('-').map(Number);
-      if (d > new Date(y, m - 1, dd, 23, 59, 59, 999)) return false;
-    }
-    return true;
+    return inDateTimeRange(d, periodFrom, periodTo);
   };
   const periodActive = !!(periodFrom || periodTo);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -322,10 +316,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
         <button type="button" data-testid="open-overdue" onClick={() => setShowOverdue(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white cursor-pointer">⏰ تذكير المتأخرين</button>
         <div className="text-xs font-bold text-slate-700 self-center">📅 الديون والقوائم حسب الفترة:</div>
         <label className="text-[11px] font-bold text-slate-600">من تاريخ
-          <input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+          <DateTimeField value={periodFrom} onChange={setPeriodFrom} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
         </label>
         <label className="text-[11px] font-bold text-slate-600">إلى تاريخ
-          <input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+          <DateTimeField value={periodTo} onChange={setPeriodTo} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
         </label>
         {periodActive && (
           <button type="button" onClick={() => { setPeriodFrom(''); setPeriodTo(''); }} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200">
@@ -615,10 +609,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
               {/* فترة الكشف + زر المواد المشتراة */}
               <div className="flex flex-wrap items-end gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
                 <label className="text-[11px] font-bold text-slate-600">من تاريخ
-                  <input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
+                  <DateTimeField value={periodFrom} onChange={setPeriodFrom} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
                 </label>
                 <label className="text-[11px] font-bold text-slate-600">إلى تاريخ
-                  <input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
+                  <DateTimeField value={periodTo} onChange={setPeriodTo} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
                 </label>
                 {periodActive && (
                   <button type="button" onClick={() => { setPeriodFrom(''); setPeriodTo(''); }} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700">

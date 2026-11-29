@@ -7,8 +7,8 @@ export const inPeriod = (iso: string, f: PeriodFilter, from = '', to = ''): bool
   const dt = new Date(y, m - 1, d, 12, 0, 0);
   const now = new Date();
   if (f === 'custom') {
-    if (from) { const [fy, fm, fd] = from.split('-').map(Number); if (dt < new Date(fy, fm - 1, fd, 0, 0, 0)) return false; }
-    if (to) { const [ty, tm, td] = to.split('-').map(Number); if (dt > new Date(ty, tm - 1, td, 23, 59, 59)) return false; }
+    if (from) { const [fy, fm, fd] = from.slice(0, 10).split('-').map(Number); if (dt < new Date(fy, fm - 1, fd, 0, 0, 0)) return false; }
+    if (to) { const [ty, tm, td] = to.slice(0, 10).split('-').map(Number); if (dt > new Date(ty, tm - 1, td, 23, 59, 59)) return false; }
     return true;
   }
   if (f === 'today') return dt.toDateString() === now.toDateString();

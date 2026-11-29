@@ -3,6 +3,8 @@ import { soldPieces } from '../utils/soldPieces';
 import { inPeriod } from '../utils/expenses';
 import { ReportsInsights } from './ReportsInsights';
 import { useApp } from '../context/AppContext';
+import { DateTimeField } from './DateTimeField';
+import { inDateTimeRange } from '../utils/dateTime';
 import { 
   TrendingUp, 
   DollarSign, 
@@ -62,15 +64,7 @@ export const ReportsView: React.FC = () => {
       const invDate = new Date(inv.date);
       if (timeFilter === 'custom') {
         // من بداية يوم "من" إلى نهاية يوم "إلى" (بالتوقيت المحلي)، وأي طرف فارغ = مفتوح
-        if (fromDate) {
-          const [y, m, d] = fromDate.split('-').map(Number);
-          if (invDate < new Date(y, m - 1, d, 0, 0, 0, 0)) return false;
-        }
-        if (toDate) {
-          const [y, m, d] = toDate.split('-').map(Number);
-          if (invDate > new Date(y, m - 1, d, 23, 59, 59, 999)) return false;
-        }
-        return true;
+        return inDateTimeRange(invDate, fromDate, toDate);
       }
       if (timeFilter === 'today') {
         return invDate.toDateString() === now.toDateString();
@@ -221,21 +215,19 @@ export const ReportsView: React.FC = () => {
         <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700">
           <label className="flex items-center gap-2">
             من تاريخ
-            <input
-              type="date"
+            <DateTimeField
               value={fromDate}
               max={toDate || undefined}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={setFromDate}
               className="border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-900"
             />
           </label>
           <label className="flex items-center gap-2">
             إلى تاريخ
-            <input
-              type="date"
+            <DateTimeField
               value={toDate}
               min={fromDate || undefined}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={setToDate}
               className="border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-900"
             />
           </label>

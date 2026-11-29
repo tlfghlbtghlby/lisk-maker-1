@@ -6,6 +6,8 @@ import { readBackupFileText } from '../utils/backupFile';
 import { archiveGetAll } from '../utils/invoiceArchive';
 import { InvoicePrintModal } from './InvoicePrintModal';
 
+import { DateTimeField } from './DateTimeField';
+import { inDateTimeRange } from '../utils/dateTime';
 /** تصفح أو استعادة الفواتير فقط من ملف نسخة قديمة (.json/.gz) أو من الأرشيف المحلي. */
 export const InvoiceArchiveModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { invoices, formatMoney, restoreInvoicesFromBackup } = useApp() as any;
@@ -72,9 +74,7 @@ export const InvoiceArchiveModal: React.FC<{ onClose: () => void }> = ({ onClose
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return list.filter((i) => {
-      const d = String(i.date || i.createdAt || '').slice(0, 10);
-      if (from && d < from) return false;
-      if (to && d > to) return false;
+      if ((from || to) && !inDateTimeRange(String(i.date || i.createdAt || ''), from, to)) return false;
       if (!t) return true;
       return String(i.invoiceNumber || '').toLowerCase().includes(t) || String(i.customerName || '').toLowerCase().includes(t);
     });
@@ -117,8 +117,8 @@ export const InvoiceArchiveModal: React.FC<{ onClose: () => void }> = ({ onClose
         {list.length > 0 && (
           <div className="p-3 flex flex-wrap items-center gap-2 border-b border-slate-100 dark:border-slate-800">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث برقم القائمة أو اسم الزبون" className="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" />
-            <label className="text-[11px] text-slate-500">من <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="px-2 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" /></label>
-            <label className="text-[11px] text-slate-500">إلى <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="px-2 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" /></label>
+            <label className="text-[11px] text-slate-500">من <DateTimeField value={from} onChange={setFrom} className="px-2 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" /></label>
+            <label className="text-[11px] text-slate-500">إلى <DateTimeField value={to} onChange={setTo} className="px-2 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" /></label>
             {mode === 'restore' && (
               <>
                 <button type="button" data-testid="restore-selected" disabled={!picked.size} onClick={() => doRestore(list.filter((i) => picked.has(String(i.id))))} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer disabled:opacity-40">استعادة المحدد ({picked.size})</button>
