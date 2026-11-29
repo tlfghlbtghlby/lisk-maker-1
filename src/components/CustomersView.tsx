@@ -136,6 +136,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Filtered customers
+  const [custLimit, setCustLimit] = useState(60);
   const filteredCustomers = useMemo(() => {
     return customers.filter((cust) => {
       const q = searchQuery.toLowerCase().trim();
@@ -149,6 +150,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       return matchSearch && matchDebt;
     });
   }, [customers, searchQuery, filterDebtOnly]);
+  React.useEffect(() => { setCustLimit(60); }, [searchQuery, filterDebtOnly]);
+  const shownCustomers = filteredCustomers.length > custLimit ? filteredCustomers.slice(0, custLimit) : filteredCustomers;
 
   // Overall Debt KPI stats
   const totalMarketDebt = customers.reduce((sum, c) => sum + Math.max(0, c.totalDebt), 0);
@@ -413,7 +416,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                   </td>
                 </tr>
               ) : (
-                filteredCustomers.map((cust) => {
+                shownCustomers.map((cust) => {
                   const hasDebt = cust.totalDebt > 0;
                   const hasCredit = cust.totalDebt < 0;
                   return (
@@ -556,6 +559,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                     </tr>
                   );
                 })
+              )}
+              {filteredCustomers.length > custLimit && (
+                <tr>
+                  <td colSpan={6} className="py-3 text-center">
+                    <button onClick={() => setCustLimit((n) => n + 100)} className="px-5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">
+                      عرض المزيد ({filteredCustomers.length - custLimit} متبقي)
+                    </button>
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>

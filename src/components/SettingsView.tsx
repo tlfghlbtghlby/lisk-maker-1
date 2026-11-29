@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
-import QRCode from 'qrcode';
+import { QRCode } from '../utils/lazyQr';
 import { useApp } from '../context/AppContext';
 import { 
   ADMIN_EMAIL,

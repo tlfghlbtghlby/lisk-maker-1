@@ -16,8 +16,6 @@ import {
   Sparkles
 } from 'lucide-react';
 import PromoFooter from './PromoFooter';
-import { toPng } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { PartialReturnModal } from './PartialReturnModal';
@@ -237,6 +235,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     const margin = isThermal ? 2 : 5;
     const printWidth = pdfPageWidth - margin * 2;
 
+    const [{ toPng }, { jsPDF }] = await Promise.all([import('html-to-image'), import('jspdf')]);
     const pdf = new jsPDF({ 
       orientation: 'portrait', 
       unit: 'mm', 

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Camera, AlertCircle, Scan, Volume2, Flashlight } from 'lucide-react';
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import type { Html5Qrcode } from 'html5-qrcode';
 import { createScanConfirmer } from '../utils/barcodeValidate';
 
 interface BarcodeScannerModalProps {
@@ -79,6 +79,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         } catch (e) {}
       }
 
+      const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
       const html5QrCode = new Html5Qrcode(scannerDivId, {
         formatsToSupport: [
           Html5QrcodeSupportedFormats.EAN_13,
