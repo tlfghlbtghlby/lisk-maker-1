@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import QRCode from 'qrcode';
+import { QRCode } from '../utils/lazyQr';
 import { 
   QrCode as QrCodeIcon, 
   Copy, 

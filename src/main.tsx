@@ -1,3 +1,5 @@
+import { installIntlCache } from './utils/intlCache';
+installIntlCache();
 import {createRoot} from 'react-dom/client';
 import CustomerDisplay from './components/CustomerDisplay';
 import { isCustomerDisplayRoute } from './utils/customerDisplay';

@@ -1,6 +1,4 @@
 import { Customer, Invoice, PaymentRecord } from '../types';
-import { toPng } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 
 /** رقم دولي لواتساب (العراق افتراضياً) */
 export function normalizeWaPhone(raw?: string): string {
@@ -73,6 +71,7 @@ async function elementToPdf(el: HTMLElement): Promise<string> {
   try {
     try { await (document as any).fonts?.ready; } catch { /* ignore */ }
     // العنصر مخفي خارج الشاشة (left:-10000px) فتلتقطه المكتبة فارغاً؛ نلغي موضعه في النسخة الملتقطة فقط
+    const [{ toPng }, { jsPDF }] = await Promise.all([import('html-to-image'), import('jspdf')]);
     const dataUrl = await toPng(el, { pixelRatio: 2, backgroundColor: '#ffffff', cacheBust: true, style: { position: 'static', left: '0', top: '0' } });
     const img = new Image();
     img.src = dataUrl;

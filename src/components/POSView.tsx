@@ -2,7 +2,7 @@ import ReturnItemsModal from './ReturnItemsModal';
 import { matchAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
 import { isOverlayOpen } from '../utils/modalKeyGuard';
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import { dozenName } from '../utils/packLabel';
 import { useApp } from '../context/AppContext';
@@ -653,6 +653,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     ...(prodEdit ? { style: { outline: pDragOver === prod.id ? '2px solid #10b981' : '2px dashed #f59e0b', outlineOffset: 1, cursor: 'grab' } as React.CSSProperties } : {}),
   });
 
+  const deferredSearch = useDeferredValue(searchQuery);
   const filteredProducts = useMemo(() => {
     const seen = new Set<string>();
     return sortedAll.filter((prod) => {
@@ -660,7 +661,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       if (seen.has(prod.id)) return false;
       seen.add(prod.id);
       const matchCat = selectedCategory === 'all' || prod.category === selectedCategory;
-      const q = searchQuery.toLowerCase().trim();
+      const q = deferredSearch.toLowerCase().trim();
       const matchSearch =
         !q ||
         matchAr(prod.name, q) ||
@@ -668,7 +669,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         matchAr(prod.category, q);
       return matchCat && matchSearch;
     });
-  }, [sortedAll, selectedCategory, searchQuery]);
+  }, [sortedAll, selectedCategory, deferredSearch]);
 
   const [displayLimit, setDisplayLimit] = useState(48);
 
