@@ -1,5 +1,6 @@
 import type { InvoiceItem, Product, Promotion, StoreSettings } from '../types';
 
+import { rangeStart, rangeEnd } from './dateTime';
 export type PromoStatus = 'running' | 'scheduled' | 'expired' | 'paused';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -7,9 +8,10 @@ export const todayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth
 
 export function getPromoStatus(p: Promotion, now = new Date()): PromoStatus {
   if (!p.active) return 'paused';
-  const t = todayKey(now);
-  if (p.startDate && t < p.startDate) return 'scheduled';
-  if (p.endDate && t > p.endDate) return 'expired';
+  // التاريخ فقط = كل اليوم؛ ومع الساعة = بدقة الدقيقة
+  const s = rangeStart(p.startDate), e = rangeEnd(p.endDate);
+  if (s && now < s) return 'scheduled';
+  if (e && now > e) return 'expired';
   return 'running';
 }
 

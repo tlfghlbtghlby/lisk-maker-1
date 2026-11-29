@@ -1,5 +1,6 @@
 import type { Customer, Invoice, PaymentRecord } from '../types';
 
+import { rangeStart, rangeEnd } from './dateTime';
 export type StmtKind = 'invoice' | 'payment' | 'debt';
 export interface StmtRow {
   key: string;
@@ -24,10 +25,8 @@ export interface Statement {
 }
 
 const parseDay = (s: string, end: boolean): number | null => {
-  if (!s) return null;
-  const [y, m, d] = s.split('-').map(Number);
-  if (!y || !m || !d) return null;
-  return (end ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d, 0, 0, 0, 0)).getTime();
+  const d = end ? rangeEnd(s) : rangeStart(s); // يدعم التاريخ فقط أو التاريخ + الساعة
+  return d ? d.getTime() : null;
 };
 
 /**

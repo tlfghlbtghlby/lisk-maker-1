@@ -3,6 +3,8 @@ import { X, ArrowDownCircle, ArrowUpCircle, History } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Product } from '../types';
 
+import { DateTimeField } from './DateTimeField';
+import { dtDate, inDateTimeRange } from '../utils/dateTime';
 interface Props {
   product: Product;
   onClose: () => void;
@@ -101,9 +103,13 @@ export default function ProductMovementModal({ product, onClose }: Props) {
     const inRange = (iso: string) => {
       const k = dayKey(iso);
       if (!k) return true;
-      if (f && k < f) return false;
-      if (t && k > t) return false;
-      return true;
+      // سجلات بلا وقت فعلي (تقديرية): مقارنة باليوم فقط. وإلا مقارنة بالتاريخ والوقت
+      if (String(iso).length <= 10) {
+        if (f && k < dtDate(f)) return false;
+        if (t && k > dtDate(t)) return false;
+        return true;
+      }
+      return inDateTimeRange(iso, f, t);
     };
     const filtered = all.filter(r => inRange(r.date)).sort((a, b) => (a.date < b.date ? 1 : -1));
     const sum = (kinds: Row['kind'][]) => filtered.filter(r => kinds.includes(r.kind)).reduce((s, r) => s + r.qty, 0);
@@ -136,10 +142,10 @@ export default function ProductMovementModal({ product, onClose }: Props) {
         <div className="p-4 space-y-3 overflow-y-auto">
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-xs font-bold text-slate-600">من تاريخ
-              <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+              <DateTimeField value={fromDate} onChange={setFromDate} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
             </label>
             <label className="text-xs font-bold text-slate-600">إلى تاريخ
-              <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+              <DateTimeField value={toDate} onChange={setToDate} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
             </label>
             {(fromDate || toDate) && (
               <button onClick={() => { setFromDate(''); setToDate(''); }} className="text-xs font-bold px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">

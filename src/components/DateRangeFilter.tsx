@@ -1,5 +1,7 @@
 import React, { useCallback, useState } from 'react';
 
+import { DateTimeField } from './DateTimeField';
+import { inDateTimeRange } from '../utils/dateTime';
 export type DateFilterKey = 'today' | 'month' | 'year' | 'all' | 'custom';
 
 const LABELS: { key: DateFilterKey; label: string }[] = [
@@ -24,15 +26,7 @@ export function useDateRangeFilter(initial: DateFilterKey = 'all') {
     if (filter === 'today') return d.toDateString() === now.toDateString();
     if (filter === 'month') return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     if (filter === 'year') return d.getFullYear() === now.getFullYear();
-    if (from) {
-      const [y, m, dd] = from.split('-').map(Number);
-      if (d < new Date(y, m - 1, dd, 0, 0, 0, 0)) return false;
-    }
-    if (to) {
-      const [y, m, dd] = to.split('-').map(Number);
-      if (d > new Date(y, m - 1, dd, 23, 59, 59, 999)) return false;
-    }
-    return true;
+    return inDateTimeRange(d, from, to);
   }, [filter, from, to]);
 
   return { filter, setFilter, from, setFrom, to, setTo, matches };
@@ -61,21 +55,19 @@ export const DateRangeBar: React.FC<BarProps> = ({ state, className = '' }) => (
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700">
         <label className="flex items-center gap-1.5">
           من
-          <input
-            type="date"
+          <DateTimeField
             value={state.from}
             max={state.to || undefined}
-            onChange={e => state.setFrom(e.target.value)}
+            onChange={state.setFrom}
             className="border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-900"
           />
         </label>
         <label className="flex items-center gap-1.5">
           إلى
-          <input
-            type="date"
+          <DateTimeField
             value={state.to}
             min={state.from || undefined}
-            onChange={e => state.setTo(e.target.value)}
+            onChange={state.setTo}
             className="border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-900"
           />
         </label>

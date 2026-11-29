@@ -6,9 +6,11 @@ import { Customer } from '../types';
 import { buildStatement } from '../utils/customerStatement';
 import PromoFooter from './PromoFooter';
 
+import { DateTimeField } from './DateTimeField';
+import { fmtDT } from '../utils/dateTime';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDT = (v: string) => { const d = new Date(v); if (isNaN(d.getTime())) return ''; const p = (n: number) => String(n).padStart(2, '0'); const h = d.getHours() % 12 || 12; return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(h)}:${p(d.getMinutes())} ${d.getHours() < 12 ? 'ص' : 'م'}`; };
-const dayLabel = (s: string) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+const dayLabel = (s: string) => fmtDT(s);
 
 /** كشف حساب زبون قابل للطباعة (A4) حسب الفترة التي يحددها صاحب المحل. نفس ترويسة ورقة المبيعات. */
 export const CustomerStatementPrint: React.FC<{ customer: Customer; initialFrom?: string; initialTo?: string; onClose: () => void }> = ({ customer, initialFrom = '', initialTo = '', onClose }) => {
@@ -69,10 +71,10 @@ export const CustomerStatementPrint: React.FC<{ customer: Customer; initialFrom?
       <div className="print-modal-card bg-white rounded-2xl border border-slate-300 shadow-2xl max-w-4xl w-full max-h-[96vh] flex flex-col overflow-hidden">
         <div className="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-end gap-2 no-print">
           <label className="text-[11px] font-bold text-slate-600">من تاريخ
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" data-testid="stmt-from" />
+            <DateTimeField value={from} onChange={setFrom} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" testId="stmt-from" />
           </label>
           <label className="text-[11px] font-bold text-slate-600">إلى تاريخ
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" data-testid="stmt-to" />
+            <DateTimeField value={to} onChange={setTo} className="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" testId="stmt-to" />
           </label>
           <div className="flex flex-wrap gap-1">
             {([['month', 'هذا الشهر'], ['last', 'الشهر الماضي'], ['q', 'آخر 3 أشهر'], ['year', 'هذه السنة'], ['all', 'كل الفترة']] as const).map(([k, l]) => (

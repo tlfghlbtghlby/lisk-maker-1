@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext';
 import { SalesRep, Invoice } from '../types';
 import { RepTelegramModal, RepSettleModal } from './RepModals';
 import { computeRepEarnings } from '../utils/repEarnings';
+import { DateTimeField } from './DateTimeField';
+import { rangeStart, rangeEnd } from '../utils/dateTime';
 import { 
   Users, 
   UserPlus, 
@@ -195,8 +197,8 @@ export const SalesRepsView: React.FC<SalesRepsViewProps> = ({ onViewInvoice }) =
       start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0);
       end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
     } else if (dateFilter === 'custom' && customStartDate) {
-      start = new Date(customStartDate + 'T00:00:00');
-      end = customEndDate ? new Date(customEndDate + 'T23:59:59') : new Date();
+      start = rangeStart(customStartDate) || new Date(customStartDate + 'T00:00:00');
+      end = customEndDate ? (rangeEnd(customEndDate) as Date) : new Date();
     }
 
     return { start, end };
@@ -553,19 +555,17 @@ export const SalesRepsView: React.FC<SalesRepsViewProps> = ({ onViewInvoice }) =
           <div className="flex items-center gap-3 pt-2 border-t border-slate-100 flex-wrap">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
               <span>من:</span>
-              <input
-                type="date"
+              <DateTimeField
                 value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
+                onChange={setCustomStartDate}
                 className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs"
               />
             </div>
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
               <span>إلى:</span>
-              <input
-                type="date"
+              <DateTimeField
                 value={customEndDate}
-                onChange={(e) => setCustomEndDate(e.target.value)}
+                onChange={setCustomEndDate}
                 className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs"
               />
             </div>

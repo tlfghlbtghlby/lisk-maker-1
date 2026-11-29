@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Tag, Plus, Pause, Play, Pencil, Trash2, X, Search, Gift, Percent, CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Product, Promotion, PromotionKind } from '../types';
+import { DateTimeField } from './DateTimeField';
+import { fmtDT, rangeStart, rangeEnd } from '../utils/dateTime';
 import {
   PROMO_KIND_LABELS,
   describePromotion,
@@ -250,7 +252,7 @@ export function OffersView() {
       createdAt: promotions.find((p) => p.id === form.id)?.createdAt || now,
       updatedAt: now,
     };
-    if (base.startDate && base.endDate && base.endDate < base.startDate) {
+    if (base.startDate && base.endDate && (rangeEnd(base.endDate) as Date) < (rangeStart(base.startDate) as Date)) {
       return setError('تاريخ النهاية يجب أن يكون بعد تاريخ البداية.');
     }
     if (form.kind === 'discount' || form.kind === 'qty_discount') {
@@ -358,8 +360,8 @@ export function OffersView() {
                 </div>
                 <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                   <CalendarDays className="w-3.5 h-3.5" />
-                  {p.startDate ? `من ${p.startDate}` : 'من الآن'} ·{' '}
-                  {p.endDate ? `حتى ${p.endDate}` : 'حتى الإيقاف أو الحذف'}
+                  {p.startDate ? `من ${fmtDT(p.startDate)}` : 'من الآن'} ·{' '}
+                  {p.endDate ? `حتى ${fmtDT(p.endDate)}` : 'حتى الإيقاف أو الحذف'}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   <button
@@ -552,21 +554,19 @@ export function OffersView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">يبدأ من</label>
-                  <input
-                    type="date"
+                  <DateTimeField
                     value={form.startDate}
-                    onChange={(e) => set('startDate', e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900"
+                    onChange={(v) => set('startDate', v)}
+                    className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">ينتهي في (اختياري)</label>
-                  <input
-                    type="date"
+                  <DateTimeField
                     value={form.endDate}
                     min={form.startDate || undefined}
-                    onChange={(e) => set('endDate', e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900"
+                    onChange={(v) => set('endDate', v)}
+                    className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900"
                   />
                 </div>
               </div>
