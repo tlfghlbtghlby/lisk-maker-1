@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { updateClientAccount, getMainDocument } from '../supabase';
 import { makeShopClient, setShopCloudCfg, probeShopCloud } from '../utils/shopCloud';
 import { shopAdminCall, getAdminKey } from '../utils/shopCloudPush';
@@ -29,6 +29,14 @@ export default function ShopCloudAdmin({ client, onSaved }: { client: any; onSav
   const [token, setToken] = useState('');
   const uid: string = client.uid;
   const docId = `store_${uid}`;
+
+  // عرض الرمز المحفوظ لهذا المحل (يتطلب مفتاح الإدارة)
+  useEffect(() => {
+    let off = false;
+    if (getAdminKey().length < 16) return;
+    shopAdminCall({ action: 'get_token', uid }).then((r) => { if (!off && r?.accessToken) setToken(r.accessToken); }).catch(() => {});
+    return () => { off = true; };
+  }, [uid]);
 
   const persist = async (cloud: any) => {
     await updateClientAccount({ uid, cloud } as any);
@@ -141,10 +149,10 @@ export default function ShopCloudAdmin({ client, onSaved }: { client: any; onSav
     setBusy('tok'); setMsg(null);
     try {
       if (getAdminKey().length < 16) throw new Error('أدخل مفتاح الإدارة أولاً في صندوق «تعديلات سحابات المحلات» أعلى الجدول.');
-      if (remove) { await shopAdminCall({ action: 'delete_token', uid }); setMsg({ ok: true, text: 'حُذف رمز الوصول.' }); }
+      if (remove) { await shopAdminCall({ action: 'delete_token', uid }); setToken(''); setMsg({ ok: true, text: 'حُذف رمز الوصول.' }); }
       else {
         await shopAdminCall({ action: 'save_token', uid, accessToken: token.trim() });
-        setToken(''); setMsg({ ok: true, text: 'حُفظ رمز الوصول بعد التحقق منه ✅ — سيدخل هذا المحل في «رفع تعديلات السحابات».' });
+        setMsg({ ok: true, text: 'حُفظ رمز الوصول بعد التحقق منه ✅ — سيدخل هذا المحل في «رفع تعديلات السحابات».' });
       }
     } catch (e: any) { setMsg({ ok: false, text: e?.message || 'تعذر الحفظ' }); }
     setBusy('');
