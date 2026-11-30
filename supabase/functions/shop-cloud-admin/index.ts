@@ -112,6 +112,13 @@ Deno.serve(async (req) => {
       return json({ ok: true, ref });
     }
 
+    if (action === 'get_token') {
+      // يُرجع الرمز المحفوظ للمدير فقط (بعد التحقق من مفتاح الإدارة أعلاه) ليُعرض في خانة الرمز
+      const uid = String(body?.uid || '').slice(0, 120);
+      const { data } = await sb.from('shop_cloud_secrets').select('access_token,project_ref').eq('uid', uid).maybeSingle();
+      return json({ ok: true, accessToken: data?.access_token || '', ref: data?.project_ref || '' });
+    }
+
     if (action === 'delete_token') {
       const uid = String(body?.uid || '').slice(0, 120);
       await sb.from('shop_cloud_secrets').delete().eq('uid', uid);
