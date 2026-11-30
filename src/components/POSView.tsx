@@ -394,59 +394,65 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
-  const startSplitDrag = (ev: React.PointerEvent) => {
-    ev.preventDefault();
-    const wrap = splitWrapRef.current;
-    if (!wrap) return;
-    const rect = wrap.getBoundingClientRect();
-    const move = (e: PointerEvent) => {
-      const w = Math.round(e.clientX - rect.left - 6);
-      setCartWidth(Math.max(300, Math.min(w, rect.width - 360)));
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      document.body.style.userSelect = '';
-      document.body.style.cursor = '';
-      setCartWidth((cur) => {
-        try { if (cur) localStorage.setItem('pos_cart_width', String(cur)); } catch {}
-        return cur;
-      });
-    };
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'col-resize';
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
   // ارتفاع جهة القائمة (اليسرى) وتغيير حجمها من الحواف والزاوية
   const cartPanelRef = useRef<HTMLDivElement>(null);
   const cartInnerRef = useRef<HTMLDivElement>(null);
   const [cartHeight, setCartHeight] = useState<number | null>(() => {
     try { const v = parseInt(localStorage.getItem('pos_cart_height') || '', 10); return v >= 300 ? v : null; } catch { return null; }
   });
+  // سحب موحّد وثابت: التقاط المؤشر + تحديث مباشر للـDOM بدون إعادة رسم الشاشة، وحفظ الحجم عند الإفلات فقط
+  const lastPtrType = useRef<string>('mouse');
   const startCartResize = (ev: React.PointerEvent, mode: 'w' | 'h' | 'both') => {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     ev.preventDefault(); ev.stopPropagation();
-    const el = cartPanelRef.current; if (!el) return;
-    const r = el.getBoundingClientRect();
-    const sx = ev.clientX, sy = ev.clientY, sw = r.width, sh = (cartInnerRef.current || el).getBoundingClientRect().height;
-    const maxW = (splitWrapRef.current?.getBoundingClientRect().width || 1400) - 360;
-    const move = (e: PointerEvent) => {
-      if (mode !== 'h') setCartWidth(Math.max(300, Math.min(Math.round(sw + (sx - e.clientX)), maxW)));
-      if (mode !== 'w') setCartHeight(Math.max(300, Math.min(Math.round(sh + (e.clientY - sy)), 2400)));
+    lastPtrType.current = ev.pointerType;
+    const wrap = splitWrapRef.current, panel = cartPanelRef.current, inner = cartInnerRef.current;
+    if (!wrap || !panel) return;
+    const target = ev.currentTarget as HTMLElement;
+    const pid = ev.pointerId;
+    try { target.setPointerCapture(pid); } catch {}
+    const startX = ev.clientX, startY = ev.clientY;
+    const startW = panel.getBoundingClientRect().width;
+    const startH = (inner || panel).getBoundingClientRect().height;
+    const maxW = Math.max(300, wrap.getBoundingClientRect().width - 360);
+    let w = startW, h = startH, raf = 0, done = false;
+    const apply = () => {
+      raf = 0;
+      if (mode !== 'h') wrap.style.gridTemplateColumns = `minmax(0,1fr) 12px ${w}px`;
+      if (mode !== 'w' && inner) inner.style.height = h + 'px';
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pid) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) { end(); return; }
+      if (mode !== 'h') w = Math.max(300, Math.min(Math.round(startW + (e.clientX - startX)), maxW));
+      if (mode !== 'w') h = Math.max(300, Math.min(Math.round(startH + (e.clientY - startY)), 2400));
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    const end = () => {
+      if (done) return; done = true;
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', end);
+      target.removeEventListener('pointercancel', end);
+      target.removeEventListener('lostpointercapture', end);
+      try { target.releasePointerCapture(pid); } catch {}
+      if (raf) cancelAnimationFrame(raf);
       document.body.style.userSelect = ''; document.body.style.cursor = '';
-      setCartWidth((cur) => { try { if (cur) localStorage.setItem('pos_cart_width', String(cur)); } catch {} return cur; });
-      setCartHeight((cur) => { try { if (cur) localStorage.setItem('pos_cart_height', String(cur)); } catch {} return cur; });
+      const moved = (mode !== 'h' && Math.abs(w - startW) > 1) || (mode !== 'w' && Math.abs(h - startH) > 1);
+      if (!moved) return;
+      apply();
+      if (mode !== 'h') { setCartWidth(w); try { localStorage.setItem('pos_cart_width', String(w)); } catch {} }
+      if (mode !== 'w') { setCartHeight(h); try { localStorage.setItem('pos_cart_height', String(h)); } catch {} }
     };
     document.body.style.userSelect = 'none';
-    document.body.style.cursor = mode === 'w' ? 'col-resize' : mode === 'h' ? 'row-resize' : 'nesw-resize';
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    document.body.style.cursor = mode === 'w' ? 'col-resize' : mode === 'h' ? 'row-resize' : 'nwse-resize';
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', end);
+    target.addEventListener('pointercancel', end);
+    target.addEventListener('lostpointercapture', end);
   };
-  const resetCartSize = () => { setCartWidth(null); setCartHeight(null); try { localStorage.removeItem('pos_cart_width'); localStorage.removeItem('pos_cart_height'); } catch {} };
+  const resetCartSize = () => {
+    if (lastPtrType.current !== 'mouse') return;
+    setCartWidth(null); setCartHeight(null); try { localStorage.removeItem('pos_cart_width'); localStorage.removeItem('pos_cart_height'); } catch {} };
   const entryCartonRef = useRef<HTMLInputElement>(null);
   const entryPieceRef = useRef<HTMLInputElement>(null);
   const entryQtyRef = useRef<HTMLInputElement>(null);
@@ -3110,7 +3116,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
         {!isMobileMode && isLgScreen && !listMode && (
           <div
-            onPointerDown={startSplitDrag}
+            onPointerDown={(e) => startCartResize(e, 'w')}
             onDoubleClick={resetCartSize}
             title="اسحب لتغيير العرض (نقرتان للإرجاع للوضع الافتراضي)"
             className="group cursor-col-resize flex items-center justify-center touch-none"
@@ -3122,9 +3128,8 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
           <div ref={cartPanelRef} className={`${isMobileMode ? 'w-full' : (isLgScreen ? '' : 'col-span-12')} lg:sticky lg:top-2 flex flex-col min-w-0 relative ${!isMobileMode && isLgScreen && !listMode ? 'self-start' : ''} ${listMode ? 'mx-auto w-full' : ''}`} style={listMode ? { maxWidth: paperW } : undefined}>
             {!isMobileMode && isLgScreen && !listMode && (
               <>
-                <div data-testid="cart-resize-left" onPointerDown={(e) => startCartResize(e, 'w')} onDoubleClick={resetCartSize} title="اسحب لتغيير العرض (نقرتان للإرجاع)" className="absolute left-0 top-8 bottom-8 w-2 z-20 cursor-col-resize touch-none hover:bg-emerald-400/40 rounded" />
-                <div data-testid="cart-resize-bottom" onPointerDown={(e) => startCartResize(e, 'h')} onDoubleClick={resetCartSize} title="اسحب لتغيير الارتفاع (نقرتان للإرجاع)" className="absolute left-8 right-8 bottom-0 h-2 z-20 cursor-row-resize touch-none hover:bg-emerald-400/40 rounded" />
-                <div data-testid="cart-resize-corner" onPointerDown={(e) => startCartResize(e, 'both')} onDoubleClick={resetCartSize} title="اسحب لتغيير العرض والارتفاع معاً" className="absolute left-0 bottom-0 w-5 h-5 z-30 cursor-nesw-resize touch-none bg-emerald-500/30 hover:bg-emerald-500/60 rounded-tr-lg" />
+                <div data-testid="cart-resize-bottom" onPointerDown={(e) => startCartResize(e, 'h')} onDoubleClick={resetCartSize} title="اسحب لتغيير الارتفاع (نقرتان للإرجاع)" className="absolute left-8 right-8 bottom-0 h-3 z-20 cursor-row-resize touch-none hover:bg-emerald-400/40 rounded" />
+                <div data-testid="cart-resize-corner" onPointerDown={(e) => startCartResize(e, 'both')} onDoubleClick={resetCartSize} title="اسحب لتغيير العرض والارتفاع معاً" className="absolute right-0 bottom-0 w-6 h-6 z-30 cursor-nwse-resize touch-none bg-emerald-500/30 hover:bg-emerald-500/60 rounded-tl-lg" />
               </>
             )}
             {isMobileMode && (
