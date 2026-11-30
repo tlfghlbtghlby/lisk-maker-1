@@ -167,7 +167,7 @@ export default function ShopCloudAdmin({ client, onSaved }: { client: any; onSav
       <div className="text-[11px] font-bold">{enabled ? <span className="text-emerald-700">الحالة: مفعّلة</span> : <span className="text-slate-500">الحالة: غير مفعّلة{verified ? ' — النقل متحقَّق منه' : ''}</span>}</div>
       <div className="pt-1 border-t border-sky-200 dark:border-sky-800 space-y-1.5">
         <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">رمز وصول Supabase لهذا المحل (Account → Access Tokens) — لإنشاء الجداول ورفع كل التعديلات تلقائياً (بلا سكربت). يُحفظ في سحابتك فقط ولا يُعرض بعد الحفظ.</div>
-        <input type="password" dir="ltr" className={inp} placeholder="sbp_..." value={token} onChange={(e) => setToken(e.target.value)} data-testid="cloud-token" />
+        <input type="text" autoComplete="off" spellCheck={false} dir="ltr" className={inp} placeholder="sbp_..." value={token} onChange={(e) => setToken(e.target.value)} data-testid="cloud-token" />
         <div className="flex gap-2">
           <button type="button" disabled={!!busy || token.trim().length < 20} onClick={() => saveToken(false)} data-testid="cloud-token-save" className="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 text-white cursor-pointer disabled:opacity-50">{busy === 'tok' ? '...' : 'حفظ الرمز'}</button>
           <button type="button" disabled={!!busy} onClick={() => saveToken(true)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 cursor-pointer disabled:opacity-50">حذف الرمز</button>

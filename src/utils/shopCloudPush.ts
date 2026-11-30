@@ -1,8 +1,18 @@
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
 
 const KEY_STORE = 'shopAdminKey';
-export const getAdminKey = (): string => { try { return sessionStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
-export const setAdminKey = (k: string) => { try { k ? sessionStorage.setItem(KEY_STORE, k) : sessionStorage.removeItem(KEY_STORE); } catch { /* */ } };
+export const getAdminKey = (): string => {
+  try {
+    const v = localStorage.getItem(KEY_STORE);
+    if (v) return v;
+    const old = sessionStorage.getItem(KEY_STORE) || ''; // ترحيل من التخزين المؤقت القديم
+    if (old) localStorage.setItem(KEY_STORE, old);
+    return old;
+  } catch { return ''; }
+};
+export const setAdminKey = (k: string) => {
+  try { if (k) localStorage.setItem(KEY_STORE, k); else { localStorage.removeItem(KEY_STORE); sessionStorage.removeItem(KEY_STORE); } } catch { /* */ }
+};
 
 /** استدعاء دالة shop-cloud-admin (للمدير فقط، بمفتاح SHOP_ADMIN_KEY السري) */
 export async function shopAdminCall(body: Record<string, unknown>): Promise<any> {
