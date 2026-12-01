@@ -8,7 +8,8 @@ import { dozenName } from '../utils/packLabel';
 import { useApp } from '../context/AppContext';
 import { registerPosScanHandler } from '../utils/barcodeBus';
 import { allCodes, productsByCode } from '../utils/productCodes';
-import { Product, SaleType, PriceType, InvoiceItem, Invoice } from '../types';
+import { Product, SaleType, PriceType, InvoiceItem, Invoice, EPayMethod } from '../types';
+import { DEFAULT_EPAY } from '../utils/ePay';
 import { getPiecePrice as getPiecePriceBase, resolvePiecePrice, hasOwnPrice, PRICE_TYPE_LABELS } from '../utils/pricing';
 import { applyPromotions } from '../utils/promotions';
 import { 
@@ -366,6 +367,9 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const [creditPaid, setCreditPaid] = useState('');
   const [pendingCreditId, setPendingCreditId] = useState<string | null>(null);
   const [pendingCash, setPendingCash] = useState(false);
+  // الدفع الإلكتروني: نافذة اختيار الشركة، وحفظ البيع بعد تحويل الوصل إلى نقدي
+  const [ePayOpen, setEPayOpen] = useState(false);
+  const [pendingEPay, setPendingEPay] = useState(false);
   const [debtorsView, setDebtorsViewState] = useState<'cards' | 'list' | 'strip'>(() => {
     try { const v = localStorage.getItem('mufakir_debtors_view'); return v === 'cards' || v === 'strip' ? v : 'list'; } catch { return 'list'; }
   });
@@ -687,6 +691,8 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     return filteredProducts.slice(0, displayLimit);
   }, [filteredProducts, displayLimit]);
 
+  // الزبون المختار مسبقاً في الشريط العلوي: «آجل» لا يعرض قائمة الزبائن بل شريط المسدّد فقط
+  const preCust = selectedCustomerId ? (customers || []).find((c: any) => c.id === selectedCustomerId) : undefined;
   const selectedCustomer = useMemo(() => {
     return customers.find((c) => c.id === selectedCustomerId);
   }, [customers, selectedCustomerId]);
@@ -1317,6 +1323,15 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     }
   }, [pendingCash, saleType]);
 
+  // الدفع الإلكتروني: بعد أن يصير الوصل نقدياً (ومعه الشركة المختارة) نحفظه مرة واحدة
+  useEffect(() => {
+    if (!pendingEPay) return;
+    if (saleType === 'direct') {
+      setPendingEPay(false);
+      handleSaveInvoiceRef.current((settings as any).cashSaleAction !== 'save');
+    }
+  }, [pendingEPay, saleType]);
+
   // اختصارات وضع زرّي النقد/الآجل: Enter و Ctrl+Enter لكلٍّ إجراء يختاره المستخدم (الافتراضي: Enter=نقد، Ctrl+Enter=حفظ وطباعة)
   const runQuickKey = (which: 'enter' | 'ctrl') => {
     const st = settingsRef.current as any;
@@ -1336,9 +1351,15 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     return [e === action ? 'Enter' : '', c === action ? 'Ctrl+Enter' : ''].filter(Boolean).join(' · ');
   };
   const quickCashSale = () => {
-    if (saleType === 'direct') { handleSaveInvoiceRef.current((settings as any).cashSaleAction !== 'save'); return; }
-    updateActiveDraft({ saleType: 'direct', selectedCustomerId: '', paidAmount: 0 });
+    // «نقد» يلغي أي دفع إلكتروني كان مُختاراً سابقاً على هذا الوصل
+    if (saleType === 'direct' && !activeDraft.paymentMethod) { handleSaveInvoiceRef.current((settings as any).cashSaleAction !== 'save'); return; }
+    updateActiveDraft(saleType === 'direct' ? { paymentMethod: undefined } : { saleType: 'direct', selectedCustomerId: '', paidAmount: 0, paymentMethod: undefined });
     setPendingCash(true);
+  };
+  const quickEPaySale = (m: EPayMethod) => {
+    setEPayOpen(false);
+    updateActiveDraft(saleType === 'direct' ? { paymentMethod: m } : { saleType: 'direct', selectedCustomerId: '', paidAmount: 0, paymentMethod: m });
+    setPendingEPay(true);
   };
   quickCashSaleRef.current = quickCashSale;
 
@@ -1813,6 +1834,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       salesRepId: effectiveRepId || undefined,
       salesRepName: repObj?.name || undefined,
       showRepOnInvoice: showRepOnInvoice,
+      paymentMethod: saleType === 'direct' ? activeDraft.paymentMethod : undefined,
     });
 
     setIsSelectRepModalOpen(false);
@@ -3888,7 +3910,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 )}
 
                 {settings.quickCreditButton === true ? (
-                  <div className="grid grid-cols-2 gap-1.5 pt-0.5" data-testid="two-sale-buttons">
+                  <div className={`grid ${settings.ePayEnabled && (settings.ePayMethods ?? DEFAULT_EPAY).length > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 pt-0.5`} data-testid="two-sale-buttons">
                     <button
                       type="button"
                       data-testid="quick-cash"
@@ -3912,6 +3934,18 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                       <span>🧾 دين آجل</span>
                       {quickKeyHint('credit') && <span className="hidden sm:inline-block px-1 text-[9px] bg-black/15 rounded font-mono font-bold">{quickKeyHint('credit')}</span>}
                     </button>
+                    {settings.ePayEnabled && (settings.ePayMethods ?? DEFAULT_EPAY).length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="quick-epay"
+                        disabled={cartItems.length === 0}
+                        onClick={() => setEPayOpen(true)}
+                        className="py-3 px-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-black text-sm flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+                        title="بيع بدفع إلكتروني: اختر الشركة ثم يُحفظ البيع"
+                      >
+                        <span>💳 إلكتروني</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5">
@@ -3953,7 +3987,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 </div>
                 )}
 
-                {cartItems.length > 0 && (
+                {cartItems.length > 0 && (settings.showClearCart === true || (settings.quickCreditButton !== true && settings.showClearCart !== false)) && (
                   <button
                     type="button"
                     onClick={clearCart}
@@ -4599,9 +4633,33 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         </div>
       )}
 
+      {ePayOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-end justify-center" data-testid="epay-pick" onClick={() => setEPayOpen(false)}>
+          <div className="bg-white dark:bg-[#0b1728] rounded-t-2xl shadow-2xl w-full max-w-xl p-4 space-y-3" dir="rtl" onClick={(e) => e.stopPropagation()}>
+            <div className="text-sm font-black text-slate-800 dark:text-white">💳 الدفع الإلكتروني — اختر الشركة · الإجمالي {formatMoney(finalTotal)}</div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(settings.ePayMethods ?? DEFAULT_EPAY).map((m: EPayMethod) => (
+                <button key={m.id} type="button" data-testid={`epay-${m.id}`} onClick={() => quickEPaySale(m)}
+                  className="py-4 px-2 rounded-2xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-700 text-sky-900 dark:text-sky-100 font-black text-sm flex flex-col items-center gap-1 cursor-pointer">
+                  <span className="text-2xl">{m.icon || '💳'}</span>
+                  <span>{m.name}</span>
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setEPayOpen(false)} className="w-full py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">إلغاء</button>
+          </div>
+        </div>
+      )}
+
       {creditPickOpen && (
         <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-end justify-center" data-testid="credit-pick" onClick={() => setCreditPickOpen(false)}>
           <div className="bg-white dark:bg-[#0b1728] rounded-t-2xl shadow-2xl w-full max-h-[92vh] flex flex-col overflow-hidden" data-testid="credit-sheet" dir="rtl" onClick={(e) => e.stopPropagation()}>
+            {preCust ? (
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2" data-testid="credit-precust">
+                <div className="text-sm font-black text-slate-800 dark:text-white">🧾 دين آجل — {preCust.name}</div>
+                <div className={`text-xs font-black ${preCust.totalDebt > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>{preCust.totalDebt > 0 ? `دينه الحالي: ${formatMoney(preCust.totalDebt)}` : 'بلا دين سابق'}</div>
+              </div>
+            ) : (<>
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-2">
               <div className="text-sm font-black text-slate-800 dark:text-white whitespace-nowrap">🧾 دين آجل — اختر الزبون</div>
               <input
@@ -4661,10 +4719,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 })}
               {customers.length === 0 && <div className="text-center text-xs text-slate-500 py-6">لا يوجد زبائن مضافون بعد.</div>}
             </div>
+            </>)}
             <div className="p-3 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-2" data-testid="credit-paid-bar">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">المسدّد من القائمة:</label>
               <input
                 data-testid="credit-paid"
+                autoFocus={!!preCust}
+                onKeyDown={(e) => { if (e.key === 'Enter' && preCust) { e.preventDefault(); pickCreditCustomer(preCust.id); } }}
                 inputMode="decimal"
                 value={creditPaid}
                 onChange={(e) => setCreditPaid(e.target.value)}
@@ -4683,6 +4744,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                   </span>
                 );
               })()}
+              {preCust && <button type="button" data-testid="credit-confirm" onClick={() => pickCreditCustomer(preCust.id)} className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-xs font-black text-white cursor-pointer">تأكيد الآجل</button>}
               <button type="button" onClick={() => setCreditPickOpen(false)} className="px-5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">إلغاء</button>
             </div>
           </div>

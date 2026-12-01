@@ -247,6 +247,29 @@ export interface RepSettlement {
   sales: number;
 }
 
+/** شركة/طريقة دفع إلكتروني (سوبر كي، القاصة...) باسم وأيقونة */
+export interface EPayMethod { id: string; name: string; icon?: string }
+
+/** وارد (دخل إضافي غير المبيعات): مال قديم، دفعة، إيراد جانبي... */
+export interface IncomeEntry {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  category: string;
+  description?: string;
+  amount: number;
+  /** none = لا يدخل الأرباح · full = كله ربح · partial = جزء منه ربح (والباقي رأس مال/سعر شراء) */
+  profitMode: 'none' | 'full' | 'partial';
+  /** قيمة الربح عند profitMode = partial */
+  profitAmount?: number;
+  /** دخل إلى صندوق الشفت: يُضاف إلى النقد المتوقع في الدرج */
+  shiftId?: string;
+  shiftNumber?: number;
+  /** false = لم يدخل الدرج (مثلاً حوالة) فلا يُضاف لنقد الشفت */
+  toCash?: boolean;
+  createdAt: string;
+}
+
 export interface Invoice {
   id: string;
   showDiscountColumn?: boolean;
@@ -290,6 +313,8 @@ export interface Invoice {
   showRepOnInvoice?: boolean;
   editedAt?: string;
   editLog?: { date: string; by: string; summary: string }[];
+  /** بيع بدفع إلكتروني (لا يدخل نقد الدرج) */
+  paymentMethod?: EPayMethod;
 }
 
 export interface UpdateInvoiceInput {
@@ -327,6 +352,8 @@ export interface POSDraftOrder {
   updatedAt: string;
   selectedSalesRepId?: string;
   showRepOnInvoice?: boolean;
+  /** دفع إلكتروني مُختار لهذا الوصل (يُسجَّل على الفاتورة النقدية) */
+  paymentMethod?: EPayMethod;
 }
 
 export interface ShiftItemSold {
@@ -370,6 +397,13 @@ export interface Shift {
   totalRemaining: number;
   /** الدين المستلم خلال الشفت (تسديدات + زيادة مدفوعة) — ليس من المبيعات */
   debtCollected?: number;
+  /** مجموع المبيعات المدفوعة إلكترونياً (لا تدخل نقد الدرج) وتفصيلها حسب الشركة */
+  ePayTotal?: number;
+  ePayBreakdown?: { id: string; name: string; icon?: string; amount: number }[];
+  /** الواردات: ما دخل الدرج نقداً، ومجموعها، وجزء الربح منها */
+  incomeCash?: number;
+  incomeTotal?: number;
+  incomeProfit?: number;
   totalCost: number;
   totalProfit: number;
   itemsSold: ShiftItemSold[];
@@ -484,6 +518,7 @@ export interface CreateInvoiceInput {
   salesRepCommission?: number;
   storeNetProfit?: number;
   showRepOnInvoice?: boolean;
+  paymentMethod?: EPayMethod;
 }
 
 /** دين مضاف يدوياً على زبون بمبلغ محدد (ليس من مشتريات) */
@@ -641,6 +676,14 @@ export interface StoreSettings {
   /** داخل الخانة: المصروفات اليدوية / الثابتة */
   expensesShowManual?: boolean;
   expensesShowFixed?: boolean;
+  /** قسم «الواردات» (دخل إضافي) داخل خانة المصروفات — الافتراضي: ظاهر */
+  expensesShowIncome?: boolean;
+  incomes?: IncomeEntry[];
+  /** زر ثالث «دفع إلكتروني» في وضع زرّي النقد/الآجل + شركات الدفع */
+  ePayEnabled?: boolean;
+  ePayMethods?: EPayMethod[];
+  /** إظهار زر «تفريغ القائمة» تحت أزرار البيع (الافتراضي: مخفي في وضع الزرّين، ظاهر في الكلاسيكي) */
+  showClearCart?: boolean;
   fixedExpenses?: FixedExpense[];
   /** أسماء المواد كما تظهر عند الموردين مربوطة بمواد المخزون (قراءة الصور): مفتاح 'معرّف المورد|الاسم المنظَّف' */
   aiScanAliases?: Record<string, string>;
