@@ -29,8 +29,8 @@ export const CustomerWhatsAppModal: React.FC<Props> = ({ customer, onClose }) =>
     savePhone();
     setBusy(true); setMsg(null);
     try {
-      const text = buildStatementText(live, invoices, payments, storeName, currency);
-      const pdf = await buildStatementPdf(live, invoices, payments, storeName, currency);
+      const text = buildStatementText(live, invoices, payments, storeName, currency, (settings as any).customerDebtEntries || []);
+      const pdf = await buildStatementPdf(live, invoices, payments, storeName, currency, (settings as any).customerDebtEntries || []);
       const r = await sendViaWhatsApp(phone, text, pdf, { target: settings.waTarget, autoPaste: settings.waAutoPaste !== false });
       setMsg({ ok: r.ok, text: r.note });
     } catch (e: any) {
