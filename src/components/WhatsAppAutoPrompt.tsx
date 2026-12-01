@@ -28,7 +28,7 @@ export const WhatsAppAutoPrompt: React.FC = () => {
               if (ev.kind === 'invoice' && ev.invoice) {
                 pdf = await buildInvoicePdf(ev.invoice, fresh, settings.storeName || '', settings.currency || 'د.ع', ev.prevDebt ?? 0, ev.newDebt);
               } else {
-                pdf = await buildStatementPdf(fresh, invoices, payments, settings.storeName || '', settings.currency || 'د.ع');
+                pdf = await buildStatementPdf(fresh, invoices, payments, settings.storeName || '', settings.currency || 'د.ع', [...(ev.kind === 'manual' ? [{ customerId: c.id, amount: ev.amount, date: new Date().toISOString(), notes: ev.notes, receiptNumber: '' }] : []), ...(((settings as any).customerDebtEntries as any[]) || [])]);
               }
             }
             await sendViaWhatsApp(phone, text, pdf, opts);
@@ -40,7 +40,7 @@ export const WhatsAppAutoPrompt: React.FC = () => {
     };
     window.addEventListener('wa-debt', onEv);
     return () => window.removeEventListener('wa-debt', onEv);
-  }, [customers, settings.storeName, settings.currency, settings.waTarget, settings.waAutoOpen, settings.waAutoPaste, settings.waAttachPdf, invoices, payments]);
+  }, [customers, settings.storeName, settings.currency, settings.waTarget, settings.waAutoOpen, settings.waAutoPaste, settings.waAttachPdf, (settings as any).customerDebtEntries, invoices, payments]);
 
   if (items.length === 0) return null;
   const drop = (id: number) => setItems((p) => p.filter((i) => i.id !== id));

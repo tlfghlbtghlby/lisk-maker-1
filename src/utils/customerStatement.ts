@@ -53,7 +53,7 @@ export function buildStatement(
         key: 'inv_' + i.id, kind: 'invoice', t, date: i.date, ref: String(i.invoiceNumber || ''),
         label: returned ? 'قائمة بيع (مرتجعة)' : i.type === 'direct' ? 'قائمة بيع نقدية' : 'قائمة بيع آجلة',
         total: Number(i.total) || 0, paid: Number(i.paidAmount) || 0, remaining: Number(i.remainingAmount) || 0,
-        balance: null, note: (i as any).specialNote || undefined, returned,
+        balance: null, note: [(i as any).notes, (i as any).specialNote].filter(Boolean).join(' — ') || undefined, returned,
         delta: returned ? 0 : Number(i.remainingAmount) || 0,
       });
     });

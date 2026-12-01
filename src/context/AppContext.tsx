@@ -3233,7 +3233,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
     const remainingAfter = updatedCustomers.find(c => c.id === customerId)?.totalDebt || 0;
     try {
-      window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'payment', amount: paid, newDebt: remainingAfter } }));
+      window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'payment', amount: paid, newDebt: remainingAfter, notes: p.notes || undefined } }));
     } catch {}
     emitTelegram('debtPayment', ctx => ({
       store: formatPayment(p, remainingAfter, ctx),
