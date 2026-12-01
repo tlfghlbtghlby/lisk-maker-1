@@ -5,6 +5,7 @@ import type { ExpenseEntry, Invoice } from '../types';
 import { inPeriod, PeriodFilter, EXPENSE_CATEGORIES } from '../utils/expenses';
 import { newId, todayIso, fmtDate } from '../utils/suppliers';
 import { FixedExpensesView } from './FixedExpensesView';
+import { IncomesView } from './IncomesView';
 
 const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900 focus:outline-none focus:border-rose-500';
 const card = 'bg-white border border-slate-200 rounded-2xl shadow-xs';
@@ -186,20 +187,23 @@ export function ExpensesView() {
   const { settings } = useApp() as any;
   const showManual = settings.expensesShowManual !== false;
   const showFixed = settings.expensesShowFixed !== false;
-  const [sec, setSec] = useState<'manual' | 'fixed'>('manual');
-  if (!showManual && !showFixed) {
+  const showIncome = settings.expensesShowIncome !== false;
+  const [sec, setSec] = useState<'manual' | 'fixed' | 'income'>('manual');
+  if (!showManual && !showFixed && !showIncome) {
     return <div className="p-6 text-center text-sm text-slate-500" dir="rtl">أقسام المصروفات مخفية من الإعدادات.</div>;
   }
-  const active = showManual && showFixed ? sec : (showManual ? 'manual' : 'fixed');
+  const avail = ([showManual && 'manual', showFixed && 'fixed', showIncome && 'income'].filter(Boolean)) as ('manual' | 'fixed' | 'income')[];
+  const active = avail.includes(sec) ? sec : avail[0];
   return (
     <div className="space-y-3" dir="rtl">
-      {showManual && showFixed && (
+      {avail.length > 1 && (
         <div className="flex gap-2">
-          <button type="button" data-testid="exp-tab-manual" onClick={() => setSec('manual')} className={`flex-1 py-2.5 rounded-xl text-sm font-black cursor-pointer ${active === 'manual' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>خصومات يدوية</button>
-          <button type="button" data-testid="exp-tab-fixed" onClick={() => setSec('fixed')} className={`flex-1 py-2.5 rounded-xl text-sm font-black cursor-pointer ${active === 'fixed' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>خصومات ثابتة</button>
+          {showManual && <button type="button" data-testid="exp-tab-manual" onClick={() => setSec('manual')} className={`flex-1 py-2.5 rounded-xl text-sm font-black cursor-pointer ${active === 'manual' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>خصومات يدوية</button>}
+          {showFixed && <button type="button" data-testid="exp-tab-fixed" onClick={() => setSec('fixed')} className={`flex-1 py-2.5 rounded-xl text-sm font-black cursor-pointer ${active === 'fixed' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>خصومات ثابتة</button>}
+          {showIncome && <button type="button" data-testid="exp-tab-income" onClick={() => setSec('income')} className={`flex-1 py-2.5 rounded-xl text-sm font-black cursor-pointer ${active === 'income' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>الواردات</button>}
         </div>
       )}
-      {active === 'manual' ? <ManualExpensesView /> : <FixedExpensesView />}
+      {active === 'manual' ? <ManualExpensesView /> : active === 'fixed' ? <FixedExpensesView /> : <IncomesView />}
     </div>
   );
 }

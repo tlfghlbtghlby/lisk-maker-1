@@ -18,7 +18,7 @@ import {
   ArrowDownRight,
   Sparkles
 } from 'lucide-react';
-import { Shift, ShiftItemSold, Invoice, ExpenseEntry } from '../types';
+import { Shift, ShiftItemSold, Invoice, ExpenseEntry, IncomeEntry } from '../types';
 import { useApp } from '../context/AppContext';
 
 interface ShiftDetailsModalProps {
@@ -116,7 +116,13 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
   const debtCollected = shift.debtCollected ?? getShiftStats(shift).debtCollected;
   const shiftExpenses = ((settings.expenses || []) as ExpenseEntry[]).filter((e) => e.shiftId === shift.id && e.fromCash !== false);
   const totalExpenses = shiftExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const expectedCash = (shift.startingCash || 0) + totalPaid + debtCollected - totalExpenses;
+  const liveStats = getShiftStats(shift);
+  const ePayTotal = shift.ePayTotal ?? liveStats.ePayTotal;
+  const ePayBreakdown = shift.ePayBreakdown ?? liveStats.ePayBreakdown;
+  const incomeCash = shift.incomeCash ?? liveStats.incomeCash;
+  const incomeTotal = shift.incomeTotal ?? liveStats.incomeTotal;
+  const shiftIncomes = ((settings.incomes || []) as IncomeEntry[]).filter((e) => e.shiftId === shift.id);
+  const expectedCash = (shift.startingCash || 0) + totalPaid - ePayTotal + debtCollected + incomeCash - totalExpenses;
 
   // احتساب المدة
   const formatDuration = () => {
@@ -535,10 +541,44 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
                     <span className="font-extrabold text-emerald-700">+{formatMoney(totalPaid)}</span>
                   </div>
 
+                  {ePayTotal > 0 && (
+                    <>
+                      <div className="flex items-center justify-between py-1.5 border-b border-slate-50">
+                        <span className="text-slate-500">منها مدفوع إلكترونياً (ليس في الدرج):</span>
+                        <span className="font-extrabold text-sky-700">−{formatMoney(ePayTotal)}</span>
+                      </div>
+                      <div className="rounded-lg bg-sky-50/60 border border-sky-100 p-2 space-y-1">
+                        {ePayBreakdown.map((m) => (
+                          <div key={m.id} className="flex items-center justify-between text-[11px]">
+                            <span className="text-slate-700 font-semibold">{m.icon || '💳'} {m.name}</span>
+                            <span className="font-bold text-sky-700">{formatMoney(m.amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
                   <div className="flex items-center justify-between py-1.5 border-b border-slate-50">
                     <span className="text-slate-500">دين مستلم من الزبائن (ليس من المبيعات):</span>
                     <span className="font-extrabold text-sky-700">+{formatMoney(debtCollected)}</span>
                   </div>
+
+                  {incomeTotal > 0 && (
+                    <>
+                      <div className="flex items-center justify-between py-1.5 border-b border-slate-50">
+                        <span className="text-slate-500">واردات الشفت (دخلت الدرج):</span>
+                        <span className="font-extrabold text-emerald-700">+{formatMoney(incomeCash)}</span>
+                      </div>
+                      <div className="rounded-lg bg-emerald-50/60 border border-emerald-100 p-2 space-y-1">
+                        {shiftIncomes.map((e) => (
+                          <div key={e.id} className="flex items-center justify-between text-[11px]">
+                            <span className="text-slate-700 font-semibold">{e.category}{e.description ? ` · ${e.description}` : ''}{e.toCash === false ? ' (خارج الدرج)' : ''}</span>
+                            <span className="font-bold text-emerald-700">{formatMoney(e.amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
 
                   <div className="flex items-center justify-between py-1.5 border-b border-slate-50">
                     <span className="text-slate-500">مصروفات خرجت من الصندوق في الشفت:</span>
@@ -556,7 +596,7 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
                   )}
 
                   <div className="flex items-center justify-between py-1.5 border-b border-slate-50">
-                    <span className="text-slate-500">النقد الحالي المتوقع في الدرج (افتتاحي + مبيعات + دين مستلم − مصروفات):</span>
+                    <span className="text-slate-500">النقد الحالي المتوقع في الدرج (افتتاحي + مبيعات نقدية + دين مستلم + واردات − مصروفات):</span>
                     <span className="font-black text-indigo-950 text-sm">
                       {formatMoney(expectedCash)}
                     </span>

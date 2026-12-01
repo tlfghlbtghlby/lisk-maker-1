@@ -65,7 +65,7 @@ export const EndShiftModal: React.FC<EndShiftModalProps> = ({ onNavigateToShifts
   const totalPiecesSold = stats.itemsSold.reduce((acc, curr) => acc + (curr.quantity || 0), 0);
   const shiftExpensesTotal = ((settings.expenses || []) as { shiftId?: string; fromCash?: boolean; amount: number }[])
     .filter((e) => e.shiftId === activeShift.id && e.fromCash !== false).reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const expectedCash = (activeShift.startingCash || 0) + stats.totalPaid + stats.debtCollected - shiftExpensesTotal;
+  const expectedCash = (activeShift.startingCash || 0) + stats.totalPaid - stats.ePayTotal + stats.debtCollected + stats.incomeCash - shiftExpensesTotal;
 
   const handleConfirmEnd = async () => {
     setIsEnding(true);
@@ -201,7 +201,10 @@ export const EndShiftModal: React.FC<EndShiftModalProps> = ({ onNavigateToShifts
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
             <div className="flex justify-between"><span className="text-slate-500">النقد الافتتاحي:</span><b>{formatMoney(activeShift.startingCash || 0)}</b></div>
             <div className="flex justify-between"><span className="text-slate-500">+ نقد المبيعات:</span><b className="text-emerald-700">{formatMoney(stats.totalPaid)}</b></div>
+            {stats.ePayTotal > 0 && <div className="flex justify-between"><span className="text-slate-500">− منها دفع إلكتروني (ليس في الدرج):</span><b className="text-sky-700">{formatMoney(stats.ePayTotal)}</b></div>}
+            {stats.ePayBreakdown.map((m) => <div key={m.id} className="flex justify-between pr-3 text-[11px]"><span className="text-slate-400">{m.icon || '💳'} {m.name}</span><b className="text-sky-700">{formatMoney(m.amount)}</b></div>)}
             <div className="flex justify-between"><span className="text-slate-500">+ دين مستلم (ليس من المبيعات):</span><b className="text-emerald-700">{formatMoney(stats.debtCollected)}</b></div>
+            {stats.incomeTotal > 0 && <div className="flex justify-between"><span className="text-slate-500">+ واردات الشفت{stats.incomeCash !== stats.incomeTotal ? ` (منها ${formatMoney(stats.incomeTotal - stats.incomeCash)} خارج الدرج)` : ''}:</span><b className="text-emerald-700">{formatMoney(stats.incomeCash)}</b></div>}
             <div className="flex justify-between"><span className="text-slate-500">دين جديد (آجل هذا الشفت):</span><b className="text-amber-700">{formatMoney(stats.totalRemaining)}</b></div>
             <div className="flex justify-between"><span className="text-slate-500">− مصروفات الشفت:</span><b className="text-rose-600">{formatMoney(shiftExpensesTotal)}</b></div>
             <div className="flex justify-between border-t border-slate-200 pt-1"><span className="font-bold text-slate-800">النقد المتوقع في الدرج:</span><b className="text-indigo-900">{formatMoney(expectedCash)}</b></div>

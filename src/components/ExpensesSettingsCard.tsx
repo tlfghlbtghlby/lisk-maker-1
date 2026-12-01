@@ -7,6 +7,7 @@ export default function ExpensesSettingsCard() {
   const tab = settings.showExpensesTab !== false;
   const manual = settings.expensesShowManual !== false;
   const fixed = settings.expensesShowFixed !== false;
+  const income = settings.expensesShowIncome !== false;
   const Row = ({ label, desc, on, onChange, testid, disabled }: any) => (
     <label className={`flex items-start gap-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
       <input data-testid={testid} type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-amber-500" />
@@ -19,6 +20,7 @@ export default function ExpensesSettingsCard() {
       <Row testid="set-exp-tab" label="إظهار خانة المصروفات في القائمة" desc="أطفئها لإخفاء الخانة بالكامل." on={tab} onChange={(v: boolean) => updateSettings({ showExpensesTab: v })} />
       <Row testid="set-exp-manual" disabled={!tab} label="إظهار الخصومات اليدوية" desc="تسجيل المصروفات يوماً بيوم (الواجهة الحالية)." on={manual} onChange={(v: boolean) => updateSettings({ expensesShowManual: v })} />
       <Row testid="set-exp-fixed" disabled={!tab} label="إظهار الخصومات الثابتة" desc="رواتب، إيجار... مع زر «معاينة الأرباح مقابل الخصومات»." on={fixed} onChange={(v: boolean) => updateSettings({ expensesShowFixed: v })} />
+      <Row testid="set-exp-income" disabled={!tab} label="إظهار الواردات" desc="مبالغ تدخل المحل (مال قديم...) مع خيار احتسابها من الأرباح ونقد الشفت." on={income} onChange={(v: boolean) => updateSettings({ expensesShowIncome: v })} />
     </div>
   );
 }

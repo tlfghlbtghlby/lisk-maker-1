@@ -42,7 +42,8 @@ import {
 } from '../utils/syncEngine';
 import { broadcastSync, subscribeSync, SyncMessage } from '../utils/syncChannel';
 import pkg from '../../package.json';
-import type { TelegramEventKey, StockLogEntry } from '../types';
+import type { TelegramEventKey, StockLogEntry, IncomeEntry } from '../types';
+import { incomeProfitOf } from '../utils/income';
 import {
   tgNotify, formatDebtReminder, formatInvoice, formatPayment, formatManualDebt, formatReturnFull, formatReturnPartial, formatDeletedInvoice,
   formatProductEvent, diffProduct, formatSimple, esc as tgEsc, FmtCtx,
@@ -141,6 +142,11 @@ interface AppContextType {
     totalRemaining: number;
     totalCost: number;
     totalProfit: number;
+    ePayTotal: number;
+    ePayBreakdown: { id: string; name: string; icon?: string; amount: number }[];
+    incomeCash: number;
+    incomeTotal: number;
+    incomeProfit: number;
     itemsSold: ShiftItemSold[];
     invoices: Invoice[];
   };
@@ -2426,6 +2432,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status,
       notes: data.notes || '',
       specialNote: data.specialNote?.trim() ? data.specialNote.trim() : undefined,
+      paymentMethod: data.type === 'direct' && data.paymentMethod ? data.paymentMethod : undefined,
       totalCost,
       netProfit: rawNetProfit,
       shiftId: activeShift ? activeShift.id : undefined,
@@ -3627,7 +3634,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     shiftInvoices.forEach(inv => { if (inv.status !== 'returned') debtCollected += Number((inv as any).extraPaid) || 0; });
 
+    // الدفع الإلكتروني: داخل المبيعات المدفوعة لكنه ليس نقداً في الدرج
+    const ePayMap = new Map<string, { id: string; name: string; icon?: string; amount: number }>();
+    let ePayTotal = 0;
+    shiftInvoices.forEach(inv => {
+      if (inv.status === 'returned' || !inv.paymentMethod) return;
+      const amt = Number(inv.paidAmount) || 0;
+      ePayTotal += amt;
+      const k = inv.paymentMethod.id || inv.paymentMethod.name;
+      const cur = ePayMap.get(k);
+      if (cur) cur.amount += amt; else ePayMap.set(k, { id: k, name: inv.paymentMethod.name, icon: inv.paymentMethod.icon, amount: amt });
+    });
+    // الواردات المسجّلة داخل هذا الشفت
+    let incomeCash = 0, incomeTotal = 0, incomeProfit = 0;
+    ((settings.incomes || []) as IncomeEntry[]).forEach(inc => {
+      if (inc.shiftId !== shift.id) return;
+      const a = Number(inc.amount) || 0;
+      incomeTotal += a;
+      if (inc.toCash !== false) incomeCash += a;
+      incomeProfit += incomeProfitOf(inc);
+    });
+
     return {
+      ePayTotal,
+      ePayBreakdown: Array.from(ePayMap.values()),
+      incomeCash,
+      incomeTotal,
+      incomeProfit,
       invoicesCount: shiftInvoices.filter(i => i.status !== 'returned').length,
       totalSales,
       totalPaid,
@@ -3819,6 +3852,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalSales: stats.totalSales,
       totalPaid: stats.totalPaid,
       debtCollected: stats.debtCollected,
+      ePayTotal: stats.ePayTotal,
+      ePayBreakdown: stats.ePayBreakdown,
+      incomeCash: stats.incomeCash,
+      incomeTotal: stats.incomeTotal,
+      incomeProfit: stats.incomeProfit,
       totalRemaining: stats.totalRemaining,
       totalCost: stats.totalCost,
       totalProfit: stats.totalProfit,

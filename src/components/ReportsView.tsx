@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { soldPieces } from '../utils/soldPieces';
 import { inPeriod } from '../utils/expenses';
+import { incomeProfitOf } from '../utils/income';
 import { ReportsInsights } from './ReportsInsights';
 import { useApp } from '../context/AppContext';
 import { DateTimeField } from './DateTimeField';
@@ -98,6 +99,11 @@ export const ReportsView: React.FC = () => {
   const periodExpenses = (((settings as any).expenses || []) as { date: string; amount: number }[])
     .filter((x) => inPeriod(x.date, timeFilter, fromDate, toDate))
     .reduce((s, x) => s + (Number(x.amount) || 0), 0);
+
+  // الواردات ضمن نفس الفترة (الربح المحتسب منها يُضاف إلى صافي الربح)
+  const periodIncomeList = (((settings as any).incomes || []) as import('../types').IncomeEntry[]).filter((x) => inPeriod(x.date, timeFilter, fromDate, toDate));
+  const periodIncomes = periodIncomeList.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  const periodIncomeProfit = periodIncomeList.reduce((s, x) => s + incomeProfitOf(x), 0);
 
   // Direct vs Credit breakdown
   const directInvoices = filteredInvoices.filter((i) => i.type === 'direct');
@@ -307,6 +313,23 @@ export const ReportsView: React.FC = () => {
 
       </div>
 
+      {periodIncomes > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="reports-incomes">
+          <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-xs">
+            <div className="text-xs text-emerald-800 font-bold mb-1">الواردات في هذه الفترة</div>
+            <div className="text-2xl font-black text-emerald-700">{formatMoney(periodIncomes)}</div>
+            <div className="text-[11px] text-slate-500 mt-1">منها محتسب أرباحاً: {formatMoney(periodIncomeProfit)}</div>
+          </div>
+          {periodIncomeProfit > 0 && (
+            <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-xs">
+              <div className="text-xs text-emerald-800 font-bold mb-1">الربح مع أرباح الواردات</div>
+              <div className="text-2xl font-black text-emerald-700">{formatMoney(totalNetProfit + periodIncomeProfit)}</div>
+              <div className="text-[11px] text-slate-500 mt-1">{formatMoney(totalNetProfit)} + {formatMoney(periodIncomeProfit)}{expensesAffect && periodExpenses > 0 ? ` − مصروفات ${formatMoney(periodExpenses)} = ${formatMoney(totalNetProfit + periodIncomeProfit - periodExpenses)}` : ''}</div>
+            </div>
+          )}
+        </div>
+      )}
+
       {periodExpenses > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-xs">
@@ -317,8 +340,8 @@ export const ReportsView: React.FC = () => {
           {expensesAffect && (
             <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-xs">
               <div className="text-xs text-emerald-800 font-bold mb-1">صافي الربح بعد المصروفات</div>
-              <div className={`text-2xl font-black ${totalNetProfit - periodExpenses >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatMoney(totalNetProfit - periodExpenses)}</div>
-              <div className="text-[11px] text-slate-500 mt-1">{formatMoney(totalNetProfit)} − {formatMoney(periodExpenses)}</div>
+              <div className={`text-2xl font-black ${totalNetProfit + periodIncomeProfit - periodExpenses >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatMoney(totalNetProfit + periodIncomeProfit - periodExpenses)}</div>
+              <div className="text-[11px] text-slate-500 mt-1">{formatMoney(totalNetProfit)}{periodIncomeProfit > 0 ? ` + ${formatMoney(periodIncomeProfit)}` : ''} − {formatMoney(periodExpenses)}</div>
             </div>
           )}
         </div>
