@@ -59,6 +59,12 @@ export const TelegramSettingsCard: React.FC = () => {
     registeredRef.current = tg.code;
     tgRegister({ storeUid, secret: tg.secret, kind: 'store', code: tg.code, storeName }).catch(e => {
       registeredRef.current = '';
+      if (e?.message === 'code_taken') {
+        // الرمز محجوز لمتجر/حساب آخر (مثلاً نسخة قديمة): نولّد رمزاً جديداً تلقائياً
+        save({ code: generateTelegramCode('ST'), linked: false, linkedChats: 0 });
+        setMsg({ ok: true, text: 'كان الرمز القديم محجوزاً لحساب آخر، فأُنشئ رمز جديد. أرسله للبوت ثم اضغط «ربط بالتليجرام».' });
+        return;
+      }
       setMsg({ ok: false, text: describeTelegramError(e) });
     });
     tgInfo()
@@ -82,7 +88,20 @@ export const TelegramSettingsCard: React.FC = () => {
     setMsg(null);
     try {
       // نعيد التسجيل احتياطاً (في حال لم يُسجَّل الرمز بعد) ثم نتحقق
-      await tgRegister({ storeUid, secret: tg.secret, kind: 'store', code: tg.code, storeName });
+      let code = tg.code;
+      for (let i = 0; i < 4; i++) {
+        try {
+          await tgRegister({ storeUid, secret: tg.secret, kind: 'store', code, storeName });
+          break;
+        } catch (e: any) {
+          if (e?.message !== 'code_taken' || i === 3) throw e;
+          code = generateTelegramCode('ST');
+          save({ code, linked: false, linkedChats: 0 });
+          registeredRef.current = code;
+          setMsg({ ok: true, text: `كان الرمز القديم محجوزاً لحساب آخر، فأُنشئ رمز جديد (${code}). أرسله للبوت ثم اضغط «ربط بالتليجرام».` });
+          return;
+        }
+      }
       const r = await tgStatus({ storeUid, secret: tg.secret, kind: 'store' });
       if (r?.linked > 0) {
         save({ linked: true, linkedChats: r.linked, linkedAt: new Date().toISOString() });
