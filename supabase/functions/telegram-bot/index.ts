@@ -256,6 +256,10 @@ Deno.serve(async req => {
       .eq('store_uid', storeUid)
       .eq('kind', kind)
       .eq('customer_id', entityOf(kind, body));
+    // نحرّر الرمز أيضاً: فك الربط يعني ألا يعمل الرمز القديم بعد الآن (وألا يبقى محجوزاً)
+    let codeQuery = sb.from('tg_codes').delete().eq('store_uid', storeUid).eq('kind', kind);
+    codeQuery = kind === 'store' ? codeQuery.is('customer_id', null) : codeQuery.eq('customer_id', entityOf(kind, body));
+    await codeQuery;
     return json({ ok: true });
   }
 

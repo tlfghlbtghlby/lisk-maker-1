@@ -130,7 +130,8 @@ export const TelegramSettingsCard: React.FC = () => {
     setBusy(true);
     try {
       await tgUnlink({ storeUid, secret: tg.secret, kind: 'store' });
-      save({ linked: false, linkedChats: 0 });
+      // رمز جديد: القديم أُلغي في الخادم، فلا يعيد الربط لو أُرسل للبوت مرة أخرى
+      save({ linked: false, linkedChats: 0, code: generateTelegramCode('ST') });
       setMsg({ ok: true, text: 'تم فك الربط.' });
     } catch (e) {
       setMsg({ ok: false, text: describeTelegramError(e) });
