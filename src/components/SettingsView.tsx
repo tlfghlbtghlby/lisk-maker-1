@@ -395,6 +395,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
   // تفاصيل الترويسة الملونة
   const [invoiceTemplate, setInvoiceTemplate] = useState<InvoiceTemplateType>(settings.invoiceTemplate === 'classic' ? 'classic' : 'modern');
+  const [cashierHeaderStyle, setCashierHeaderStyle] = useState<'cashier' | 'classic' | 'modern'>(settings.cashierHeaderStyle === 'classic' || settings.cashierHeaderStyle === 'modern' ? settings.cashierHeaderStyle : 'cashier');
   const [thermalCashier, setThermalCashier] = useState<boolean>(settings.thermalCashierSheet === true || (settings.invoiceTemplate as any) === 'cashier');
   const [modernBadgeText, setModernBadgeText] = useState(settings.modernHeader?.badgeText ?? 'قرطاسية');
   const [modernFontFamily, setModernFontFamily] = useState(settings.modernHeader?.fontFamily ?? 'Aref Ruqaa');
@@ -530,6 +531,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       if (settings.supervisorPin) setSupervisorPin(settings.supervisorPin);
       if (settings.defaultSessionOnLaunch) setDefaultSessionOnLaunch(settings.defaultSessionOnLaunch);
       if (settings.invoiceTemplate) setInvoiceTemplate(settings.invoiceTemplate === 'classic' ? 'classic' : 'modern');
+      setCashierHeaderStyle(settings.cashierHeaderStyle === 'classic' || settings.cashierHeaderStyle === 'modern' ? settings.cashierHeaderStyle : 'cashier');
       setThermalCashier(settings.thermalCashierSheet === true || (settings.invoiceTemplate as any) === 'cashier');
       if (settings.modernHeader) {
         const m = settings.modernHeader;
@@ -658,6 +660,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       } : {}),
       invoiceTemplate: featureOn('enableModernDesign') ? invoiceTemplate : 'classic',
       thermalCashierSheet: thermalCashier,
+      cashierHeaderStyle,
       modernHeader: modernHeaderConfig,
     } as any);
     // نافذة نجاح ثم العودة للنافذة الرئيسية دون أي أثر للحفظ في الإعدادات
@@ -1514,6 +1517,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   <b className="font-black">ورقة الكاشير للطابعة الحرارية</b> — شريط أسود باسم المحل، صفوف معلومات بإطار، وباركود برقم القائمة لتسهيل الاسترجاع. تخص الورق الحراري فقط؛ طباعة A4 وA5 تبقى كما هي.
                 </span>
               </label>
+              {thermalCashier && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300" data-testid="settings-cashier-header">
+                  <span className="font-bold">رأس القائمة في ورقة الكاشير (58 و80):</span>
+                  <select value={cashierHeaderStyle} onChange={(e) => setCashierHeaderStyle(e.target.value as any)} className="border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1 bg-white dark:bg-[#0b1728] text-slate-800 dark:text-slate-200">
+                    <option value="cashier">رأس الكاشير (الشريط الأسود)</option>
+                    <option value="classic">الكلاسيكي</option>
+                    <option value="modern">العصري الملون</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="bg-white dark:bg-[#070e1b] p-4 rounded-xl border border-indigo-200 dark:border-slate-700 space-y-3">
