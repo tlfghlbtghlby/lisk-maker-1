@@ -42,6 +42,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   // قديماً كانت القيمة 'cashier' تُحفظ كقالب؛ الآن «ورقة الكاشير» خيار مستقل للورق الحراري فقط، وA4/A5 تبقيان كما كانتا
   const normTpl = (t: any): 'classic' | 'modern' => (t === 'classic' ? 'classic' : 'modern');
   const [activeTemplateRaw, setActiveTemplate] = useState<'classic' | 'modern'>(normTpl(settings.invoiceTemplate));
+  const normCHS = (v: any): 'cashier' | 'classic' | 'modern' => (v === 'classic' || v === 'modern' ? v : 'cashier');
+  const [cashierHeader, setCashierHeader] = useState<'cashier' | 'classic' | 'modern'>(normCHS(settings.cashierHeaderStyle));
   const [cashierOn, setCashierOn] = useState<boolean>(settings.thermalCashierSheet === true || (settings.invoiceTemplate as any) === 'cashier');
   // عند إلغاء الطباعة العصرية من مالك البرنامج تُفرض الكلاسيكية
   const activeTemplate: 'classic' | 'modern' = modernAllowed ? activeTemplateRaw : 'classic';
@@ -51,7 +53,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       setActiveTemplate(normTpl(settings.invoiceTemplate));
     }
     setCashierOn(settings.thermalCashierSheet === true || (settings.invoiceTemplate as any) === 'cashier');
-  }, [settings.invoiceTemplate, settings.thermalCashierSheet]);
+    setCashierHeader(normCHS(settings.cashierHeaderStyle));
+  }, [settings.invoiceTemplate, settings.thermalCashierSheet, settings.cashierHeaderStyle]);
 
   const [printLayout, setPrintLayout] = useState<'a4' | 'a5' | 'thermal80' | 'thermal58'>(
     settings.printFormat === 'thermal58'
@@ -72,6 +75,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const isThermal = printLayout === 'thermal80' || printLayout === 'thermal58';
   const is58mm = printLayout === 'thermal58';
   const isCashier = cashierOn && isThermal; // ورقة الكاشير: للورق الحراري فقط
+  // رأس القائمة في ورقة الكاشير: الرأس الأسود الافتراضي، أو الكلاسيكي/العصري (اختياري)
+  const cashierStyled = isCashier && cashierHeader !== 'cashier';
+  const headerKind: 'classic' | 'modern' = isCashier ? (cashierHeader === 'modern' && modernAllowed ? 'modern' : 'classic') : activeTemplate;
 
   const displayedItems = useMemo(() => {
     if (!invoice?.items) return [];
@@ -602,6 +608,19 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 <Receipt className="w-3 h-3" />
                 <span>ورقة الكاشير</span>
               </button>
+              {cashierOn && (
+                <select
+                  data-testid="cashier-header-style"
+                  value={cashierHeader}
+                  onChange={(e) => setCashierHeader(e.target.value as any)}
+                  className="text-xs font-bold border border-slate-300 rounded-md px-1.5 py-1 bg-white text-slate-800 cursor-pointer"
+                  title="شكل رأس القائمة في ورقة الكاشير"
+                >
+                  <option value="cashier">رأس الكاشير</option>
+                  <option value="classic">رأس كلاسيكي</option>
+                  {modernAllowed && <option value="modern">رأس عصري</option>}
+                </select>
+              )}
             </div>
             )}
 
@@ -726,7 +745,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 {/* ترويسة الصفحة الأولى فقط */}
                 {page.isFirst && (
                   <>
-                    {isCashier ? (
+                    {isCashier && !cashierStyled ? (
                       <CashierInvoiceHeader
                         storeName={settings.storeName || 'المحل'}
                         subtitle={settings.businessSubtitle}
@@ -741,22 +760,26 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                         pageLabel={!isThermal && paginatedPages.length > 1 ? `${pageIdx + 1} / ${paginatedPages.length}` : undefined}
                         compact={is58mm}
                       />
-                    ) : !isThermal ? (
-                      activeTemplate === 'modern' ? (
+                    ) : !isThermal || cashierStyled ? (
+                      headerKind === 'modern' ? (
                         <ModernInvoiceHeader
                           settings={settings}
                           invoiceNumber={invoice.invoiceNumber}
-                          isThermal={false}
+                          isThermal={isThermal}
                         />
                       ) : (
                         <div className="border border-black rounded p-2 relative flex flex-col items-center justify-center text-center">
-                          <div className="absolute right-2 top-1.5">
-                            <StarburstSeal text={settings.headerRightSealText || (settings.enableWholesale ? "جملة" : "تجزئة")} />
-                          </div>
-                          <div className="absolute left-2 top-1.5">
-                            <StarburstSeal text={settings.headerLeftSealText || "مفرد"} />
-                          </div>
-                          <h1 className="text-lg font-black text-black">
+                          {!isThermal && (
+                            <>
+                              <div className="absolute right-2 top-1.5">
+                                <StarburstSeal text={settings.headerRightSealText || (settings.enableWholesale ? "جملة" : "تجزئة")} />
+                              </div>
+                              <div className="absolute left-2 top-1.5">
+                                <StarburstSeal text={settings.headerLeftSealText || "مفرد"} />
+                              </div>
+                            </>
+                          )}
+                          <h1 className={`${isThermal ? (is58mm ? 'text-sm' : 'text-base') : 'text-lg'} font-black text-black`}>
                             {settings.storeName || 'المحل'}
                           </h1>
                           <div className="text-[11px] font-bold text-black mt-0.5">
@@ -774,7 +797,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                     )}
 
                     {/* شريط معلومات الفاتورة */}
-                    {!isCashier && (
+                    {(!isCashier || cashierStyled) && (
                     <div className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
                       <div><span>رقم القائمة: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
                       {invoice.seal && (

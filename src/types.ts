@@ -627,6 +627,8 @@ export interface StoreSettings {
   invoiceTemplate?: InvoiceTemplateType;
   /** تصميم «ورقة الكاشير» للطباعة الحرارية فقط (A4/A5 لا تتأثر) */
   thermalCashierSheet?: boolean;
+  /** رأس القائمة في ورقة الكاشير (58/80): cashier (الافتراضي) | classic | modern */
+  cashierHeaderStyle?: 'cashier' | 'classic' | 'modern';
   modernHeader?: ModernInvoiceHeaderConfig;
   directPrintEnabled?: boolean;
   selectedPrinterName?: string;

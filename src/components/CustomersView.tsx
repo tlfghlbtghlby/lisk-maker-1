@@ -76,6 +76,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const [telegramCustomer, setTelegramCustomer] = useState<Customer | null>(null);
   const [waCustomer, setWaCustomer] = useState<Customer | null>(null);
   const [isStatementOpen, setIsStatementOpen] = useState(false);
+  // عرض الكشف: sections (كل نوع في جدول) | timeline (كل الحركات بالترتيب الزمني معاً)
+  const [stmtMode, setStmtMode] = useState<'sections' | 'timeline'>(() => {
+    try { return localStorage.getItem('mufakir_stmt_mode') === 'timeline' ? 'timeline' : 'sections'; } catch { return 'sections'; }
+  });
+  const chooseStmtMode = (m: 'sections' | 'timeline') => { setStmtMode(m); try { localStorage.setItem('mufakir_stmt_mode', m); } catch { /* ignore */ } };
   const [stmtPrintOpen, setStmtPrintOpen] = useState(false);
   const [returnInvoiceId, setReturnInvoiceId] = useState<string | null>(null);
   // فترة التصفية (تحدد قوائم ودفعات ومواد الزبون في كشف الحساب). فارغة = كل الفترة
@@ -597,8 +602,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
             
             <div className="p-5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-base text-slate-900">
-                  كشف حساب الزبون: {selectedCustomer.name}
+                <h3 className="font-bold text-base text-slate-900 flex items-center gap-3 flex-wrap">
+                  <span>كشف حساب الزبون: {selectedCustomer.name}</span>
+                  <span className="inline-flex bg-slate-200 p-0.5 rounded-lg text-[11px] font-bold" data-testid="stmt-mode-toggle">
+                    <button type="button" data-testid="stmt-mode-sections" onClick={() => chooseStmtMode('sections')} className={`px-2.5 py-1 rounded-md cursor-pointer ${stmtMode === 'sections' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>منفصل</button>
+                    <button type="button" data-testid="stmt-mode-timeline" onClick={() => chooseStmtMode('timeline')} className={`px-2.5 py-1 rounded-md cursor-pointer ${stmtMode === 'timeline' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600'}`}>بالتسلسل الزمني</button>
+                  </span>
                 </h3>
                 <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-3">
                   {selectedCustomer.phone && <span>الهاتف: {selectedCustomer.phone}</span>}
@@ -707,6 +716,96 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                 </div>
               )}
               
+              {stmtMode === 'timeline' && (() => {
+                const bmap = balanceAfterMap(selectedCustomer);
+                type TL = { key: string; t: number; date: string; kind: 'invoice' | 'debt' | 'payment'; node: React.ReactNode };
+                const rowsTl: TL[] = [];
+                customerInvoicesInPeriod(selectedCustomer).forEach((inv) => {
+                  const ret = inv.status === 'returned';
+                  rowsTl.push({ key: 'inv_' + inv.id, t: new Date(inv.date).getTime() || 0, date: inv.date, kind: 'invoice', node: (
+                    <tr key={'inv_' + inv.id} className={`hover:bg-slate-50 ${ret ? 'opacity-60' : ''}`} data-testid="tl-row-invoice">
+                      <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(inv.date)}</td>
+                      <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">{ret ? 'قائمة (مرتجعة)' : inv.type === 'direct' ? 'قائمة نقدية' : 'قائمة آجلة'}</span></td>
+                      <td className="py-2 px-3 font-mono font-bold">{inv.invoiceNumber}</td>
+                      <td className="py-2 px-3 text-slate-600">إجمالي {formatMoney(inv.total)} · مدفوع {formatMoney(inv.paidAmount)}{inv.specialNote && <div className="text-[10px] font-bold text-amber-800">📝 {inv.specialNote}</div>}</td>
+                      <td className={`py-2 px-3 font-black ${ret || !(Number(inv.remainingAmount) > 0) ? 'text-slate-400' : 'text-amber-700'}`}>{ret ? '—' : Number(inv.remainingAmount) > 0 ? '+ ' + formatMoney(inv.remainingAmount) : formatMoney(0)}</td>
+                      <td className="py-2 px-3">{balCell(bmap.get('inv_' + inv.id))}</td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <button onClick={() => { setIsStatementOpen(false); onViewInvoice(inv); }} className="text-emerald-600 hover:underline font-bold">معاينة</button>
+                        {!ret && <button onClick={() => { requestApproval('edit', inv.id, () => { setIsStatementOpen(false); openInvoiceEditor(inv.id); }); }} className="text-amber-700 hover:underline font-bold mr-3">تعديل</button>}
+                        {!ret && <button onClick={() => { setIsStatementOpen(false); setReturnInvoiceId(inv.id); }} className="text-rose-700 hover:underline font-bold mr-3">استرجاع</button>}
+                      </td>
+                    </tr>
+                  ) });
+                });
+                customerDebtEntriesInPeriod(selectedCustomer).forEach((d) => {
+                  rowsTl.push({ key: 'debt_' + d.id, t: new Date(d.date).getTime() || 0, date: d.date, kind: 'debt', node: (
+                    <tr key={'debt_' + d.id} className="hover:bg-slate-50" data-testid="tl-row-debt">
+                      <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(d.date)}</td>
+                      <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">دين مضاف</span></td>
+                      <td className="py-2 px-3 font-mono font-bold text-rose-800">{d.receiptNumber}</td>
+                      <td className="py-2 px-3 text-slate-600">{d.notes || '-'}</td>
+                      <td className="py-2 px-3 font-black text-rose-700">+ {formatMoney(d.amount)}</td>
+                      <td className="py-2 px-3">{balCell(bmap.get('debt_' + d.id))}</td>
+                      <td className="py-2 px-3">
+                        <button type="button" onClick={() => {
+                          if (!hasPermission('canDeleteInvoice')) { alert('لا تملك صلاحية الحذف.'); return; }
+                          if (window.confirm(`حذف هذا الدين اليدوي (${formatMoney(d.amount)})؟\nسيُنقص من رصيد الزبون بمقداره.`)) deleteManualDebt(d.id);
+                        }} className="px-2 py-1 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer">🗑 حذف</button>
+                      </td>
+                    </tr>
+                  ) });
+                });
+                customerPaymentsInPeriod(selectedCustomer).forEach((pay) => {
+                  rowsTl.push({ key: 'pay_' + pay.id, t: new Date(pay.date).getTime() || 0, date: pay.date, kind: 'payment', node: (
+                    <tr key={'pay_' + pay.id} className={`hover:bg-slate-50 ${pay.voided ? 'opacity-50 line-through' : ''}`} data-testid="tl-row-payment">
+                      <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(pay.date)}</td>
+                      <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{pay.voided ? 'تسديد (ملغى)' : 'تسديد'}</span></td>
+                      <td className="py-2 px-3 font-mono font-bold text-blue-800">{pay.receiptNumber}</td>
+                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}</td>
+                      <td className="py-2 px-3 font-black text-emerald-700">− {formatMoney(pay.amount)}</td>
+                      <td className="py-2 px-3">{pay.voided ? <span className="text-slate-400">-</span> : balCell(bmap.get('pay_' + pay.id))}</td>
+                      <td className="py-2 px-3 no-underline">
+                        {pay.voided ? <span className="text-[11px] font-bold text-slate-500">ملغى</span> : (
+                          <button type="button" onClick={() => {
+                            if (!hasPermission('canDeleteInvoice')) { alert('لا تملك صلاحية الإلغاء.'); return; }
+                            if (window.confirm(`إلغاء سند التسديد (${formatMoney(pay.amount)})؟\nسيعود المبلغ إلى دين الزبون.`)) voidPayment(pay.id);
+                          }} className="px-2 py-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer">↩ إلغاء</button>
+                        )}
+                      </td>
+                    </tr>
+                  ) });
+                });
+                // الأقدم أولاً (بالترتيب الزمني الفعلي) وعند التساوي: دين/قائمة قبل التسديد
+                const order = { invoice: 0, debt: 1, payment: 2 } as const;
+                rowsTl.sort((x, y) => x.t - y.t || order[x.kind] - order[y.kind]);
+                return (
+                  <div data-testid="stmt-timeline">
+                    <h4 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+                      <Receipt className="w-4 h-4 text-slate-600" />
+                      جميع الحركات بالتسلسل الزمني (قوائم، ديون مضافة، تسديدات) — الأقدم أولاً:
+                    </h4>
+                    {rowsTl.length === 0 ? (
+                      <p className="text-xs text-slate-400 bg-slate-50 p-4 rounded-lg text-center">لا توجد حركات{periodActive ? ' في الفترة المحددة' : ''}</p>
+                    ) : (
+                      <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
+                        <table className="w-full text-right">
+                          <thead className="bg-slate-100 font-bold text-slate-700">
+                            <tr>
+                              <th className="py-2 px-3">التاريخ والوقت</th><th className="py-2 px-3">العملية</th><th className="py-2 px-3">الرقم</th>
+                              <th className="py-2 px-3">البيان</th><th className="py-2 px-3">المبلغ (+دين / −تسديد)</th><th className="py-2 px-3">الرصيد بعد العملية</th><th className="py-2 px-3 w-40"></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">{rowsTl.map((r) => r.node)}</tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {stmtMode === 'sections' && (
+              <>
               {/* Invoices by this customer */}
               <div>
                 <h4 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
@@ -898,6 +997,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                   </div>
                 )}
               </div>
+
+              </>
+              )}
 
             </div>
 
