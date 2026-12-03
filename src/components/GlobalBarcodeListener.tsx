@@ -21,9 +21,16 @@ export const GlobalBarcodeListener: React.FC = () => {
     setTimeout(() => latest.current.setSyncNotice(null), 3500);
   };
 
-  const addHere = (code: string) => {
+  const addHere = (code: string, external = false) => {
     const r = latest.current.addBarcodeToActiveDraft(code);
     notify(r.found ? `تمت إضافة «${r.name}» إلى قائمة البيع (+1)` : `الباركود #${code} غير مسجل في المخزن`);
+    if (external) {
+      try {
+        (window as any).electronAPI?.scanOverlay?.(r.found
+          ? { ok: true, title: `✓ ${r.name}`, sub: 'أُضيفت إلى قائمة البيع (+1)' }
+          : { ok: false, title: `الباركود ${code}`, sub: 'غير مسجل في المخزن' });
+      } catch { /* ignore */ }
+    }
   };
 
   // المسح داخل هذه النافذة
@@ -68,6 +75,32 @@ export const GlobalBarcodeListener: React.FC = () => {
 
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // التقاط الخلفية (ويندوز): تشغيل/إيقاف حسب الإعداد، واستقبال الرموز الملتقطة خارج البرنامج
+  const bgOn = !!(currentUser && settings.backgroundBarcodeCapture === true && settings.globalBarcodeCapture !== false && hasPermission('canSell'));
+  useEffect(() => {
+    const api = (window as any).electronAPI;
+    if (!api?.setBackgroundScanner || api.platform && api.platform !== 'win32') return;
+    api.setBackgroundScanner(bgOn);
+    return () => { try { api.setBackgroundScanner(false); } catch { /* ignore */ } };
+  }, [bgOn]);
+
+  useEffect(() => {
+    const api = (window as any).electronAPI;
+    if (!api?.onExternalBarcode) return;
+    return api.onExternalBarcode((code: string) => {
+      const { currentUser: user } = latest.current;
+      if (!code || !user) return;
+      const id = `${CURRENT_WINDOW_ID}_ext_${Date.now()}`;
+      if (handleByPos(code)) return; // نقطة البيع هنا تعالجه
+      broadcastSync('BARCODE_SCANNED', { code, id }, user.uid);
+      setTimeout(() => {
+        if (acked.current.has(id)) { acked.current.delete(id); return; }
+        addHere(code, true);
+      }, 250);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

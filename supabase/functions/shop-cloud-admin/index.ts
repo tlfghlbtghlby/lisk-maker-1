@@ -30,21 +30,35 @@ const refOf = (url: string): string | null => {
 };
 
 async function mgmt(ref: string, token: string, query: string): Promise<{ ok: boolean; status: number; data: any }> {
-  const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ query }),
-    signal: AbortSignal.timeout(50000),
-  });
-  const text = await res.text();
-  let data: any = text;
-  try { data = JSON.parse(text); } catch { /* نص */ }
-  return { ok: res.ok, status: res.status, data };
+  // إعادة المحاولة عند أعطال بوابة Supabase المؤقتة (502/503/504) أو انقطاع الاتصال
+  let last: { ok: boolean; status: number; data: any } = { ok: false, status: 0, data: 'no_response' };
+  // نعيد المحاولة لاستعلامات القراءة فقط؛ تعديلات الهيكل لا تُكرَّر حتى لا تُنفَّذ مرتين
+  const attempts = /^\s*select\b/i.test(query) ? 3 : 1;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(50000),
+      });
+      const text = await res.text();
+      let data: any = text;
+      try { data = JSON.parse(text); } catch { /* نص */ }
+      last = { ok: res.ok, status: res.status, data };
+      if (![502, 503, 504].includes(res.status)) return last;
+    } catch (e) {
+      last = { ok: false, status: 0, data: 'network: ' + String(e).slice(0, 120) };
+    }
+    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+  }
+  return last;
 }
 
 const errText = (r: { status: number; data: any }) => {
-  const m = typeof r.data === 'string' ? r.data : r.data?.message || JSON.stringify(r.data);
-  return `(${r.status}) ${String(m).slice(0, 300)}`;
+  const raw = typeof r.data === 'string' ? r.data : r.data?.message || JSON.stringify(r.data);
+  if (/^\s*<!?(doctype|html)/i.test(String(raw))) return `(${r.status}) خدمة Supabase غير متاحة مؤقتاً، أعد المحاولة بعد دقائق`;
+  return `(${r.status}) ${String(raw).slice(0, 300)}`;
 };
 
 async function currentVersion(ref: string, token: string): Promise<{ version: number; error?: string }> {

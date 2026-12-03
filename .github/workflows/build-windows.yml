@@ -31,3 +31,4 @@ jobs:
         with:
           name: ListMaker-Windows-Setup
           path: dist-electron/*.exe
+          retention-days: 1

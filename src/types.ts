@@ -705,6 +705,8 @@ export interface StoreSettings {
   /** ترتيب المواد في نقطة البيع: newest | oldest | alpha | alpha_desc | stock_low | stock_high | custom */
   posProductSort?: string;
   globalBarcodeCapture?: boolean;
+  /** ويندوز: التقاط الباركود حتى والبرنامج في الخلفية (افتراضيها مطفأة) */
+  backgroundBarcodeCapture?: boolean;
   promotions?: Promotion[];
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';
