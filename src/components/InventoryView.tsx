@@ -1,4 +1,5 @@
 import { StockAdjustModal } from './StockAdjustModal';
+import { StocktakeModal } from './StocktakeModal';
 import { ProductBarcodeMenu, BarcodeSheetModal, BarcodeSheetButton } from './BarcodePrint';
 import { matchAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
@@ -72,12 +73,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [aiScanOpen, setAiScanOpen] = useState(false);
   const [bcMenu, setBcMenu] = useState<{ x: number; y: number; product: Product } | null>(null);
   const [bcSheetOpen, setBcSheetOpen] = useState(false);
+  const [stocktakeOpen, setStocktakeOpen] = useState(false);
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
   const [sortBy, setSortBy] = useState<'name' | 'stock' | 'profit' | 'price' | 'date'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   // التحقق من صلاحية رؤية سعر التكلفة/الشراء
   const canViewCost = hasPermission('canViewCostPrice');
+  const canAdjust = hasPermission('canAdjustStock');
 
   // Categories list
   const categories = useMemo(() => {
@@ -323,6 +326,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           {/* Action buttons */}
           <div className="flex flex-wrap items-center gap-2">
             <BarcodeSheetButton onClick={() => setBcSheetOpen(true)} />
+            {canAdjust && <button type="button" data-testid="open-stocktake" onClick={() => setStocktakeOpen(true)} className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition cursor-pointer">📋 جرد المخزن</button>}
             <button
               type="button"
               onClick={() => setIsDuplicatesModalOpen(true)}
@@ -614,14 +618,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 <div className="flex flex-wrap items-center justify-center gap-1 text-[11px]">
                                   <button
                                     type="button"
-                                    onClick={() => adjustStock(prod.id, -1, { log: true })}
+                                    onClick={() => canAdjust && adjustStock(prod.id, -1, { log: true })}
                                     className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition"
                                   >
                                     -1 كغم
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => adjustStock(prod.id, 1, { log: true })}
+                                    onClick={() => canAdjust && adjustStock(prod.id, 1, { log: true })}
                                     className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition"
                                   >
                                     +1 كغم
@@ -629,7 +633,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                   <span className="text-slate-300">|</span>
                                   <button
                                     type="button"
-                                    onClick={() => adjustStock(prod.id, 5, { log: true })}
+                                    onClick={() => canAdjust && adjustStock(prod.id, 5, { log: true })}
                                     className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 transition"
                                   >
                                     +5 كغم
@@ -637,7 +641,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                   <span className="text-slate-300">|</span>
                                   <button
                                     type="button"
-                                    onClick={() => setAdjustProduct(prod)}
+                                    onClick={() => canAdjust && setAdjustProduct(prod)}
                                     className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200 transition"
                                     title="إضافة أو إنقاص كمية مخصصة مع ملاحظة وتاريخ انتهاء"
                                   >
@@ -665,14 +669,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                               <div className="flex flex-wrap items-center justify-center gap-1 text-[11px]">
                                 <button
                                   type="button"
-                                  onClick={() => adjustStock(prod.id, -1, { log: true })}
+                                  onClick={() => canAdjust && adjustStock(prod.id, -1, { log: true })}
                                   className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition"
                                 >
                                   -1 ق
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => adjustStock(prod.id, 1, { log: true })}
+                                  onClick={() => canAdjust && adjustStock(prod.id, 1, { log: true })}
                                   className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition"
                                 >
                                   +1 ق
@@ -682,14 +686,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                     <span className="text-slate-300">|</span>
                                     <button
                                       type="button"
-                                      onClick={() => adjustStock(prod.id, -ppc, { log: true })}
+                                      onClick={() => canAdjust && adjustStock(prod.id, -ppc, { log: true })}
                                       className="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold border border-amber-200 transition"
                                     >
                                       -1 كارتون
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => adjustStock(prod.id, ppc, { log: true })}
+                                      onClick={() => canAdjust && adjustStock(prod.id, ppc, { log: true })}
                                       className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 transition"
                                     >
                                       +1 كارتون
@@ -699,7 +703,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 <span className="text-slate-300">|</span>
                                 <button
                                   type="button"
-                                  onClick={() => setAdjustProduct(prod)}
+                                  onClick={() => canAdjust && setAdjustProduct(prod)}
                                   className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200 transition"
                                   title="إضافة أو إنقاص كمية مخصصة مع ملاحظة وتاريخ انتهاء"
                                 >
@@ -845,6 +849,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       )}
       {aiScanOpen && <AiScanModal onClose={() => setAiScanOpen(false)} />}
       {bcMenu && <ProductBarcodeMenu x={bcMenu.x} y={bcMenu.y} product={bcMenu.product} onClose={() => setBcMenu(null)} />}
+      {stocktakeOpen && <StocktakeModal onClose={() => setStocktakeOpen(false)} />}
       {bcSheetOpen && <BarcodeSheetModal onClose={() => setBcSheetOpen(false)} />}
       {adjustProduct && <StockAdjustModal product={adjustProduct} onClose={() => setAdjustProduct(null)} />}
     </div>

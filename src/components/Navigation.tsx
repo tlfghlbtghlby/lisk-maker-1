@@ -90,7 +90,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, 
       icon: <Truck className="w-4 h-4" />,
       badge: (settings.suppliers || []).length || undefined,
       badgeColor: 'text-indigo-700 bg-indigo-50 font-bold',
-      permitted: hasPermission('canAccessInventory'),
+      permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers'),
     },
     {
       id: 'invoices',
