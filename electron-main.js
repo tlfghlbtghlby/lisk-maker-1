@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, screen } from 'electron';
+import { createBackgroundScanner, createScanOverlay } from './electron-scanner.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -586,6 +587,43 @@ if (!gotSingleLock) {
     startApp();
   });
 }
+
+
+// ===== التقاط الباركود في الخلفية (ويندوز) =====
+let bgScanner = null;
+let scanOverlay = null;
+function ensureBgScanner() {
+  if (bgScanner) return bgScanner;
+  scanOverlay = createScanOverlay({ BrowserWindow, screen });
+  bgScanner = createBackgroundScanner({
+    onCode: (code) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try { mainWindow.webContents.send('external-barcode', code); return; } catch { /* ignore */ }
+      }
+      scanOverlay.show({ ok: false, title: 'البرنامج مغلق', sub: 'افتح المفكر المحاسبي لاستقبال المسح' });
+    },
+    onStatus: (st) => {
+      if (!st.ok && scanOverlay) scanOverlay.show({ ok: false, title: 'تعذّر تشغيل التقاط الخلفية', sub: String(st.error || '').slice(0, 70) });
+    },
+  });
+  return bgScanner;
+}
+ipcMain.on('bg-scanner-set', (_e, on) => {
+  if (process.platform !== 'win32') return;
+  if (!on && !bgScanner) return;
+  ensureBgScanner().setEnabled(!!on);
+});
+ipcMain.on('bg-scanner-overlay', (_e, p) => {
+  if (!scanOverlay || !bgScanner || !bgScanner.isEnabled()) return;
+  scanOverlay.show({ ok: !!(p && p.ok), title: String((p && p.title) || ''), sub: String((p && p.sub) || '') });
+});
+app.on('browser-window-focus', () => { if (bgScanner) bgScanner.setAppFocused(true); });
+app.on('browser-window-blur', () => {
+  setTimeout(() => {
+    if (bgScanner && !BrowserWindow.getFocusedWindow()) bgScanner.setAppFocused(false);
+  }, 120);
+});
+app.on('before-quit', () => { try { bgScanner && bgScanner.stop(); scanOverlay && scanOverlay.destroy(); } catch { /* ignore */ } });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

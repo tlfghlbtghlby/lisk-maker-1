@@ -71,6 +71,14 @@ const electronAPI = {
     };
   },
 
+  setBackgroundScanner: (on) => { try { ipcRenderer.send('bg-scanner-set', !!on); } catch {} },
+  scanOverlay: (p) => { try { ipcRenderer.send('bg-scanner-overlay', p); } catch {} },
+  onExternalBarcode: (cb) => {
+    const h = (_e, code) => { try { cb(String(code || '')); } catch {} };
+    ipcRenderer.on('external-barcode', h);
+    return () => { try { ipcRenderer.removeListener('external-barcode', h); } catch {} };
+  },
+
   isElectron: true,
 };
 

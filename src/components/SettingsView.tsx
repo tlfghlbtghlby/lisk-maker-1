@@ -308,6 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [posProductSort, setPosProductSort] = useState<string>(settings.posProductSort || 'newest');
   const [expiryWarnDaysInput, setExpiryWarnDaysInput] = useState<string>(String(settings.expiryWarnDays || 30));
   const [globalBarcodeCapture, setGlobalBarcodeCapture] = useState<boolean>(settings.globalBarcodeCapture !== false);
+  const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
   const [allowMultiDeviceShifts, setAllowMultiDeviceShifts] = useState<boolean>(settings.allowMultiDeviceShifts !== false);
@@ -506,6 +507,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setTrackExpiryBatches(settings.trackExpiryBatches !== false);
       setExpiryWarnDaysInput(String(settings.expiryWarnDays || 30));
       setGlobalBarcodeCapture(settings.globalBarcodeCapture !== false);
+      setBackgroundBarcodeCapture(settings.backgroundBarcodeCapture === true);
       setAllowMultiDeviceShifts(settings.allowMultiDeviceShifts !== false);
       setPromoDiscountDisplay(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
       setPromoOfferDisplay(settings.promoOfferDisplay || 'gift_column');
@@ -622,6 +624,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       posProductSort,
       expiryWarnDays: Math.min(365, Math.max(1, Math.floor(parseFloat(expiryWarnDaysInput) || 30))),
       globalBarcodeCapture,
+      backgroundBarcodeCapture,
       allowMultiDeviceShifts,
       promoDiscountDisplay,
       promoOfferDisplay,
@@ -1978,6 +1981,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
               />
             </label>
+            {(window as any).electronAPI?.platform === 'win32' && (
+              <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer" data-testid="set-bg-barcode">
+                <div>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">التقاط الباركود حتى والبرنامج في الخلفية (ويندوز)</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">عند مسح مادة وأنت في تطبيق آخر تُضاف لقائمة البيع ويظهر إشعار صغير على يمين الشاشة يتلاشى تدريجياً، ولا تُكتب الأرقام في التطبيق الآخر. يعمل ما دام البرنامج مفتوحاً (ولو مصغّراً). تنبيه: يستعمل خطّاف لوحة مفاتيح؛ قد ينبّه بعض برامج الحماية، وقد يتأخر ظهور الحرف المكتوب يدوياً جزءاً من الثانية أثناء عمل البرنامج في الخلفية.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={backgroundBarcodeCapture}
+                  onChange={(e) => setBackgroundBarcodeCapture(e.target.checked)}
+                  className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+                />
+              </label>
+            )}
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">عكس أزرار الاختصار للحفظ والطباعة</span>
