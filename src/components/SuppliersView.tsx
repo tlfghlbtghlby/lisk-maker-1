@@ -7,6 +7,7 @@ import { AiScanModal } from './AiScanModal';
 import { useDeskMode } from '../utils/uiMode';
 import { DeskActionBar } from './DeskActionBar';
 import { SupplierReceiptsTab, SupplierProductSearch, EditReceiptModal } from './SupplierHistoryPanels';
+import { SupplierReturnModal } from './SupplierReturnModal';
 import { SupplierFormModal, SupplierPaymentModal, ReceiveGoodsModal } from './SupplierModals';
 
 /** الموردون: استلام البضاعة وتسجيل الدين علينا والتسديد، مع تبويب خاص بمندوبي الشركات */
@@ -33,6 +34,7 @@ export function SuppliersView() {
   const [dFrom, setDFrom] = useState('');
   const [dTo, setDTo] = useState('');
   const [editTxn, setEditTxn] = useState<SupplierTxn | null>(null);
+  const [returnTxn, setReturnTxn] = useState<SupplierTxn | null>(null);
   const openDetail = (id: string, rep = '') => { setDetailId(id); setDRep(rep); setDFrom(''); setDTo(''); setDTab('ledger'); };
 
   const saveAll = (nextSuppliers: Supplier[], nextTxns: SupplierTxn[]) => updateSettings({ suppliers: nextSuppliers, supplierTxns: nextTxns });
@@ -94,21 +96,39 @@ export function SuppliersView() {
       ? 'حذف سجل الاستلام هذا؟ سيُحذف من الدين فقط، أما الكميات التي أُضيفت للمخزون فتبقى (عدّلها من المخزون إن لزم).'
       : 'حذف سند التسديد هذا؟ سيعود المبلغ إلى الدين.';
     if (!window.confirm(msg)) return;
-    saveAll(suppliers, txns.filter((x) => x.id !== t.id).map((x) => (t.type === 'return' && x.id === t.refTxnId ? { ...x, returned: false } : x)));
+    saveAll(suppliers, txns.filter((x) => x.id !== t.id).map((x) => {
+      if (!(t.type === 'return' && x.id === t.refTxnId)) return x;
+      const items = (x.items || []).map((it, i) => {
+        const r = (t.items || []).find((ri) => ri.lineIdx === i);
+        return r ? { ...it, returnedQty: Math.max(0, Math.round(((Number(it.returnedQty) || 0) - (Number(r.qty) || 0)) * 1000) / 1000) } : it;
+      });
+      return { ...x, items, returned: false };
+    }));
   };
-  // استرجاع قائمة استلام كاملة للمورد: يُنقص المخزون ويُنقص الدين بقيمتها
-  const returnReceipt = (t: SupplierTxn) => {
-    if (t.returned) return;
-    const items = (t.items || []).filter((i) => i.productId && i.pieces > 0);
-    const msg = `استرجاع قائمة الاستلام كاملة (${formatMoney(Number(t.total) || 0)}) للمورد؟\n• يُنقَص من المخزون ${items.length} مادة مسجلة بكمياتها (لا ينزل الرصيد عن صفر).\n• تُسجَّل حركة «مرتجع» تُنقص الدين بقيمة القائمة (وإن كنت دفعت جزءاً منها يصير رصيداً لك عنده).`;
-    if (!window.confirm(msg)) return;
+  // مرتجع للمورد (كلي أو جزئي): يُنقص المخزون ويُنقص الدين بقيمة المرتجع
+  const returnReceipt = (t: SupplierTxn) => { if (!t.returned) setReturnTxn(t); };
+  const confirmReturn = (t: SupplierTxn, lines: { idx: number; qty: number }[]) => {
+    const src = t.items || [];
+    const retItems = lines.map((l) => {
+      const it = src[l.idx];
+      const ratio = (Number(it.qty) || 0) > 0 ? l.qty / Number(it.qty) : 0;
+      return { ...it, qty: l.qty, pieces: Math.round((Number(it.pieces) || 0) * ratio * 1000) / 1000, total: Math.round((Number(it.total) || 0) * ratio * 100) / 100, lineIdx: l.idx, returnedQty: undefined };
+    });
+    const amount = retItems.reduce((a, i) => a + i.total, 0);
+    const newItems = src.map((it, i) => {
+      const l = lines.find((x) => x.idx === i);
+      return l ? { ...it, returnedQty: Math.round(((Number(it.returnedQty) || 0) + l.qty) * 1000) / 1000 } : it;
+    });
+    const fully = newItems.length > 0 && newItems.every((it) => (Number(it.returnedQty) || 0) >= (Number(it.qty) || 0) - 0.0001);
     const ret: SupplierTxn = {
-      id: newId('stx'), supplierId: t.supplierId, type: 'return', date: todayIso(), total: Number(t.total) || 0,
-      repName: t.repName, invoiceNo: t.invoiceNo, refTxnId: t.id, items: t.items,
-      notes: `مرتجع كامل لقائمة ${t.invoiceNo || fmtDate(t.date)}`, createdAt: new Date().toISOString(),
+      id: newId('stx'), supplierId: t.supplierId, type: 'return', date: todayIso(), total: amount,
+      repName: t.repName, invoiceNo: t.invoiceNo, refTxnId: t.id, items: retItems,
+      notes: `${fully ? 'مرتجع كامل' : 'مرتجع جزئي'} لقائمة ${t.invoiceNo || fmtDate(t.date)}`, createdAt: new Date().toISOString(),
     };
-    saveAll(suppliers, [...txns.map((x) => (x.id === t.id ? { ...x, returned: true } : x)), ret]);
-    if (items.length) applyStockChanges(items.map((i) => ({ id: i.productId as string, delta: -i.pieces, note: `استرجاع للمورد · قائمة ${t.invoiceNo || fmtDate(t.date)}` })));
+    saveAll(suppliers, [...txns.map((x) => (x.id === t.id ? { ...x, items: newItems, returned: fully } : x)), ret]);
+    const stock = retItems.filter((i) => i.productId && i.pieces > 0);
+    if (stock.length) applyStockChanges(stock.map((i) => ({ id: i.productId as string, delta: -i.pieces, note: `مرتجع للمورد · قائمة ${t.invoiceNo || fmtDate(t.date)}` })));
+    setReturnTxn(null);
   };
 
   const card = 'bg-white border border-slate-200 rounded-2xl shadow-xs';
@@ -453,6 +473,7 @@ export function SuppliersView() {
       )}
 
       {aiScanOpen && <AiScanModal onClose={() => setAiScanOpen(false)} />}
+      {returnTxn && <SupplierReturnModal txn={returnTxn} formatMoney={formatMoney} onClose={() => setReturnTxn(null)} onConfirm={(lines) => confirmReturn(returnTxn, lines)} />}
       {receiveFor && (
         <ReceiveGoodsModal
           supplier={receiveFor === 'any' ? null : receiveFor}

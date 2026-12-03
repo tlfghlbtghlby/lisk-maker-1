@@ -7,6 +7,7 @@ import CustomerTelegramModal from './CustomerTelegramModal';
 import CustomerWhatsAppModal from './CustomerWhatsAppModal';
 import CustomerStatementPrint from './CustomerStatementPrint';
 import OverdueRemindersModal from './OverdueRemindersModal';
+import DebtAgingModal from './DebtAgingModal';
 import { Customer, Invoice, PaymentRecord } from '../types';
 import { DateTimeField } from './DateTimeField';
 import { inDateTimeRange } from '../utils/dateTime';
@@ -79,6 +80,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const [returnInvoiceId, setReturnInvoiceId] = useState<string | null>(null);
   // فترة التصفية (تحدد قوائم ودفعات ومواد الزبون في كشف الحساب). فارغة = كل الفترة
   const [showOverdue, setShowOverdue] = useState(false);
+  const [showAging, setShowAging] = useState(false);
   const [periodFrom, setPeriodFrom] = useState('');
   const [periodTo, setPeriodTo] = useState('');
   const [showPurchasedItems, setShowPurchasedItems] = useState(false);
@@ -224,6 +226,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
   // Handle open payment modal
   const handleOpenPayment = (cust: Customer) => {
+    if (!hasPermission('canReceiveDebtPayment')) { window.alert('ليست لديك صلاحية تسجيل تسديد ديون الزبائن.'); return; }
     setSelectedCustomer(cust);
     setPaymentAmount(cust.totalDebt > 0 ? cust.totalDebt : '');
     setPaymentNotes('');
@@ -240,6 +243,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       return;
     }
     setPaymentError(null);
+
+    // سقف التسديد: مبلغ أكبر من الدين المستحق
+    const owed = Math.max(0, Number(selectedCustomer.totalDebt) || 0);
+    const over = Number(paymentAmount) - owed;
+    const mode = settings.debtOverpayMode || 'warn';
+    if (over > 0.0001 && mode !== 'off') {
+      if (mode === 'block') {
+        setPaymentError(`المبلغ أكبر من الدين المستحق (${formatMoney(owed)}) بمقدار ${formatMoney(over)}. خفّض المبلغ إلى الدين أو أقل.`);
+        return;
+      }
+      if (!window.confirm(`⚠️ المبلغ (${formatMoney(Number(paymentAmount))}) أكبر من الدين المستحق (${formatMoney(owed)}) بمقدار ${formatMoney(over)}.\nسيصير للزبون رصيد دائن عندك. هل تريد المتابعة؟`)) return;
+    }
 
     const receipt = recordPayment(
       selectedCustomer.id,
@@ -316,6 +331,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
       {/* فترة عرض الديون والقوائم */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-end gap-3">
+        <button type="button" data-testid="open-aging" onClick={() => setShowAging(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-700 hover:bg-slate-800 text-white cursor-pointer">📊 أعمار الديون</button>
         <button type="button" data-testid="open-overdue" onClick={() => setShowOverdue(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white cursor-pointer">⏰ تذكير المتأخرين</button>
         <div className="text-xs font-bold text-slate-700 self-center">📅 الديون والقوائم حسب الفترة:</div>
         <label className="text-[11px] font-bold text-slate-600">من تاريخ
@@ -995,6 +1011,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       {settings.currency}
                     </span>
                   </div>
+                  {Number(paymentAmount) > Math.max(0, Number(selectedCustomer.totalDebt) || 0) && (settings.debtOverpayMode || 'warn') !== 'off' && (
+                    <div className="mt-1.5 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1" data-testid="pay-over-warn">
+                      ⚠️ أكبر من الدين المستحق بمقدار {formatMoney(Number(paymentAmount) - Math.max(0, Number(selectedCustomer.totalDebt) || 0))}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1182,6 +1203,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       {telegramCustomer && (
         <CustomerTelegramModal customer={telegramCustomer} onClose={() => setTelegramCustomer(null)} />
       )}
+      {showAging && <DebtAgingModal onClose={() => setShowAging(false)} />}
       {showOverdue && <OverdueRemindersModal onClose={() => setShowOverdue(false)} />}
       {returnInvoiceId && <ReturnItemsModal initialInvoiceId={returnInvoiceId} onClose={() => setReturnInvoiceId(null)} />}
     </div>

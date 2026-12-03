@@ -1,3 +1,4 @@
+import { EmployeeReportsModal } from './EmployeeReportsModal';
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Clock, 
@@ -316,12 +317,14 @@ export const ShiftsView: React.FC<ShiftsViewProps> = ({ onViewInvoice }) => {
   };
 
   const activeStats = activeShift ? getShiftStats(activeShift) : null;
+  const [empReportOpen, setEmpReportOpen] = useState(false);
   const canConfigure = sessionRole === 'admin' || hasPermission('canConfigureShifts');
   // حجب سعر التكلفة يحجب الربح تلقائياً
   const showProfit = hasPermission('canViewCostPrice');
 
   return (
     <div className="space-y-5" dir="rtl">
+      {empReportOpen && <EmployeeReportsModal onClose={() => setEmpReportOpen(false)} />}
       {/* Top Header Card */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -340,6 +343,9 @@ export const ShiftsView: React.FC<ShiftsViewProps> = ({ onViewInvoice }) => {
 
         {/* Buttons: Sessions + Start/End Shift */}
         <div className="flex flex-wrap items-center gap-2">
+          {hasPermission('canViewEmployeeReports') && (
+            <button type="button" data-testid="open-emp-report" onClick={() => setEmpReportOpen(true)} className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs">👥 تقارير الموظفين</button>
+          )}
           {sessionRole === 'admin' && (
             <button
               type="button"

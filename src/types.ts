@@ -707,6 +707,14 @@ export interface StoreSettings {
   globalBarcodeCapture?: boolean;
   /** ويندوز: التقاط الباركود حتى والبرنامج في الخلفية (افتراضيها مطفأة) */
   backgroundBarcodeCapture?: boolean;
+  /** عند تسديد مبلغ أكبر من دين الزبون: warn (تنبيه وتأكيد، الافتراضي) | block (منع) | off */
+  /** تذكير تلقائي بالمتأخرين كل N يوماً (ويُرسل تيليجرام تلقائياً للمرتبطين إن فُعّل) */
+  /** سجل عمليات الجرد المنفذة */
+  stocktakes?: StocktakeRecord[];
+  autoDebtReminder?: boolean;
+  autoDebtReminderEvery?: number;
+  autoDebtReminderTelegram?: boolean;
+  debtOverpayMode?: 'warn' | 'block' | 'off';
   promotions?: Promotion[];
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';
@@ -822,6 +830,14 @@ export interface RolePermissions {
   canConfigureShifts: boolean;
   canManageSalesReps?: boolean;
   canViewCostPrice?: boolean; // الصلاحية الجديدة لمشاهدة أسعار التكلفة والشراء
+  /** تسجيل تسديد دين من زبون (افتراضي: مسموح لمن يدخل الزبائن) */
+  canReceiveDebtPayment?: boolean;
+  /** الدخول لقسم الموردين والاستلام والمرتجع للمورد (افتراضي: مسموح لمن يدخل المخزن) */
+  canManageSuppliers?: boolean;
+  /** جرد المخزن وتعديل الكميات يدوياً (افتراضي: مسموح) */
+  canAdjustStock?: boolean;
+  /** تقارير أداء الموظفين (افتراضي: للمدير فقط) */
+  canViewEmployeeReports?: boolean;
 }
 
 export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
@@ -841,6 +857,10 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
   canConfigureShifts: false,
   canManageSalesReps: false,
   canViewCostPrice: false, // محظور افتراضياً للموظف
+  canReceiveDebtPayment: true,
+  canManageSuppliers: true,
+  canAdjustStock: true,
+  canViewEmployeeReports: false,
 };
 
 export const DEFAULT_SUPERVISOR_PERMISSIONS: RolePermissions = {
@@ -860,6 +880,10 @@ export const DEFAULT_SUPERVISOR_PERMISSIONS: RolePermissions = {
   canConfigureShifts: true,
   canManageSalesReps: true,
   canViewCostPrice: true, // مسموح افتراضياً للمشرف
+  canReceiveDebtPayment: true,
+  canManageSuppliers: true,
+  canAdjustStock: true,
+  canViewEmployeeReports: false,
 };
 
 export const DEFAULT_ADMIN_PERMISSIONS: RolePermissions = {
@@ -879,6 +903,10 @@ export const DEFAULT_ADMIN_PERMISSIONS: RolePermissions = {
   canConfigureShifts: true,
   canManageSalesReps: true,
   canViewCostPrice: true,
+  canReceiveDebtPayment: true,
+  canManageSuppliers: true,
+  canAdjustStock: true,
+  canViewEmployeeReports: true,
 };
 
 // ---------- الموردون ومندوبو الشركات ----------
@@ -951,6 +979,10 @@ export interface SupplierTxnItem {
   discount?: number;
   expiryDate?: string;
   productionDate?: string;
+  /** الكمية المسترجعة للمورد حتى الآن (بنفس وحدة qty) */
+  returnedQty?: number;
+  /** في حركة المرتجع: رقم السطر في قائمة الاستلام الأصلية */
+  lineIdx?: number;
 }
 
 export interface SupplierTxn {
@@ -974,4 +1006,26 @@ export interface SupplierTxn {
   notes?: string;
   items?: SupplierTxnItem[];
   createdAt: string;
+}
+
+export interface StocktakeLine {
+  productId: string;
+  name: string;
+  code?: string;
+  system: number;
+  counted: number;
+  diff: number;
+  /** قيمة الفرق بسعر التكلفة (موجب = زيادة، سالب = نقص) */
+  diffCost: number;
+}
+export interface StocktakeRecord {
+  id: string;
+  date: string;
+  by: string;
+  note?: string;
+  /** عدد المواد التي عُدّت */
+  counted: number;
+  shortageCost: number;
+  surplusCost: number;
+  lines: StocktakeLine[];
 }

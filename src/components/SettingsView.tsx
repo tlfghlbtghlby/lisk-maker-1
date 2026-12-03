@@ -308,6 +308,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [posProductSort, setPosProductSort] = useState<string>(settings.posProductSort || 'newest');
   const [expiryWarnDaysInput, setExpiryWarnDaysInput] = useState<string>(String(settings.expiryWarnDays || 30));
   const [globalBarcodeCapture, setGlobalBarcodeCapture] = useState<boolean>(settings.globalBarcodeCapture !== false);
+  const [autoDebtReminder, setAutoDebtReminder] = useState<boolean>(settings.autoDebtReminder === true);
+  const [autoDebtReminderEvery, setAutoDebtReminderEvery] = useState<number>(settings.autoDebtReminderEvery || 7);
+  const [autoDebtReminderTelegram, setAutoDebtReminderTelegram] = useState<boolean>(settings.autoDebtReminderTelegram === true);
+  const [debtOverpayMode, setDebtOverpayMode] = useState<'warn' | 'block' | 'off'>(settings.debtOverpayMode || 'warn');
   const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
@@ -508,6 +512,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setExpiryWarnDaysInput(String(settings.expiryWarnDays || 30));
       setGlobalBarcodeCapture(settings.globalBarcodeCapture !== false);
       setBackgroundBarcodeCapture(settings.backgroundBarcodeCapture === true);
+      setDebtOverpayMode(settings.debtOverpayMode || 'warn');
+      setAutoDebtReminder(settings.autoDebtReminder === true);
+      setAutoDebtReminderEvery(settings.autoDebtReminderEvery || 7);
+      setAutoDebtReminderTelegram(settings.autoDebtReminderTelegram === true);
       setAllowMultiDeviceShifts(settings.allowMultiDeviceShifts !== false);
       setPromoDiscountDisplay(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
       setPromoOfferDisplay(settings.promoOfferDisplay || 'gift_column');
@@ -625,6 +633,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       expiryWarnDays: Math.min(365, Math.max(1, Math.floor(parseFloat(expiryWarnDaysInput) || 30))),
       globalBarcodeCapture,
       backgroundBarcodeCapture,
+      debtOverpayMode,
+      autoDebtReminder,
+      autoDebtReminderEvery: Math.max(1, Math.round(Number(autoDebtReminderEvery) || 7)),
+      autoDebtReminderTelegram,
       allowMultiDeviceShifts,
       promoDiscountDisplay,
       promoOfferDisplay,
@@ -1981,6 +1993,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
               />
             </label>
+            <div className="p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 space-y-2" data-testid="set-auto-remind">
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">تذكير تلقائي بالمتأخرين عن السداد</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">يفحص البرنامج دورياً الزبائن الذين تجاوزت قوائمهم الآجلة تاريخ الاستحقاق ويظهر لك شريط تنبيه لفتح التذكير بالواتساب (يحتاج ضغطة منك لكل زبون لأن الواتساب لا يُرسل آلياً).</span>
+                </div>
+                <input type="checkbox" checked={autoDebtReminder} onChange={(e) => setAutoDebtReminder(e.target.checked)} className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500" />
+              </label>
+              {autoDebtReminder && (
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700 dark:text-slate-300">
+                  <label className="flex items-center gap-1">كل <input type="number" min={1} max={90} value={autoDebtReminderEvery} onChange={(e) => setAutoDebtReminderEvery(Number(e.target.value))} className="w-14 border border-slate-300 dark:border-slate-600 rounded-lg px-1.5 py-1 text-center bg-white dark:bg-[#0b1728]" /> يوم</label>
+                  <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={autoDebtReminderTelegram} onChange={(e) => setAutoDebtReminderTelegram(e.target.checked)} className="w-3.5 h-3.5 rounded text-emerald-600" /> إرسال تلقائي عبر تيليجرام للزبائن المرتبطين</label>
+                </div>
+              )}
+            </div>
+            <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700" data-testid="set-debt-overpay">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">تسديد مبلغ أكبر من دين الزبون</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">ما يحدث عند إدخال مبلغ سداد يزيد عن الدين المستحق: تنبيه مع تأكيد، أو منع كامل، أو السماح دون تنبيه.</span>
+              </div>
+              <select value={debtOverpayMode} onChange={(e) => setDebtOverpayMode(e.target.value as any)} className="text-xs border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1.5 bg-white dark:bg-[#0b1728] text-slate-800 dark:text-slate-200">
+                <option value="warn">تنبيه وتأكيد</option>
+                <option value="block">منع</option>
+                <option value="off">سماح دون تنبيه</option>
+              </select>
+            </div>
             {(window as any).electronAPI?.platform === 'win32' && (
               <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer" data-testid="set-bg-barcode">
                 <div>
@@ -3267,6 +3305,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canSell' as const, label: 'البيع وإعداد الفواتير الجديدة (POS)', desc: 'إنشاء وحفظ وطباعة القوائم' },
                   { key: 'canAddNewProduct' as const, label: 'إضافة مواد جديدة للمخزن', desc: 'إدخال المواد وتحديد أسعارها' },
                   { key: 'canViewCostPrice' as const, label: 'عرض أسعار التكلفة والشراء', desc: 'السماح برؤية سعر رأس المال في الجداول ونوافذ التعديل' },
+                  { key: 'canReceiveDebtPayment' as const, label: 'تسجيل تسديد ديون الزبائن', desc: 'استلام دفعات من الزبائن وتخفيض ديونهم' },
+                  { key: 'canManageSuppliers' as const, label: 'الدخول لقسم الموردين', desc: 'استلام البضاعة وتسديد الموردين والمرتجع للمورد' },
+                  { key: 'canAdjustStock' as const, label: 'جرد وتعديل كميات المخزن', desc: 'إضافة/إنقاص الكميات يدوياً وإجراء الجرد الدوري' },
+                  { key: 'canViewEmployeeReports' as const, label: 'تقارير الموظفين', desc: 'مبيعات وتحصيل ومرتجعات كل موظف (محظور افتراضياً)' },
                   { key: 'canEditProductPrice' as const, label: 'تعديل السعر في القائمة للزبون', desc: 'تعديل سعر المادة في القائمة النشطة فقط' },
                   { key: 'canViewInvoices' as const, label: 'الدخول لسجل الفواتير ومعاينة القوائم', desc: 'معاينة وطباعة القوائم السابقة دون تعديل' },
                   { key: 'canAccessInventory' as const, label: 'الدخول لقسم المواد والمخزون', desc: 'معاينة الأصناف وجرد الكميات' },
@@ -3331,6 +3373,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canSell' as const, label: 'البيع وإعداد الفواتير الجديدة (POS)', desc: 'إنشاء وحفظ وطباعة القوائم' },
                   { key: 'canAddNewProduct' as const, label: 'إضافة مواد جديدة للمخزن', desc: 'إدخال المواد وتعديل أسعارها' },
                   { key: 'canViewCostPrice' as const, label: 'عرض أسعار التكلفة والشراء', desc: 'السماح برؤية سعر رأس المال في الجداول ونوافذ التعديل' },
+                  { key: 'canReceiveDebtPayment' as const, label: 'تسجيل تسديد ديون الزبائن', desc: 'استلام دفعات من الزبائن وتخفيض ديونهم' },
+                  { key: 'canManageSuppliers' as const, label: 'الدخول لقسم الموردين', desc: 'استلام البضاعة وتسديد الموردين والمرتجع للمورد' },
+                  { key: 'canAdjustStock' as const, label: 'جرد وتعديل كميات المخزن', desc: 'إضافة/إنقاص الكميات يدوياً وإجراء الجرد الدوري' },
+                  { key: 'canViewEmployeeReports' as const, label: 'تقارير الموظفين', desc: 'مبيعات وتحصيل ومرتجعات كل موظف (محظور افتراضياً)' },
                   { key: 'canEditProductPrice' as const, label: 'تعديل السعر في القائمة للزبون', desc: 'تعديل سعر المادة في القائمة النشطة' },
                   { key: 'canViewInvoices' as const, label: 'الدخول لسجل الفواتير ومعاينة القوائم', desc: 'معاينة وطباعة القوائم' },
                   { key: 'canReturnInvoice' as const, label: 'استعادة الفواتير وإرجاع المواد للمخزن', desc: 'إلغاء البيع واسترجاع البضاعة' },

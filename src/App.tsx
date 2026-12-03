@@ -26,6 +26,7 @@ import { InvoicePrintModal } from './components/InvoicePrintModal';
 import { InvoiceEditModal } from './components/InvoiceEditModal';
 import { SupervisorApprovalModal } from './components/SupervisorApprovalModal';
 import { GlobalBarcodeListener } from './components/GlobalBarcodeListener';
+import { DebtAutoReminder } from './components/DebtAutoReminder';
 import { ZeroSelectOnFocus } from './components/ZeroSelectOnFocus';
 import { SessionSwitchModal } from './components/SessionSwitchModal';
 import { StartShiftModal } from './components/StartShiftModal';
@@ -186,7 +187,7 @@ const MainContent: React.FC = () => {
       switch (activeTab) {
         case 'pos': return hasPermission('canSell');
         case 'inventory': return hasPermission('canAccessInventory');
-        case 'suppliers': return hasPermission('canAccessInventory');
+        case 'suppliers': return hasPermission('canAccessInventory') && hasPermission('canManageSuppliers');
         case 'invoices': return hasPermission('canViewInvoices');
         case 'customers': return hasPermission('canViewCustomers');
         case 'reports': return hasPermission('canViewReports');
@@ -613,7 +614,7 @@ const MainContent: React.FC = () => {
           <ExpensesView />
         )}
 
-        {activeTab === 'suppliers' && hasPermission('canAccessInventory') && (
+        {activeTab === 'suppliers' && hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && (
           <SuppliersView />
         )}
 
@@ -678,6 +679,7 @@ const MainContent: React.FC = () => {
       />
 
       <GlobalBarcodeListener />
+      <DebtAutoReminder />
       <ZeroSelectOnFocus />
       <InvoiceEditModal />
       <SupervisorApprovalModal />

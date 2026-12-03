@@ -4,6 +4,7 @@ import { inPeriod } from '../utils/expenses';
 import { incomeProfitOf } from '../utils/income';
 import { ReportsInsights } from './ReportsInsights';
 import { useApp } from '../context/AppContext';
+import { EmployeeReportsModal } from './EmployeeReportsModal';
 import { DateTimeField } from './DateTimeField';
 import { inDateTimeRange } from '../utils/dateTime';
 import { 
@@ -31,6 +32,7 @@ export const ReportsView: React.FC = () => {
     openSessionModal
   } = useApp();
 
+  const [empReportOpen, setEmpReportOpen] = useState(false);
   const [timeFilter, setTimeFilter] = useState<'today' | 'week' | 'month' | 'year' | 'all' | 'custom'>('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -163,6 +165,8 @@ export const ReportsView: React.FC = () => {
         <div>
           <h2 className="text-base font-bold text-slate-900">تقرير المبيعات وصافي الأرباح</h2>
           <p className="text-xs text-slate-400">تحليل دقيق بناءً على فرق أسعار الجملة وسعر البيع</p>
+          {hasPermission('canViewEmployeeReports') && <button type="button" data-testid="open-emp-report-r" onClick={() => setEmpReportOpen(true)} className="mt-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-bold cursor-pointer">👥 تقارير الموظفين</button>}
+          {empReportOpen && <EmployeeReportsModal onClose={() => setEmpReportOpen(false)} />}
         </div>
 
         <div className="flex items-center bg-slate-100 p-1 rounded-lg text-xs font-semibold">
