@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Wifi, RefreshCw, Copy } from 'lucide-react';
 import { QRCode } from '../utils/lazyQr';
 
-type St = { enabled: boolean; pin: string; port: number; ips: string[] };
+type St = { enabled: boolean; pin: string; port: number; httpsPort?: number; ips: string[]; priceEnabled?: boolean };
 
 /** إعداد استقبال الباركود من الهاتف عبر الشبكة المحلية (ويندوز/Electron) — بلا إنترنت. */
 export const LanScannerCard: React.FC = () => {
@@ -14,6 +14,12 @@ export const LanScannerCard: React.FC = () => {
   useEffect(() => { api?.lanScannerGet?.().then(setSt).catch(() => {}); }, []);
 
   const first = st?.ips?.[0] || '';
+  const priceLink = st && first ? `http://${first}:${st.port}/price` : '';
+  const [priceQr, setPriceQr] = useState('');
+  useEffect(() => {
+    if (!priceLink || !st?.priceEnabled) { setPriceQr(''); return; }
+    QRCode.toDataURL(priceLink, { margin: 1, width: 200 }).then(setPriceQr).catch(() => setPriceQr(''));
+  }, [priceLink, st?.priceEnabled]);
   const link = st && first ? `http://${first}:${st.port}/scan?pin=${st.pin}` : '';
   useEffect(() => {
     if (!link || !st?.enabled) { setQr(''); return; }
@@ -22,7 +28,7 @@ export const LanScannerCard: React.FC = () => {
 
   if (!api?.lanScannerGet || !st) return null;
 
-  const set = async (o: { enabled?: boolean; regenPin?: boolean }) => { const r = await api.lanScannerSet(o); if (r) setSt({ ...st, ...r }); };
+  const set = async (o: { enabled?: boolean; regenPin?: boolean; priceEnabled?: boolean }) => { const r = await api.lanScannerSet(o); if (r) setSt({ ...st, ...r }); };
   const copy = (t: string, k: string) => { try { navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(''), 1500); } catch { /* ignore */ } };
 
   return (
@@ -55,6 +61,25 @@ export const LanScannerCard: React.FC = () => {
           {qr && <img src={qr} alt="QR" className="w-32 h-32 rounded-lg border border-slate-200 bg-white" />}
         </div>
       )}
+      <div className="border-t border-slate-200 dark:border-slate-700 pt-2 space-y-2" data-testid="set-lan-price">
+        <label className="flex items-start justify-between gap-3 cursor-pointer">
+          <div>
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">فاحص أسعار الزبائن عبر شبكة المحل (بدون إنترنت)</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">يوصل الزبون هاتفه بواي فاي المحل (ولو بلا إنترنت)، يمسح الـQR أدناه فتظهر له صفحة الأسعار من هذا الكمبيوتر مباشرة. يعمل ما دام البرنامج مفتوحاً. تظهر الأسعار (مفرد) فقط، ولا يستطيع الزبون الوصول لأي بيانات أخرى.</span>
+          </div>
+          <input data-testid="lan-price-toggle" type="checkbox" checked={!!st.priceEnabled} onChange={(e) => set({ priceEnabled: e.target.checked })} className="mt-1 w-4 h-4 rounded text-emerald-600" />
+        </label>
+        {st.priceEnabled && (
+          <div className="flex gap-3 items-start">
+            {priceQr && <img src={priceQr} alt="QR" className="w-36 h-36 rounded-lg border border-slate-200 bg-white" />}
+            <div className="text-xs space-y-1">
+              <div className="font-bold">رابط الزبائن</div>
+              <button type="button" dir="ltr" onClick={() => copy(priceLink, 'price')} className="font-mono bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-1 cursor-pointer">{priceLink || 'لا توجد شبكة'} {copied === 'price' && '✓'}</button>
+              <div className="text-[11px] text-slate-500">اطبع الـQR وعلّقه عند المدخل. لا يلزم أن يكون الراوتر متصلاً بالإنترنت، لكن يجب أن يكون الزبون على نفس الشبكة. تنبيه: بعض الهواتف تغلق الواي فاي الذي لا إنترنت فيه تلقائيًا؛ على الزبون اختيار «البقاء متصلاً».</div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

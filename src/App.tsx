@@ -746,6 +746,7 @@ export default function App() {
       storeId = rawToken;
     }
   }
+  if ((window as any).__LAN_PRICE__) storeId = 'store_lan';
   if (!storeId) {
     storeId = 'store_user_azarstore';
   }
@@ -768,7 +769,7 @@ export default function App() {
       <div className="relative min-h-screen">
         <CustomerPriceChecker storeId={storeId} />
 
-        <button
+        {!(window as any).__LAN_PRICE__ && <button
           type="button"
           onClick={() => {
             setShowPasswordModal(true);
@@ -779,7 +780,7 @@ export default function App() {
           title="دخول الإدارة"
         >
           🔒
-        </button>
+        </button>}
 
         {showPasswordModal && (
           <div className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 z-50" dir="rtl">
