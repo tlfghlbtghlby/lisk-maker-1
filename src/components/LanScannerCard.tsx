@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Wifi, RefreshCw, Copy } from 'lucide-react';
 import { QRCode } from '../utils/lazyQr';
 
+type Dom = { domain: string; enabled: boolean; dnsEnabled: boolean; hasToken: boolean; certOk: boolean; exp: number; lastError: string; busy: boolean; progress: string; host: string; dns: { listening: boolean; error: string } };
 type St = { enabled: boolean; pin: string; port: number; httpsPort?: number; ips: string[]; priceEnabled?: boolean };
 
 /** إعداد استقبال الباركود من الهاتف عبر الشبكة المحلية (ويندوز/Electron) — بلا إنترنت. */
@@ -10,11 +11,32 @@ export const LanScannerCard: React.FC = () => {
   const [st, setSt] = useState<St | null>(null);
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState('');
+  const [dom, setDom] = useState<Dom | null>(null);
+  const [domInput, setDomInput] = useState('');
+  const [tokenInput, setTokenInput] = useState('');
+  const [issuing, setIssuing] = useState(false);
+  const [issueMsg, setIssueMsg] = useState('');
+  useEffect(() => {
+    let stop = false;
+    const load = () => api?.lanDomainGet?.().then((d: Dom | null) => { if (!stop && d) { setDom(d); setDomInput((v) => v || d.domain.split('.')[0] || ''); } }).catch(() => {});
+    load();
+    const t = setInterval(load, 3000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+  const saveDom = async (o: any) => { const d = await api.lanDomainSet(o); if (d) setDom(d); };
+  const issueNow = async () => {
+    setIssuing(true); setIssueMsg('');
+    await saveDom({ domain: domInput, token: tokenInput, enabled: true });
+    const r = await api.lanDomainIssue();
+    setIssuing(false); setTokenInput('');
+    setIssueMsg(r?.ok ? '✅ صدرت الشهادة' : '⚠️ ' + (r?.error || 'فشل'));
+    const d = await api.lanDomainGet(); if (d) setDom(d);
+  };
 
   useEffect(() => { api?.lanScannerGet?.().then(setSt).catch(() => {}); }, []);
 
   const first = st?.ips?.[0] || '';
-  const priceLink = st && first ? `https://${first}:${st.httpsPort || st.port + 1}/price` : '';
+  const priceLink = st && (dom?.host || first) ? `https://${dom?.host || first}:${st.httpsPort || st.port + 1}/price` : '';
   const [priceQr, setPriceQr] = useState('');
   useEffect(() => {
     if (!priceLink || !st?.priceEnabled) { setPriceQr(''); return; }
@@ -70,12 +92,40 @@ export const LanScannerCard: React.FC = () => {
           <input data-testid="lan-price-toggle" type="checkbox" checked={!!st.priceEnabled} onChange={(e) => set({ priceEnabled: e.target.checked })} className="mt-1 w-4 h-4 rounded text-emerald-600" />
         </label>
         {st.priceEnabled && (
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 p-3 space-y-2 text-xs" data-testid="set-lan-domain">
+            <div className="font-bold text-slate-800 dark:text-slate-200">🔒 قفل أخضر بدون تنبيه عند الزبائن (اسم مجاني + شهادة موثوقة)</div>
+            <ol className="list-decimal pr-5 text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+              <li>سجّل مجانًا في <b>duckdns.org</b> (بحساب Google/GitHub)، وأنشئ اسمًا مثل <b>myshop</b>، وانسخ الـ Token الظاهر أعلى الصفحة.</li>
+              <li>أدخلهما أدناه واضغط «إصدار الشهادة» (يحتاج إنترنت لحظات). بعدها يجدد البرنامج الشهادة تلقائيًا كلما توفر إنترنت.</li>
+              <li>للعمل بدون إنترنت: فعّل «خادم DNS»، ثم في الراوتر ← DHCP اجعل <b>Primary DNS = {first || 'عنوان هذا الكمبيوتر'}</b> (واحجز عنوان الكمبيوتر ثابتًا).</li>
+            </ol>
+            <div className="flex flex-wrap gap-2 items-center">
+              <input data-testid="dom-name" dir="ltr" value={domInput} onChange={(e) => setDomInput(e.target.value)} placeholder="myshop" className="w-28 p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-center" />
+              <span dir="ltr" className="text-slate-500">.duckdns.org</span>
+              <input data-testid="dom-token" dir="ltr" type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder={dom?.hasToken ? 'Token محفوظ (اتركه فارغًا)' : 'DuckDNS Token'} className="flex-1 min-w-[10rem] p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent" />
+              <button type="button" data-testid="dom-issue" disabled={issuing || dom?.busy || !domInput || (!tokenInput && !dom?.hasToken)} onClick={issueNow} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer">{issuing || dom?.busy ? (dom?.progress || 'جاري الإصدار…') : 'إصدار / تجديد الشهادة الآن'}</button>
+            </div>
+            {issueMsg && <div className="text-[11px]">{issueMsg}</div>}
+            {dom && (
+              <div className="text-[11px] space-y-0.5">
+                <div>الشهادة: {dom.certOk ? <span className="text-emerald-600">✓ صالحة حتى {new Date(dom.exp).toLocaleDateString('ar-IQ')} ({dom.domain})</span> : <span className="text-amber-600">غير صادرة بعد (يُستعمل رابط الـIP مع تنبيه المتصفح)</span>}</div>
+                {dom.lastError && !dom.certOk && <div className="text-rose-600">آخر خطأ: {dom.lastError}</div>}
+              </div>
+            )}
+            <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-testid="dom-auto" checked={!!dom?.enabled} onChange={(e) => saveDom({ enabled: e.target.checked })} /> تجديد تلقائي للشهادة عند توفر الإنترنت</label>
+            <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-testid="dom-dns" checked={!!dom?.dnsEnabled} onChange={(e) => saveDom({ dnsEnabled: e.target.checked })} /> تشغيل خادم DNS المحلي (للعمل بدون إنترنت)
+              {dom?.dnsEnabled && (dom.dns.listening ? <span className="text-emerald-600">● يعمل</span> : <span className="text-rose-600">● متوقف {dom.dns.error && `(${dom.dns.error})`}</span>)}
+            </label>
+            <div className="text-[11px] text-slate-500">قد يسأل جدار حماية ويندوز: اسمح بالشبكات الخاصة. إن ظهر خطأ EADDRINUSE فالمنفذ 53 مستعمل من برنامج آخر على الجهاز.</div>
+          </div>
+        )}
+        {st.priceEnabled && (
           <div className="flex gap-3 items-start">
             {priceQr && <img src={priceQr} alt="QR" className="w-36 h-36 rounded-lg border border-slate-200 bg-white" />}
             <div className="text-xs space-y-1">
               <div className="font-bold">رابط الزبائن</div>
               <button type="button" dir="ltr" onClick={() => copy(priceLink, 'price')} className="font-mono bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-1 cursor-pointer">{priceLink || 'لا توجد شبكة'} {copied === 'price' && '✓'}</button>
-              <div className="text-[11px] text-slate-500">الرابط مشفّر (HTTPS) ليعمل مع كاميرا الهاتف المباشرة. أول مرة يعرض متصفح الزبون تنبيهاً لأن الشهادة محلية: «خيارات متقدمة ← متابعة»، ثم تعمل الكاميرا. (لا تستطيع المتصفحات تجاوز هذا التنبيه لعناوين الشبكة المحلية.) اطبع الـQR وعلّقه عند المدخل. لا يلزم أن يكون الراوتر متصلاً بالإنترنت، لكن يجب أن يكون الزبون على نفس الشبكة. تنبيه: بعض الهواتف تغلق الواي فاي الذي لا إنترنت فيه تلقائيًا؛ على الزبون اختيار «البقاء متصلاً».</div>
+              <div className="text-[11px] text-slate-500">{dom?.certOk ? 'الشهادة موثوقة: يفتح الرابط بقفل أخضر وكاميرا مباشرة بدون تنبيه (بشرط أن يتعرف الهاتف على الاسم: إنترنت، أو خادم DNS المحلي مع ضبط الراوتر). ' : 'الرابط مشفّر بشهادة محلية: يعرض المتصفح تنبيهاً مرة واحدة («خيارات متقدمة ← متابعة»). أصدر شهادة موثوقة من القسم أعلاه لإزالته. '}اطبع الـQR وعلّقه عند المدخل. لا يلزم أن يكون الراوتر متصلاً بالإنترنت، لكن يجب أن يكون الزبون على نفس الشبكة. تنبيه: بعض الهواتف تغلق الواي فاي الذي لا إنترنت فيه تلقائيًا؛ على الزبون اختيار «البقاء متصلاً».</div>
             </div>
           </div>
         )}

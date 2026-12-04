@@ -3,6 +3,7 @@ import { createBackgroundScanner, createScanOverlay } from './electron-scanner.j
 import { createLanScanner, createPriceHost } from './electron-lan.js';
 import { loadOrCreateCert } from './electron-cert.js';
 import https from 'https';
+import { createDomainManager } from './electron-domain.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -495,6 +496,14 @@ function getLanIps() {
 }
 
 let lanScanner = null;
+let domainMgr = null;
+let httpsServerRef = null;
+let selfSignedTls = null;
+function applyTls() {
+  if (!httpsServerRef) return;
+  const o = (domainMgr && domainMgr.tlsOptions()) || selfSignedTls;
+  if (o) { try { httpsServerRef.setSecureContext({ key: o.key, cert: o.cert }); } catch (e) { console.warn('[HTTPS] setSecureContext', e && e.message); } }
+}
 function startLocalServer() {
   lanScanner = createLanScanner({
     filePath: path.join(app.getPath('userData'), 'lan-scanner.json'),
@@ -532,8 +541,18 @@ function startLocalServer() {
   try {
     const ips = getLanIps();
     const c = loadOrCreateCert(path.join(app.getPath('userData'), 'lan-cert.json'), ips);
-    const sserver = https.createServer({ key: c.key, cert: c.cert }, handler);
+    selfSignedTls = { key: c.key, cert: c.cert };
+    domainMgr = createDomainManager({
+      filePath: path.join(app.getPath('userData'), 'lan-domain.json'),
+      getLanIps,
+      onCertChanged: applyTls,
+      log: (m) => console.log('[Domain]', m),
+    });
+    const tls0 = domainMgr.tlsOptions() || selfSignedTls;
+    const sserver = https.createServer({ key: tls0.key, cert: tls0.cert }, handler);
+    httpsServerRef = sserver;
     sserver.on('error', (err) => console.warn('[Offline HTTPS] could not start:', err && err.code));
+    domainMgr.start();
     sserver.listen(LOCAL_PORT + 1, '0.0.0.0');
   } catch (err) {
     console.warn('[Offline HTTPS] cert error:', err && err.message);
@@ -563,6 +582,9 @@ ipcMain.handle('lan-scanner-get', () => {
   const ips = getLanIps();
   return { ...st, port: LOCAL_PORT, httpsPort: LOCAL_PORT + 1, ips };
 });
+ipcMain.handle('lan-domain-get', () => (domainMgr ? { ...domainMgr.state(), host: domainMgr.host() } : null));
+ipcMain.handle('lan-domain-set', (event, o) => { if (domainMgr) domainMgr.set(o || {}); return domainMgr ? { ...domainMgr.state(), host: domainMgr.host() } : null; });
+ipcMain.handle('lan-domain-issue', async () => (domainMgr ? await domainMgr.issue() : { ok: false, error: 'غير جاهز' }));
 ipcMain.handle('lan-scanner-set', (event, opts) => (lanScanner ? lanScanner.set(opts || {}) : null));
 
 ipcMain.handle('get-hotspot-url', () => {
