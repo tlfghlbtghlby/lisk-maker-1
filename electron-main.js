@@ -469,6 +469,31 @@ ipcMain.on('sync-event', relaySyncEvent);
 ipcMain.on('broadcast-sync', relaySyncEvent);
 
 // سيرفر فحص الأسعار الأوفلاين
+
+// عناوين الشبكة المحلية الحقيقية (واي فاي/إيثرنت) مرتبة من الأفضل، وتُهمَل الكروت الافتراضية (WSL/Hyper-V/VirtualBox/VMware/Docker/VPN)
+function getLanIps() {
+  const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vbox|vmware|vmnet|docker|loopback|bluetooth|tailscale|zerotier|hamachi|vpn|tap-|tun/i;
+  const out = [];
+  const ifs = os.networkInterfaces();
+  for (const name of Object.keys(ifs)) {
+    for (const i of ifs[name] || []) {
+      if (i.family !== 'IPv4' || i.internal || /^169\.254\./.test(i.address)) continue;
+      const a = i.address.split('.').map(Number);
+      let score = 0;
+      if (VIRTUAL.test(name)) score -= 100;
+      if (a[0] === 192 && a[1] === 168) score += 30;
+      else if (a[0] === 10) score += 20;
+      else if (a[0] === 172 && a[1] >= 16 && a[1] <= 31) score += 5;
+      if (/wi-?fi|wlan|wireless|ethernet|local area|لاسلكي/i.test(name)) score += 10;
+      if (a[0] === 192 && a[1] === 168 && a[2] === 56) score -= 50; // VirtualBox الافتراضي
+      out.push({ ip: i.address, name, score });
+    }
+  }
+  out.sort((x, y) => y.score - x.score);
+  const real = out.filter((o) => o.score > -50);
+  return (real.length ? real : out).map((o) => o.ip);
+}
+
 let lanScanner = null;
 function startLocalServer() {
   lanScanner = createLanScanner({
@@ -505,9 +530,7 @@ function startLocalServer() {
 
   // HTTPS بشهادة ذاتية (تُولَّد محلياً): يلزم لتشغيل كاميرا الهاتف في المتصفح على الشبكة المحلية
   try {
-    const ips = [];
-    const ifs = os.networkInterfaces();
-    for (const n of Object.keys(ifs)) for (const i of ifs[n]) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+    const ips = getLanIps();
     const c = loadOrCreateCert(path.join(app.getPath('userData'), 'lan-cert.json'), ips);
     const sserver = https.createServer({ key: c.key, cert: c.cert }, handler);
     sserver.on('error', (err) => console.warn('[Offline HTTPS] could not start:', err && err.code));
@@ -537,9 +560,7 @@ ipcMain.on('update-local-catalog', (event, data) => {
 
 ipcMain.handle('lan-scanner-get', () => {
   const st = lanScanner ? lanScanner.get() : { enabled: false, pin: '' };
-  const ips = [];
-  const ifs = os.networkInterfaces();
-  for (const n of Object.keys(ifs)) for (const i of ifs[n]) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+  const ips = getLanIps();
   return { ...st, port: LOCAL_PORT, httpsPort: LOCAL_PORT + 1, ips };
 });
 ipcMain.handle('lan-scanner-set', (event, opts) => (lanScanner ? lanScanner.set(opts || {}) : null));
