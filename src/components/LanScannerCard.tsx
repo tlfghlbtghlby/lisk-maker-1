@@ -14,7 +14,7 @@ export const LanScannerCard: React.FC = () => {
   useEffect(() => { api?.lanScannerGet?.().then(setSt).catch(() => {}); }, []);
 
   const first = st?.ips?.[0] || '';
-  const priceLink = st && first ? `http://${first}:${st.port}/price` : '';
+  const priceLink = st && first ? `https://${first}:${st.httpsPort || st.port + 1}/price` : '';
   const [priceQr, setPriceQr] = useState('');
   useEffect(() => {
     if (!priceLink || !st?.priceEnabled) { setPriceQr(''); return; }
@@ -75,7 +75,7 @@ export const LanScannerCard: React.FC = () => {
             <div className="text-xs space-y-1">
               <div className="font-bold">رابط الزبائن</div>
               <button type="button" dir="ltr" onClick={() => copy(priceLink, 'price')} className="font-mono bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-1 cursor-pointer">{priceLink || 'لا توجد شبكة'} {copied === 'price' && '✓'}</button>
-              <div className="text-[11px] text-slate-500">اطبع الـQR وعلّقه عند المدخل. لا يلزم أن يكون الراوتر متصلاً بالإنترنت، لكن يجب أن يكون الزبون على نفس الشبكة. تنبيه: بعض الهواتف تغلق الواي فاي الذي لا إنترنت فيه تلقائيًا؛ على الزبون اختيار «البقاء متصلاً».</div>
+              <div className="text-[11px] text-slate-500">الرابط مشفّر (HTTPS) ليعمل مع كاميرا الهاتف المباشرة. أول مرة يعرض متصفح الزبون تنبيهاً لأن الشهادة محلية: «خيارات متقدمة ← متابعة»، ثم تعمل الكاميرا. (لا تستطيع المتصفحات تجاوز هذا التنبيه لعناوين الشبكة المحلية.) اطبع الـQR وعلّقه عند المدخل. لا يلزم أن يكون الراوتر متصلاً بالإنترنت، لكن يجب أن يكون الزبون على نفس الشبكة. تنبيه: بعض الهواتف تغلق الواي فاي الذي لا إنترنت فيه تلقائيًا؛ على الزبون اختيار «البقاء متصلاً».</div>
             </div>
           </div>
         )}
