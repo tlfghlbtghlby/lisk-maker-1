@@ -2,9 +2,10 @@
 // الهاتف يرسل الرمز إلى http://<IP الكمبيوتر>:3456 بعد إدخال رمز PIN، فيُضاف للقائمة النشطة.
 import fs from 'fs';
 import crypto from 'crypto';
+import nodePath from 'path';
 
 export function createLanScanner({ filePath, onCode, lookup }) {
-  let cfg = { enabled: false, pin: '' };
+  let cfg = { enabled: false, pin: '', priceEnabled: false };
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(filePath, 'utf-8')) }; } catch { /* أول تشغيل */ }
   const newPin = () => String(crypto.randomInt(100000, 1000000));
   if (!/^\d{6}$/.test(cfg.pin || '')) cfg.pin = newPin();
@@ -78,12 +79,14 @@ export function createLanScanner({ filePath, onCode, lookup }) {
 
   return {
     handle,
-    get: () => ({ enabled: cfg.enabled, pin: cfg.pin }),
-    set: ({ enabled, regenPin }) => {
+    get: () => ({ enabled: cfg.enabled, pin: cfg.pin, priceEnabled: cfg.priceEnabled }),
+    isPriceEnabled: () => !!cfg.priceEnabled,
+    set: ({ enabled, regenPin, priceEnabled }) => {
       if (typeof enabled === 'boolean') cfg.enabled = enabled;
+      if (typeof priceEnabled === 'boolean') cfg.priceEnabled = priceEnabled;
       if (regenPin) cfg.pin = newPin();
       save();
-      return { enabled: cfg.enabled, pin: cfg.pin };
+      return { enabled: cfg.enabled, pin: cfg.pin, priceEnabled: cfg.priceEnabled };
     },
   };
 }
@@ -136,3 +139,29 @@ $('cam').onclick=async function(){
  var d=new BarcodeDetector();(function loop(){d.detect(v).then(function(r){if(r[0])send(r[0].rawValue)}).catch(function(){});setTimeout(loop,250)})()}
  catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
 </script></body></html>`;
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.webp': 'image/webp' };
+
+/** يقدّم صفحة «فاحص أسعار الزبائن» من مجلد dist عبر الشبكة المحلية (بلا إنترنت). يرجع true إن عالج الطلب. */
+export function createPriceHost({ distDir, isEnabled }) {
+  const rootDir = nodePath.resolve(distDir);
+  return function handlePrice(req, res) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    const raw = String(req.url || '').split('?')[0];
+    let rel;
+    if (raw === '/price' || raw === '/price/') rel = 'index.html';
+    else if (/^\/(assets\/|icon\.png$|logo\.png$|favicon)/.test(raw)) { try { rel = decodeURIComponent(raw).replace(/^\/+/, ''); } catch { return false; } }
+    else return false;
+    if (!isEnabled()) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('فاحص الأسعار غير مفعّل'); return true; }
+    const full = nodePath.resolve(rootDir, rel);
+    if (!full.startsWith(rootDir + nodePath.sep)) { res.writeHead(400); res.end(); return true; }
+    let data;
+    try { data = fs.readFileSync(full); } catch { res.writeHead(404); res.end('not found'); return true; }
+    if (rel === 'index.html') {
+      data = Buffer.from(String(data).replace('<head>', "<head><script>window.__LAN_PRICE__=1;try{history.replaceState(null,'','/price')}catch(e){}</script>"));
+    }
+    res.writeHead(200, { 'Content-Type': MIME[nodePath.extname(full).toLowerCase()] || 'application/octet-stream', 'Cache-Control': rel === 'index.html' ? 'no-store' : 'public, max-age=3600' });
+    res.end(req.method === 'HEAD' ? undefined : data);
+    return true;
+  };
+}

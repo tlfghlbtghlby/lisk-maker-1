@@ -54,6 +54,8 @@ const decodeStoreToken = (raw: string | null | undefined): string => {
   }
 };
 
+const IS_LAN = typeof window !== 'undefined' && !!(window as any).__LAN_PRICE__;
+
 export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ storeId: initialStoreId }) => {
   // تتبع الهاش المتغير في شريط العنوان
   const [currentHashToken, setCurrentHashToken] = useState<string>(() => {
@@ -79,7 +81,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     } catch { return ''; }
   })();
   const priceLevel = parseCheckerToken(levelSource).level;
-  const rawTargetToken = initialStoreId || parseCheckerToken(currentHashToken).token;
+  const rawTargetToken = IS_LAN ? 'store_lan' : (initialStoreId || parseCheckerToken(currentHashToken).token);
   const resolvedStoreId = decodeStoreToken(rawTargetToken);
   const [stockCfg, setStockCfg] = useState<StockConfig>(() => {
     try {
@@ -89,6 +91,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     return DEFAULT_STOCK_CONFIG;
   });
 
+  const [camHelp, setCamHelp] = useState(false);
   const [storeName, setStoreName] = useState<string>('جاري التحميل...');
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [loading, setLoading] = useState<boolean>(!!resolvedStoreId);
@@ -147,6 +150,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     let isCancelled = false;
 
     async function loadCatalog() {
+      if (IS_LAN) return; // وضع الشبكة المحلية: يُحمَّل الكتالوج من سيرفر الكمبيوتر (انظر التأثير التالي)
       if (!resolvedStoreId) {
         setLoading(false);
         return;
@@ -358,6 +362,46 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     };
   }, [resolvedStoreId]);
 
+  // وضع الشبكة المحلية (بلا إنترنت): جلب المواد من سيرفر برنامج الكمبيوتر نفسه وتحديثها دورياً
+  useEffect(() => {
+    if (!IS_LAN) return;
+    let stop = false;
+    const load = async () => {
+      try {
+        const r = await fetch('/api/products', { cache: 'no-store' });
+        const j = await r.json();
+        if (stop) return;
+        const list: ProductItem[] = (Array.isArray(j.products) ? j.products : []).map((p: any, i: number) => ({
+          id: String(p.code || i),
+          name: String(p.name || 'مادة'),
+          barcode: String(p.code || ''),
+          price: Number(p.retailPrice) || 0,
+        }));
+        setProducts(list);
+        setStoreName(String(j.storeName || 'المتجر'));
+      } catch { /* يبقى آخر كتالوج */ }
+      if (!stop) setLoading(false);
+    };
+    load();
+    const t = setInterval(load, 30000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+
+  /** تصوير الباركود (يعمل على http بدون كاميرا مباشرة) ثم فك ترميزه محلياً */
+  const scanPhoto = async (file: File | null | undefined) => {
+    if (!file) return;
+    try {
+      const { Html5Qrcode } = await import('html5-qrcode');
+      const h = new Html5Qrcode('barcode-file-tmp');
+      const text = (await h.scanFile(file, false)).trim();
+      try { h.clear(); } catch {}
+      if (text) { setSearchTerm(text); handleInputChange(text); }
+    } catch {
+      setSearchTerm(''); setNotFound(false);
+      setCamHelp(true);
+    }
+  };
+
   const playBeep = () => {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -443,6 +487,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
       );
     } catch (err) {
       setScannerActive(false);
+      if (IS_LAN) setCamHelp(true);
     }
   };
 
@@ -641,6 +686,22 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
               className="w-full h-44 rounded-xl border border-slate-800/80 bg-[#070d18] flex items-center justify-center text-slate-500 text-xs cursor-pointer hover:border-slate-700 transition"
             >
               اضغط تشغيل الكاميرا لمسح الباركود بهاتفك
+            </div>
+          )}
+          {IS_LAN && (
+            <div className="mt-3 space-y-2" data-testid="lan-photo">
+              <div id="barcode-file-tmp" className="hidden" />
+              <label className="block w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-center text-xs font-bold cursor-pointer">
+                📷 تصوير الباركود
+                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+              {(camHelp || !window.isSecureContext) && (
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  الكاميرا المباشرة تحتاج اتصالاً آمناً. اضغط «تصوير الباركود»، أو اكتب رقم الباركود/اسم المادة، أو{' '}
+                  <a className="text-sky-400 underline" href={`https://${window.location.hostname}:${Number(window.location.port || 3456) + 1}/price`}>افتح النسخة الآمنة</a>{' '}
+                  (يظهر تحذير أمان لمرة واحدة: «متابعة/Advanced ← Proceed»، ثم تعمل الكاميرا المباشرة).
+                </p>
+              )}
             </div>
           )}
         </div>

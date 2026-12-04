@@ -1,6 +1,8 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, screen } from 'electron';
 import { createBackgroundScanner, createScanOverlay } from './electron-scanner.js';
-import { createLanScanner } from './electron-lan.js';
+import { createLanScanner, createPriceHost } from './electron-lan.js';
+import { loadOrCreateCert } from './electron-cert.js';
+import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -479,8 +481,10 @@ function startLocalServer() {
     },
     lookup: (code) => (localCatalogData.products || []).find((p) => String(p.code) === String(code)),
   });
-  const server = http.createServer((req, res) => {
+  const priceHost = createPriceHost({ distDir: path.join(__dirname, 'dist'), isEnabled: () => lanScanner.isPriceEnabled() });
+  const handler = (req, res) => {
     if (lanScanner.handle(req, res)) return;
+    if (priceHost(req, res)) return;
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
 
@@ -491,12 +495,26 @@ function startLocalServer() {
     }
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('ListMaker Local Server Active');
-  });
+  };
+  const server = http.createServer(handler);
 
   // منفذ مشغول (نسخة أخرى أو برنامج آخر) لا يجب أن يُسقط التطبيق بنافذة خطأ
   server.on('error', (err) => {
     console.warn('[Offline Server] could not start:', err && err.code);
   });
+
+  // HTTPS بشهادة ذاتية (تُولَّد محلياً): يلزم لتشغيل كاميرا الهاتف في المتصفح على الشبكة المحلية
+  try {
+    const ips = [];
+    const ifs = os.networkInterfaces();
+    for (const n of Object.keys(ifs)) for (const i of ifs[n]) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+    const c = loadOrCreateCert(path.join(app.getPath('userData'), 'lan-cert.json'), ips);
+    const sserver = https.createServer({ key: c.key, cert: c.cert }, handler);
+    sserver.on('error', (err) => console.warn('[Offline HTTPS] could not start:', err && err.code));
+    sserver.listen(LOCAL_PORT + 1, '0.0.0.0');
+  } catch (err) {
+    console.warn('[Offline HTTPS] cert error:', err && err.message);
+  }
 
   server.listen(LOCAL_PORT, '0.0.0.0', () => {
     console.log(`[Offline Server] active on http://${getLocalHotspotIP()}:${LOCAL_PORT}`);
@@ -522,7 +540,7 @@ ipcMain.handle('lan-scanner-get', () => {
   const ips = [];
   const ifs = os.networkInterfaces();
   for (const n of Object.keys(ifs)) for (const i of ifs[n]) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
-  return { ...st, port: LOCAL_PORT, ips };
+  return { ...st, port: LOCAL_PORT, httpsPort: LOCAL_PORT + 1, ips };
 });
 ipcMain.handle('lan-scanner-set', (event, opts) => (lanScanner ? lanScanner.set(opts || {}) : null));
 
