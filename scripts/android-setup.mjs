@@ -45,6 +45,12 @@ if (missing.length > 0) {
   }
 }
 
+// السماح بإرسال الباركود إلى كمبيوتر المحل عبر الشبكة المحلية (http://192.168.x.x) دون إنترنت
+if (!manifest.includes('android:usesCleartextTraffic')) {
+  manifest = manifest.replace(/<application/, '<application android:usesCleartextTraffic="true"');
+  log('فُعّل usesCleartextTraffic للاتصال بالكمبيوتر على الشبكة المحلية.');
+}
+
 // لوحة المفاتيح لا تغطي حقول الإدخال (البحث، الكميات...)
 if (!manifest.includes('android:windowSoftInputMode')) {
   if (/<activity\b/.test(manifest)) {

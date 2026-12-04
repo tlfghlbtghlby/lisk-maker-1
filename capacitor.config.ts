@@ -8,7 +8,7 @@ const config: CapacitorConfig = {
   appName: 'برنامج المفكر المحاسبي',
   webDir: 'dist',
   android: {
-    allowMixedContent: false,
+    allowMixedContent: true,
   },
   plugins: {
     StatusBar: {
