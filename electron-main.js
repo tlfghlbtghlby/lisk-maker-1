@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, screen } from 'electron';
 import { createBackgroundScanner, createScanOverlay } from './electron-scanner.js';
+import { createLanScanner } from './electron-lan.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -466,8 +467,20 @@ ipcMain.on('sync-event', relaySyncEvent);
 ipcMain.on('broadcast-sync', relaySyncEvent);
 
 // سيرفر فحص الأسعار الأوفلاين
+let lanScanner = null;
 function startLocalServer() {
+  lanScanner = createLanScanner({
+    filePath: path.join(app.getPath('userData'), 'lan-scanner.json'),
+    onCode: (code) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try { mainWindow.webContents.send('external-barcode', code); return true; } catch { /* ignore */ }
+      }
+      return false;
+    },
+    lookup: (code) => (localCatalogData.products || []).find((p) => String(p.code) === String(code)),
+  });
   const server = http.createServer((req, res) => {
+    if (lanScanner.handle(req, res)) return;
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
 
@@ -503,6 +516,15 @@ ipcMain.on('update-local-catalog', (event, data) => {
     }
   }
 });
+
+ipcMain.handle('lan-scanner-get', () => {
+  const st = lanScanner ? lanScanner.get() : { enabled: false, pin: '' };
+  const ips = [];
+  const ifs = os.networkInterfaces();
+  for (const n of Object.keys(ifs)) for (const i of ifs[n]) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+  return { ...st, port: LOCAL_PORT, ips };
+});
+ipcMain.handle('lan-scanner-set', (event, opts) => (lanScanner ? lanScanner.set(opts || {}) : null));
 
 ipcMain.handle('get-hotspot-url', () => {
   const ip = getLocalHotspotIP();

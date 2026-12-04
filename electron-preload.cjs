@@ -27,6 +27,8 @@ const electronAPI = {
   printSilent: (options) => ipcRenderer.invoke('print-silent', options),
 
   // دوال الرابط وسيرفر الهوت سبوت الأوفلاين
+  lanScannerGet: () => ipcRenderer.invoke('lan-scanner-get'),
+  lanScannerSet: (o) => ipcRenderer.invoke('lan-scanner-set', o),
   getHotspotUrl: () => ipcRenderer.invoke('get-hotspot-url'),
   updateLocalCatalog: (data) => ipcRenderer.send('update-local-catalog', data),
 
