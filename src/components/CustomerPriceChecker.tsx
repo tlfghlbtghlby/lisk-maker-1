@@ -92,6 +92,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   });
 
   const [camHelp, setCamHelp] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const secureUrl = IS_LAN ? `https://${window.location.hostname}:${Number(window.location.port || 3456) + 1}/price` : '';
   const [storeName, setStoreName] = useState<string>('جاري التحميل...');
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [loading, setLoading] = useState<boolean>(!!resolvedStoreId);
@@ -387,19 +389,39 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     return () => { stop = true; clearInterval(t); };
   }, []);
 
-  /** تصوير الباركود (يعمل على http بدون كاميرا مباشرة) ثم فك ترميزه محلياً */
+  /** تصوير الباركود (يعمل على http بدون تحذيرات) ثم فك ترميزه محلياً مع محاولات متعددة (تصغير/تدوير) لرفع نسبة النجاح */
   const scanPhoto = async (file: File | null | undefined) => {
     if (!file) return;
+    setCamHelp(false); setPhotoBusy(true);
     try {
-      const { Html5Qrcode } = await import('html5-qrcode');
-      const h = new Html5Qrcode('barcode-file-tmp');
-      const text = (await h.scanFile(file, false)).trim();
+      const { Html5Qrcode, Html5QrcodeSupportedFormats: F } = await import('html5-qrcode');
+      const h = new Html5Qrcode('barcode-file-tmp', { verbose: false, formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE] });
+      const variants = async function* () {
+        yield file;
+        const bmp = await createImageBitmap(file);
+        for (const [maxW, rot] of [[1400, 0], [900, 0], [1400, 90], [900, 90]] as const) {
+          const sc = Math.min(1, maxW / Math.max(bmp.width, bmp.height));
+          const w = Math.round(bmp.width * sc), hh = Math.round(bmp.height * sc);
+          const cv = document.createElement('canvas');
+          cv.width = rot ? hh : w; cv.height = rot ? w : hh;
+          const cx = cv.getContext('2d')!;
+          if (rot) { cx.translate(cv.width, 0); cx.rotate(Math.PI / 2); }
+          cx.drawImage(bmp, 0, 0, w, hh);
+          const blob: Blob = await new Promise((r) => cv.toBlob((x) => r(x as Blob), 'image/jpeg', 0.92));
+          yield new File([blob], 'b.jpg', { type: 'image/jpeg' });
+        }
+      };
+      let text = '';
+      for await (const f of variants()) {
+        try { text = (await h.scanFile(f, false)).trim(); } catch { text = ''; }
+        if (text) break;
+      }
       try { h.clear(); } catch {}
-      if (text) { setSearchTerm(text); handleInputChange(text); }
+      if (text) { setCamHelp(false); setSearchTerm(text); handleInputChange(text); }
+      else setCamHelp(true);
     } catch {
-      setSearchTerm(''); setNotFound(false);
       setCamHelp(true);
-    }
+    } finally { setPhotoBusy(false); }
   };
 
   const playBeep = () => {
@@ -445,6 +467,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   };
 
   const startCamera = async () => {
+    if (IS_LAN && !window.isSecureContext) { window.location.href = secureUrl; return; }
     try {
       const { Html5Qrcode } = await import('html5-qrcode');
       const html5QrCode = new Html5Qrcode('barcode-reader');
@@ -691,17 +714,14 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           {IS_LAN && (
             <div className="mt-3 space-y-2" data-testid="lan-photo">
               <div id="barcode-file-tmp" className="hidden" />
-              <label className="block w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-center text-xs font-bold cursor-pointer">
-                📷 تصوير الباركود
+              {!window.isSecureContext && (
+                <p className="text-[11px] text-slate-400 leading-relaxed">عند الضغط على تشغيل الكاميرا قد يعرض المتصفح تنبيهاً لأن الشهادة محلية (شبكة المحل): اختر «خيارات متقدمة» ثم «متابعة»، ويحدث ذلك مرة واحدة فقط.</p>
+              )}
+              <label className="block w-full py-2 rounded-xl bg-slate-800 text-slate-300 text-center text-[11px] font-bold cursor-pointer">
+                {photoBusy ? 'جاري قراءة الباركود…' : 'بديل: صوّر الباركود بدل الكاميرا المباشرة'}
                 <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ''; }} />
               </label>
-              {(camHelp || !window.isSecureContext) && (
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  الكاميرا المباشرة تحتاج اتصالاً آمناً. اضغط «تصوير الباركود»، أو اكتب رقم الباركود/اسم المادة، أو{' '}
-                  <a className="text-sky-400 underline" href={`https://${window.location.hostname}:${Number(window.location.port || 3456) + 1}/price`}>افتح النسخة الآمنة</a>{' '}
-                  (يظهر تحذير أمان لمرة واحدة: «متابعة/Advanced ← Proceed»، ثم تعمل الكاميرا المباشرة).
-                </p>
-              )}
+              {camHelp && <p className="text-[11px] text-amber-400">لم أتمكن من قراءة الباركود. أعد المحاولة بإضاءة جيدة ومن مسافة أقرب، أو اكتب الرقم يدوياً.</p>}
             </div>
           )}
         </div>
