@@ -48,8 +48,9 @@ import {
   Briefcase,
   Percent,
   Sparkles
-} from 'lucide-react';
+, Wifi } from 'lucide-react';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { PhoneToPcScanner } from './PhoneToPcScanner';
 import { ChangeCalculatorModal } from './ChangeCalculatorModal';
 import { ProductThumbPreview } from './ProductImageModal';
 import { SessionBadgeButton } from './SessionBadgeButton';
@@ -500,6 +501,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const [tempItemPrice, setTempItemPrice] = useState<string>('');
 
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [showPhoneToPc, setShowPhoneToPc] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [cartErrorNotice, setCartErrorNotice] = useState<string | null>(null);
   const [unfoundBarcodePrompt, setUnfoundBarcodePrompt] = useState<string | null>(null);
@@ -2542,6 +2544,18 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                   <span className="hidden md:inline">مسح باركود</span>
                 </button>
                 )}
+                {isAndroidApp() && (
+                <button
+                  type="button"
+                  data-testid="pos-phone2pc"
+                  onClick={() => setShowPhoneToPc(true)}
+                  className="px-2.5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
+                  title="استعمال الهاتف كماسح باركود للكمبيوتر عبر الشبكة المحلية دون إنترنت"
+                >
+                  <Wifi className="w-4 h-4" />
+                  <span className="hidden md:inline">للكمبيوتر</span>
+                </button>
+                )}
 
                 <button
                   type="button"
@@ -4015,6 +4029,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         />
       )}
 
+      <PhoneToPcScanner isOpen={showPhoneToPc} onClose={() => setShowPhoneToPc(false)} />
       <BarcodeScannerModal
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}

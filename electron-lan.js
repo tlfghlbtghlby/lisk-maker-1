@@ -1,0 +1,138 @@
+// استقبال الباركود من الهاتف عبر الشبكة المحلية (راوتر / نقطة اتصال) بلا إنترنت.
+// الهاتف يرسل الرمز إلى http://<IP الكمبيوتر>:3456 بعد إدخال رمز PIN، فيُضاف للقائمة النشطة.
+import fs from 'fs';
+import crypto from 'crypto';
+
+export function createLanScanner({ filePath, onCode, lookup }) {
+  let cfg = { enabled: false, pin: '' };
+  try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(filePath, 'utf-8')) }; } catch { /* أول تشغيل */ }
+  const newPin = () => String(crypto.randomInt(100000, 1000000));
+  if (!/^\d{6}$/.test(cfg.pin || '')) cfg.pin = newPin();
+  const save = () => { try { fs.writeFileSync(filePath, JSON.stringify(cfg), 'utf-8'); } catch { /* ignore */ } };
+  save();
+
+  const fails = new Map(); // ip -> {n, until}
+  const blocked = (ip) => { const f = fails.get(ip); return !!(f && f.until > Date.now()); };
+  const bad = (ip) => {
+    const f = fails.get(ip) || { n: 0, until: 0 };
+    f.n += 1;
+    if (f.n >= 8) { f.until = Date.now() + 60_000; f.n = 0; }
+    fails.set(ip, f);
+  };
+  const pinOk = (p) => {
+    const a = Buffer.from(String(p || ''));
+    const b = Buffer.from(cfg.pin);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  const json = (res, code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(obj));
+  };
+
+  /** يعالج الطلب إن كان يخصّ الماسح ويرجع true، وإلا false ليكمل السيرفر عمله. */
+  function handle(req, res) {
+    const url = String(req.url || '');
+    const path = url.split('?')[0];
+    if (!(path === '/scan' || path === '/api/scan' || path === '/api/ping')) return false;
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return true; }
+
+    if (path === '/scan') {
+      if (!cfg.enabled) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('الميزة غير مفعّلة في إعدادات البرنامج'); return true; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(PAGE);
+      return true;
+    }
+
+    const ip = req.socket && req.socket.remoteAddress || '?';
+    if (!cfg.enabled) { json(res, 403, { ok: false, error: 'disabled' }); return true; }
+    if (blocked(ip)) { json(res, 429, { ok: false, error: 'too_many_attempts' }); return true; }
+
+    if (path === '/api/ping') {
+      const p = new URL(url, 'http://x').searchParams.get('pin');
+      if (!pinOk(p)) { bad(ip); json(res, 401, { ok: false, error: 'bad_pin' }); return true; }
+      json(res, 200, { ok: true });
+      return true;
+    }
+
+    // /api/scan
+    if (req.method !== 'POST') { json(res, 405, { ok: false }); return true; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
+    req.on('end', () => {
+      let d = {};
+      try { d = JSON.parse(body || '{}'); } catch { /* ignore */ }
+      if (!pinOk(d.pin)) { bad(ip); json(res, 401, { ok: false, error: 'bad_pin' }); return; }
+      const code = String(d.code || '').trim().slice(0, 64);
+      if (!code) { json(res, 400, { ok: false, error: 'empty' }); return; }
+      const delivered = onCode(code);
+      const hit = lookup(code);
+      json(res, 200, { ok: true, delivered: delivered !== false, found: !!hit, name: hit ? hit.name : '' });
+    });
+    return true;
+  }
+
+  return {
+    handle,
+    get: () => ({ enabled: cfg.enabled, pin: cfg.pin }),
+    set: ({ enabled, regenPin }) => {
+      if (typeof enabled === 'boolean') cfg.enabled = enabled;
+      if (regenPin) cfg.pin = newPin();
+      save();
+      return { enabled: cfg.enabled, pin: cfg.pin };
+    },
+  };
+}
+
+// صفحة الهاتف (تعمل من المتصفح بلا إنترنت: لا مكتبات خارجية)
+const PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>ماسح الباركود ← الكمبيوتر</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#0f172a;color:#e2e8f0;padding:14px}
+h1{font-size:17px;margin:0 0 10px}.card{background:#1e293b;border-radius:14px;padding:12px;margin-bottom:12px}
+input{width:100%;padding:14px;font-size:20px;border-radius:10px;border:2px solid #334155;background:#0b1220;color:#fff;text-align:center;direction:ltr}
+button{padding:12px 14px;border:0;border-radius:10px;font-size:15px;font-weight:700;background:#10b981;color:#04130d;width:100%;margin-top:8px}
+button.alt{background:#334155;color:#e2e8f0}#st{min-height:22px;font-size:14px;margin-top:8px;text-align:center}
+.ok{color:#34d399}.no{color:#fbbf24}.er{color:#f87171}ul{list-style:none;margin:0;padding:0;font-size:13px}li{padding:6px 0;border-bottom:1px solid #334155;display:flex;justify-content:space-between;gap:8px}
+video{width:100%;border-radius:10px;background:#000;max-height:260px;display:none}
+</style></head><body>
+<h1>📲 إرسال الباركود إلى الكمبيوتر</h1>
+<div class="card" id="pinbox"><label>رمز PIN المعروض في إعدادات البرنامج</label><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button id="savepin">حفظ</button></div>
+<div class="card"><video id="v" playsinline muted></video>
+<input id="code" inputmode="text" placeholder="امسح أو اكتب الباركود ثم Enter" autofocus>
+<button id="send">إرسال</button><button class="alt" id="cam">فتح الكاميرا</button><div id="st"></div></div>
+<div class="card"><ul id="log"></ul></div>
+<script>
+var $=function(i){return document.getElementById(i)},pin=localStorage.getItem('lanpin')||'',q=new URLSearchParams(location.search).get('pin');
+if(q){pin=q;localStorage.setItem('lanpin',pin);history.replaceState(null,'','/scan')}
+function show(){$('pinbox').style.display=pin?'none':'block'}show();
+$('savepin').onclick=function(){pin=$('pin').value.trim();localStorage.setItem('lanpin',pin);show();$('code').focus()};
+var last='',lastT=0;
+function say(c,t){$('st').className=c;$('st').textContent=t}
+function send(code){code=(code||'').trim();if(!code)return;
+ if(code===last&&Date.now()-lastT<1500)return;last=code;lastT=Date.now();
+ fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,pin:pin})})
+ .then(function(r){return r.json().then(function(j){return{s:r.status,j:j}})})
+ .then(function(x){
+  if(x.s===401){pin='';localStorage.removeItem('lanpin');show();say('er','رمز PIN غير صحيح');return}
+  if(x.s===429){say('er','محاولات كثيرة، انتظر دقيقة');return}
+  if(!x.j.ok){say('er','تعذّر الإرسال');return}
+  var li=document.createElement('li');li.innerHTML='<span></span><b></b>';
+  li.firstChild.textContent=x.j.found?x.j.name:code;li.lastChild.textContent=x.j.found?'✓':'غير مسجل';
+  $('log').insertBefore(li,$('log').firstChild);
+  say(x.j.found?'ok':'no',x.j.found?('أُضيف: '+x.j.name):('الباركود '+code+' غير مسجل'));
+  if(navigator.vibrate)navigator.vibrate(60)})
+ .catch(function(){say('er','لا اتصال بالكمبيوتر — تأكد أنكما على نفس الشبكة')})}
+$('send').onclick=function(){send($('code').value);$('code').value='';$('code').focus()};
+$('code').addEventListener('keydown',function(e){if(e.key==='Enter'){send($('code').value);$('code').value=''}});
+$('cam').onclick=async function(){
+ if(!('BarcodeDetector' in window)||!navigator.mediaDevices){say('no','الكاميرا غير متاحة في هذا المتصفح عبر http. استخدم تطبيق الأندرويد أو ماسحاً يدوياً/لوحة المفاتيح');return}
+ try{var s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});var v=$('v');v.srcObject=s;v.style.display='block';await v.play();
+ var d=new BarcodeDetector();(function loop(){d.detect(v).then(function(r){if(r[0])send(r[0].rawValue)}).catch(function(){});setTimeout(loop,250)})()}
+ catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
+</script></body></html>`;

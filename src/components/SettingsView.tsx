@@ -1,3 +1,4 @@
+import { LanScannerCard } from './LanScannerCard';
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { QRCode } from '../utils/lazyQr';
 import { useApp } from '../context/AppContext';
@@ -2046,6 +2047,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 />
               </label>
             )}
+            <LanScannerCard />
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">عكس أزرار الاختصار للحفظ والطباعة</span>
