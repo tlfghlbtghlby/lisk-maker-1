@@ -4,12 +4,8 @@ import { shopClientFor, shopDeltaFor, shopCloudBlocked, setShopCloudRequired, se
 import { deltaPull, deltaPush } from './utils/deltaSync';
 import { hashPassword, verifyPassword, isPasswordHash } from './utils/passwordHash';
 
-// يمكن تغيير الإعدادات عبر ملف .env (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY) دون تعديل الكود.
-// المفتاح من نوع publishable/anon مصمم ليكون عاماً، وحماية البيانات الفعلية تتم عبر سياسات RLS في Supabase.
-export const supabaseUrl: string =
-  (import.meta.env?.VITE_SUPABASE_URL as string) || 'https://obodoxxzolgcwvzkkoua.supabase.co';
-export const supabaseAnonKey: string =
-  (import.meta.env?.VITE_SUPABASE_ANON_KEY as string) || 'sb_publishable_0aNPlD59KqYsmVr8r_tMEw_wpgmlj2o';
+import { supabaseUrl, supabaseAnonKey } from './supabaseConfig';
+export { supabaseUrl, supabaseAnonKey };
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 

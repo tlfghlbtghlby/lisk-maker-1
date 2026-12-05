@@ -1,0 +1,9 @@
+@import "tailwindcss" source(none);
+@source "./components/CustomerPriceChecker.tsx";
+
+@variant dark (&:where(.dark, .dark *));
+
+body {
+  font-family: Tahoma, 'Segoe UI', system-ui, -apple-system, Roboto, 'Noto Sans Arabic', 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

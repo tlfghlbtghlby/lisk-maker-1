@@ -516,7 +516,7 @@ function startLocalServer() {
     },
     lookup: (code) => (localCatalogData.products || []).find((p) => String(p.code) === String(code)),
   });
-  const priceHost = createPriceHost({ distDir: path.join(__dirname, 'dist'), isEnabled: () => lanScanner.isPriceEnabled() });
+  const priceHost = createPriceHost({ distDir: path.join(__dirname, 'dist'), isEnabled: () => lanScanner.isPriceEnabled(), getCatalog: () => localCatalogData });
   const handler = (req, res) => {
     if (lanScanner.handle(req, res)) return;
     if (priceHost(req, res)) return;

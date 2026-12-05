@@ -170,14 +170,14 @@ export function sendCached(req, res, key, rawBuf, headers) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.webp': 'image/webp' };
 
 /** يقدّم صفحة «فاحص أسعار الزبائن» من مجلد dist عبر الشبكة المحلية (بلا إنترنت). يرجع true إن عالج الطلب. */
-export function createPriceHost({ distDir, isEnabled }) {
+export function createPriceHost({ distDir, isEnabled, getCatalog }) {
   const rootDir = nodePath.resolve(distDir);
   const fileCache = new Map();
   return function handlePrice(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
     const raw = String(req.url || '').split('?')[0];
     let rel;
-    if (raw === '/price' || raw === '/price/') rel = 'index.html';
+    if (raw === '/price' || raw === '/price/') rel = fs.existsSync(nodePath.join(rootDir, 'price.html')) ? 'price.html' : 'index.html';
     else if (/^\/(assets\/|icon\.png$|logo\.png$|favicon)/.test(raw)) { try { rel = decodeURIComponent(raw).replace(/^\/+/, ''); } catch { return false; } }
     else return false;
     if (!isEnabled()) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('فاحص الأسعار غير مفعّل'); return true; }
@@ -187,16 +187,27 @@ export function createPriceHost({ distDir, isEnabled }) {
     if (!st || !st.isFile()) { res.writeHead(404); res.end('not found'); return true; }
     const ck = 'f:' + full;
     let c = fileCache.get(ck);
-    if (!c || c.mtime !== st.mtimeMs) {
+    const isPage = rel === 'index.html' || rel === 'price.html';
+    const cat = isPage && getCatalog ? getCatalog() : null;
+    if (!c || c.mtime !== st.mtimeMs || (isPage && c.cat !== cat)) {
       let data = fs.readFileSync(full);
-      if (rel === 'index.html') data = Buffer.from(String(data).replace('<head>', "<head><script>window.__LAN_PRICE__=1;try{history.replaceState(null,'','/price')}catch(e){}</script>"));
-      c = { mtime: st.mtimeMs, data };
+      if (isPage) {
+        // الكتالوج يُضمَّن في الصفحة نفسها فيظهر السعر فوراً بلا طلب إضافي (نُهرّب < كي لا يُغلق وسم script)
+        let pre = '';
+        if (cat) {
+          const slim = { storeName: cat.storeName, products: (cat.products || []).map((p) => ({ code: p.code, name: p.name, retailPrice: p.retailPrice })) };
+          pre = ';window.__LAN_DATA__=' + JSON.stringify(slim).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+        }
+        const inject = "<head><script>window.__LAN_PRICE__=1;try{history.replaceState(null,'','/price')}catch(e){}" + pre + '</script>';
+        data = Buffer.from(String(data).replace('<head>', () => inject)); // دالة: كي لا تُفسَّر رموز $ داخل أسماء المواد
+      }
+      c = { mtime: st.mtimeMs, data, cat };
       fileCache.set(ck, c);
     }
     const hashed = /^assets\/.+-[A-Za-z0-9_-]{6,}\.\w+$/.test(rel);
     sendCached(req, res, ck, c.data, {
       'Content-Type': MIME[nodePath.extname(full).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': rel === 'index.html' ? 'no-cache' : hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
+      'Cache-Control': isPage ? 'no-cache' : hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
     });
     return true;
   };
