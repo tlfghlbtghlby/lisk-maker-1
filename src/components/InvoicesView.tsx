@@ -20,6 +20,7 @@ import {
   Undo2,
   PackageMinus
 } from 'lucide-react';
+import LooseReturnsLog from './LooseReturnsLog';
 import { PartialReturnModal } from './PartialReturnModal';
 import { normalizeName } from '../utils/aiScan';
 
@@ -37,14 +38,14 @@ interface InvoicesViewProps {
 }
 
 export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => {
-  const { invoices, deleteInvoice, returnInvoice, formatMoney, hasPermission, openInvoiceEditor, requestApproval, clearApprovalGrant } = useApp();
+  const { settings, invoices, deleteInvoice, returnInvoice, formatMoney, hasPermission, openInvoiceEditor, requestApproval, clearApprovalGrant } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [itemQuery, setItemQuery] = useState('');
   const [returnDialog, setReturnDialog] = useState<Invoice | null>(null);
   const [returnReason, setReturnReason] = useState('رغبة الزبون');
   const dateRange = useDateRangeFilter('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'direct' | 'credit' | 'unpaid' | 'returned'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'direct' | 'credit' | 'unpaid' | 'returned' | 'loose'>('all');
   const [returningId, setReturningId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const [selectedInvoiceForPartialReturn, setSelectedInvoiceForPartialReturn] = useState<Invoice | null>(null);
@@ -296,6 +297,17 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
           >
             قوائم مرجوعة (كلياً / جزئياً) ({invoices.filter((i) => i.status === 'returned' || !!i.isPartiallyReturned || i.status === 'partially_returned').length})
           </button>
+          <button
+            onClick={() => setTypeFilter('loose')}
+            className={`px-3 py-1.5 rounded-lg transition ${
+              typeFilter === 'loose'
+                ? 'bg-fuchsia-700 text-white'
+                : 'bg-fuchsia-50 text-fuchsia-800 hover:bg-fuchsia-100'
+            }`}
+            data-testid="chip-loose-returns"
+          >
+            سجل مرتجعات بدون قائمة ({((settings as any)?.looseReturns || []).length})
+          </button>
         </div>
 
       </div>
@@ -316,8 +328,9 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
         </div>
       )}
 
+      {typeFilter === 'loose' && <LooseReturnsLog search={searchQuery} />}
       {/* Invoices Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className={`bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden ${typeFilter === 'loose' ? 'hidden' : ''}`}>
         <div className="overflow-x-auto">
           <table className="w-full text-right text-sm">
             <thead className="bg-slate-100/80 text-slate-700 text-xs font-bold border-b border-slate-200">
