@@ -29,8 +29,10 @@ export function buildAnswer(msg, q, ip) {
  * @param {{ getName:()=>string, getIps:()=>string[], port?:number, upstreams?:string[] }} o
  */
 export function createDnsServer(o) {
-  const sock = dgram.createSocket('udp4');
-  const status = { listening: false, error: '' };
+  const socks = [];
+  const status = { listening: false, error: '', bound: [] };
+  let retry = null;
+  let stopped = false;
   const ownIps = () => new Set([...Object.values(os.networkInterfaces()).flat().filter(Boolean).map((i) => i.address), '127.0.0.1']);
 
   const upstreams = () => {
@@ -46,7 +48,7 @@ export function createDnsServer(o) {
     return ips.find((x) => x.split('.').slice(0, 3).join('.') === r.slice(0, 3).join('.')) || ips[0] || null;
   };
 
-  const forward = (msg, rinfo) => {
+  const forward = (sock, msg, rinfo) => {
     const ups = upstreams();
     let k = 0;
     const tryNext = () => {
@@ -61,7 +63,7 @@ export function createDnsServer(o) {
     tryNext();
   };
 
-  sock.on('message', (msg, rinfo) => {
+  const onMessage = (sock) => (msg, rinfo) => {
     try {
       const q = parseQuestion(msg);
       const mine = (o.getName() || '').toLowerCase();
@@ -69,19 +71,38 @@ export function createDnsServer(o) {
         sock.send(buildAnswer(msg, q, pickIp(rinfo.address)), rinfo.port, rinfo.address);
         return;
       }
-      forward(msg, rinfo);
+      forward(sock, msg, rinfo);
     } catch { /* ignore */ }
+  };
+
+  // نرتبط بعناوين الشبكة الحقيقية فقط (لا 0.0.0.0): كروت WSL/Hyper-V/ICS تحجز المنفذ 53 على عناوينها هي
+  const bindAll = () => new Promise((resolve) => {
+    const targets = o.bindHosts ? o.bindHosts() : (o.getIps().length ? o.getIps() : ['0.0.0.0']);
+    const port = o.port ?? 53;
+    let pending = targets.length; let lastErr = '';
+    if (!pending) { status.error = 'NO_NETWORK'; resolve(false); return; }
+    for (const host of targets) {
+      if (status.bound.includes(host)) { if (--pending === 0) resolve(status.listening); continue; }
+      const sock = dgram.createSocket({ type: 'udp4', reuseAddr: false });
+      sock.once('error', (e) => { lastErr = e && e.code ? String(e.code) : String(e); try { sock.close(); } catch { /* */ } if (--pending === 0) { status.listening = status.bound.length > 0; status.error = status.listening ? '' : lastErr; resolve(status.listening); } });
+      sock.on('message', onMessage(sock));
+      sock.bind(port, host, () => {
+        sock.removeAllListeners('error');
+        sock.on('error', () => { /* تجاهل أخطاء لاحقة */ });
+        socks.push(sock); status.bound.push(host); status.listening = true; status.error = '';
+        if (--pending === 0) resolve(true);
+      });
+    }
   });
-  sock.on('error', (e) => { status.listening = false; status.error = e && e.code ? String(e.code) : String(e); try { sock.close(); } catch { /* */ } });
 
   return {
-    status: () => ({ ...status }),
-    start() {
-      return new Promise((res) => {
-        sock.once('error', () => res(false));
-        try { sock.bind(o.port ?? 53, '0.0.0.0', () => { status.listening = true; status.error = ''; res(true); }); } catch (e) { status.error = String(e); res(false); }
-      });
+    status: () => ({ listening: status.listening, error: status.error, bound: [...status.bound] }),
+    async start() {
+      const ok = await bindAll();
+      // إن فشل (شبكة غير جاهزة/منفذ مشغول) نعيد المحاولة كل 30 ثانية بعناوين الشبكة الحالية
+      retry = setInterval(() => { if (!stopped && !status.listening) bindAll(); }, 30000);
+      return ok;
     },
-    stop() { status.listening = false; try { sock.close(); } catch { /* */ } },
+    stop() { stopped = true; if (retry) clearInterval(retry); status.listening = false; for (const s of socks) { try { s.close(); } catch { /* */ } } socks.length = 0; status.bound = []; },
   };
 }
