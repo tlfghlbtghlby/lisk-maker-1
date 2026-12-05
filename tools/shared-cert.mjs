@@ -13,6 +13,7 @@ const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY.trim();
 // المفتاح الجديد (sb_secret_...) يُرسل في apikey فقط؛ المفتاح القديم (JWT) يحتاج Authorization أيضاً
 // تشخيص آمن: نوع المفتاح فقط (بادئة ثابتة بلا أي جزء سري) وطوله
 const kind = KEY.startsWith('sb_secret_') ? 'sb_secret (صحيح)' : KEY.startsWith('sb_publishable_') ? 'sb_publishable (خطأ: هذا المفتاح العلني، المطلوب sb_secret)' : KEY.startsWith('eyJ') ? 'JWT قديم' : 'غير معروف (تحقق من النسخ)';
+console.log('شكل المفتاح سليم (أحرف وأرقام و_ و- فقط، بلا نقاط أو علامات حجب):', /^sb_secret_[A-Za-z0-9_-]+$/.test(KEY) || /^eyJ[A-Za-z0-9._-]+$/.test(KEY));
 console.log('نوع مفتاح Supabase:', kind, '| الطول:', KEY.length, '| عنوان المشروع:', new URL(process.env.SUPABASE_URL).host);
 const H = { apikey: KEY, 'Content-Type': 'application/json', ...(KEY.startsWith('sb_') ? {} : { Authorization: 'Bearer ' + KEY }) };
 const DAY = 86400000;
