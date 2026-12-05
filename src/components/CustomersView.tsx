@@ -10,6 +10,7 @@ import OverdueRemindersModal from './OverdueRemindersModal';
 import DebtAgingModal from './DebtAgingModal';
 import { Customer, Invoice, PaymentRecord } from '../types';
 import { DateTimeField } from './DateTimeField';
+import { MultiInvoicePayModal } from './MultiInvoicePayModal';
 import { inDateTimeRange } from '../utils/dateTime';
 import { 
   Users, 
@@ -104,6 +105,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   // إضافة دين بمبلغ محدد (ليس من مشتريات)
   const [debtFor, setDebtFor] = useState<Customer | null>(null);
+  const [multiPayFor, setMultiPayFor] = useState<Customer | null>(null);
   const [debtAmount, setDebtAmount] = useState('');
   const [debtNotes, setDebtNotes] = useState('');
   const [debtError, setDebtError] = useState('');
@@ -520,6 +522,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                           >
                             <DollarSign className="w-3.5 h-3.5" />
                             <span>سداد دين</span>
+                          </button>
+
+                          {/* Pay several invoices */}
+                          <button
+                            onClick={() => setMultiPayFor(cust)}
+                            className="px-2.5 py-1 text-xs font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-lg border border-teal-200 flex items-center gap-1 transition"
+                            title="تسديد عدة قوائم بكتابة أرقامها"
+                          >
+                            <DollarSign className="w-3.5 h-3.5" />
+                            <span>تسديد عدة قوائم</span>
                           </button>
 
                           {/* Add manual debt */}
@@ -1167,6 +1179,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       )}
 
       {/* إضافة دين بمبلغ محدد */}
+      {multiPayFor && <MultiInvoicePayModal customer={multiPayFor} onClose={() => setMultiPayFor(null)} />}
+
       {debtFor && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setDebtFor(null); }}>
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">

@@ -543,6 +543,27 @@ export interface PaymentRecord {
   date: string;
   notes?: string;
   receiptNumber: string;
+  /** تسديد قوائم محددة: المبلغ الموزَّع على كل قائمة (يُعاد عند إلغاء السند) */
+  allocations?: PaymentAllocation[];
+}
+
+export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; amount: number }
+
+/** سجل إرجاع مواد بدون قائمة (إرجاع مواد صافي) */
+export interface LooseReturnEntry {
+  id: string;
+  receiptNumber: string;
+  date: string;
+  customerId?: string;
+  customerName?: string;
+  lines: { productId: string; name: string; quantity: number; unitPrice: number; amount: number }[];
+  total: number;
+  debtReduction: number;
+  cashRefund: number;
+  prevDebt?: number;
+  currentDebt?: number;
+  note?: string;
+  by?: string;
 }
 
 export type DeviceMode = 'desktop' | 'mobile';
@@ -671,6 +692,8 @@ export interface StoreSettings {
   supplierTxns?: SupplierTxn[];
   /** ديون أُضيفت يدوياً على الزبائن بمبلغ محدد */
   customerDebtEntries?: CustomerDebtEntry[];
+  /** سجل المرتجعات التي بدون قائمة */
+  looseReturns?: LooseReturnEntry[];
   /** المصروفات المسجلة */
   expenses?: ExpenseEntry[];
   /** هل تُخصم المصروفات من الأرباح في التقارير (الافتراضي: نعم) */

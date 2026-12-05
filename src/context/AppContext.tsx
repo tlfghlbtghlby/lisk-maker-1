@@ -42,7 +42,7 @@ import {
 } from '../utils/syncEngine';
 import { broadcastSync, subscribeSync, SyncMessage } from '../utils/syncChannel';
 import pkg from '../../package.json';
-import type { TelegramEventKey, StockLogEntry, IncomeEntry } from '../types';
+import type { TelegramEventKey, StockLogEntry, IncomeEntry, PaymentAllocation, LooseReturnEntry } from '../types';
 import { incomeProfitOf } from '../utils/income';
 import {
   tgNotify, formatDebtReminder, formatInvoice, formatPayment, formatManualDebt, formatReturnFull, formatReturnPartial, formatDeletedInvoice,
@@ -212,7 +212,9 @@ interface AppContextType {
     opts?: { grantId?: string; consume?: boolean }
   ) => { success: boolean; error?: string; refund: number; debtReduction: number; cashRefund: number };
   applyBulkPriceAdjustment: (percentage: number, priceTargets: { retail: boolean; wholesale: boolean; cost: boolean }, roundToHundreds?: boolean) => Promise<{ updatedCount: number }>;
-  recordPayment: (customerId: string, amount: number, notes?: string) => PaymentRecord;
+  recordPayment: (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[] }) => PaymentRecord;
+  /** تسديد عدة قوائم لزبون برقم القائمة والمبلغ لكل واحدة (يُنقص دين الزبون ويُحدّث متبقي كل قائمة) */
+  payInvoices: (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string) => { success: boolean; error?: string; payment?: PaymentRecord };
   /** إضافة دين بمبلغ محدد على زبون (يزيد رصيده ويُسجَّل في كشف حسابه) */
   addManualDebt: (customerId: string, amount: number, notes?: string) => CustomerDebtEntry | null;
   /** حذف دين مضاف بمبلغ محدد (يُنقص رصيد الزبون بمقداره) */
@@ -2908,6 +2910,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveStoreToCloud({ customers: updatedCustomers, payments: updatedPayments });
       broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
     }
+    // سجل المرتجعات التي بدون قائمة (يُحفظ مع الإعدادات ويُزامَن)
+    try {
+      const nowL = new Date().toISOString();
+      const entry: LooseReturnEntry = {
+        id: 'lr_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+        receiptNumber: `RTN-${Date.now()}`,
+        date: nowL,
+        customerId: cust?.id,
+        customerName: cust?.name,
+        lines: valid.map(l => ({ productId: l.productId, name: l.name || '', quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) || 0, amount: Math.round(Number(l.quantity) * (Number(l.unitPrice) || 0)) })),
+        total: refund, debtReduction, cashRefund,
+        prevDebt: cust ? (Number(cust.totalDebt) || 0) : undefined,
+        currentDebt: cust ? Math.max(0, (Number(cust.totalDebt) || 0) - debtReduction) : undefined,
+        note: note || undefined,
+        by: getActorLabel(),
+      };
+      const prevLog = ((stateRef.current.settings?.looseReturns as LooseReturnEntry[]) || []);
+      updateSettings({ looseReturns: [entry, ...prevLog].slice(0, 3000) });
+    } catch { /* السجل اختياري ولا يمنع الإرجاع */ }
     if (opts?.consume !== false) consumeGrant('return', gid);
     return { success: true, refund, debtReduction, cashRefund };
   };
@@ -3201,7 +3222,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const applyBulkPriceAdjustment = async () => ({ updatedCount: 0 });
 
-  const recordPayment = (customerId: string, amount: number, notes?: string): PaymentRecord => {
+  const recordPayment = (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[] }): PaymentRecord => {
     const newId = 'pay_' + Date.now();
     const cust = customers.find(c => c.id === customerId);
     const paid = Math.max(0, Number(amount) || 0);
@@ -3212,7 +3233,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       amount: paid,
       date: new Date().toISOString(),
       notes: notes || '',
-      receiptNumber: `REC-${Date.now()}`
+      receiptNumber: `REC-${Date.now()}`,
+      ...(opts?.allocations?.length ? { allocations: opts.allocations } : {}),
     };
     const updatedPayments = [p, ...payments];
     setPayments(updatedPayments);
@@ -3242,6 +3264,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       customer: formatPayment(p, remainingAfter, ctx, true),
     }));
     return p;
+  };
+
+  const payInvoices = (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string): { success: boolean; error?: string; payment?: PaymentRecord } => {
+    const cust = customers.find(c => c.id === customerId);
+    if (!cust) return { success: false, error: 'الزبون غير موجود.' };
+    const seen = new Set<string>();
+    const allocs: PaymentAllocation[] = [];
+    for (const it of items || []) {
+      const inv: any = invoices.find(i => i.id === it.invoiceId);
+      if (!inv || inv.customerId !== customerId) return { success: false, error: 'إحدى القوائم لا تخصّ هذا الزبون.' };
+      if (inv.status === 'returned' || inv.debtApplied === false) return { success: false, error: `القائمة ${inv.invoiceNumber} غير قابلة للتسديد.` };
+      if (seen.has(inv.id)) return { success: false, error: `القائمة ${inv.invoiceNumber} مكررة.` };
+      seen.add(inv.id);
+      const rem = Number(inv.remainingAmount) || 0;
+      const amt = Math.round((Number(it.amount) || 0) * 1000) / 1000;
+      if (!(amt > 0)) return { success: false, error: `أدخل مبلغاً صحيحاً للقائمة ${inv.invoiceNumber}.` };
+      if (amt > rem + 0.0001) return { success: false, error: `مبلغ القائمة ${inv.invoiceNumber} أكبر من متبقيها (${rem}).` };
+      allocs.push({ invoiceId: inv.id, invoiceNumber: String(inv.invoiceNumber || ''), amount: amt });
+    }
+    if (!allocs.length) return { success: false, error: 'أضف قائمة واحدة على الأقل.' };
+    const total = allocs.reduce((a, x) => a + x.amount, 0);
+    const label = `تسديد قوائم: ${allocs.map(a => `${a.invoiceNumber} (${a.amount.toLocaleString()})`).join('، ')}`;
+    const payment = recordPayment(customerId, total, [label, (notes || '').trim()].filter(Boolean).join(' — '), { allocations: allocs });
+    const nowIso = new Date().toISOString();
+    const byId = new Map(allocs.map(a => [a.invoiceId, a.amount]));
+    const updatedInvoices = invoices.map((i: any) => {
+      const a = byId.get(i.id);
+      if (!a) return i;
+      const remaining = Math.max(0, Math.round(((Number(i.remainingAmount) || 0) - a) * 1000) / 1000);
+      return { ...i, remainingAmount: remaining, paidAmount: (Number(i.paidAmount) || 0) + a, status: remaining === 0 ? (i.status === 'partially_returned' ? i.status : 'paid') : (i.status === 'partially_returned' ? i.status : 'partial'), updatedAt: nowIso };
+    });
+    setInvoices(updatedInvoices);
+    try { localStorage.setItem('cached_pos_invoices', JSON.stringify(updatedInvoices)); } catch {}
+    saveStoreToCloud({ invoices: updatedInvoices });
+    logAudit('تسديد عدة قوائم', `${cust.name || ''} · ${total} · ${allocs.map(a => a.invoiceNumber).join(',')}`, getActorLabel());
+    return { success: true, payment };
   };
 
   const addManualDebt = (customerId: string, amount: number, notes?: string): CustomerDebtEntry | null => {
@@ -3308,7 +3366,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     setCustomers(updatedCustomers);
     try { localStorage.setItem('cached_pos_customers', JSON.stringify(updatedCustomers)); } catch {}
-    saveStoreToCloud({ customers: updatedCustomers, payments: updatedPayments });
+    if (pay.allocations?.length) {
+      const back = new Map(pay.allocations.map(a => [a.invoiceId, a.amount]));
+      const restored = invoices.map((i: any) => {
+        const a = back.get(i.id);
+        if (!a) return i;
+        const remaining = (Number(i.remainingAmount) || 0) + a;
+        return { ...i, remainingAmount: remaining, paidAmount: Math.max(0, (Number(i.paidAmount) || 0) - a), status: i.status === 'partially_returned' ? i.status : (Number(i.paidAmount) || 0) - a > 0 ? 'partial' : 'unpaid', updatedAt: nowIso };
+      });
+      setInvoices(restored);
+      try { localStorage.setItem('cached_pos_invoices', JSON.stringify(restored)); } catch {}
+      saveStoreToCloud({ customers: updatedCustomers, payments: updatedPayments, invoices: restored });
+    } else {
+      saveStoreToCloud({ customers: updatedCustomers, payments: updatedPayments });
+    }
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
     logAudit('إلغاء سند تسديد', `${pay.customerName || ''} · ${pay.amount} · ${pay.receiptNumber}`, getActorLabel());
     return true;
@@ -4083,6 +4154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         returnLooseItems,
         applyBulkPriceAdjustment,
         recordPayment,
+        payInvoices,
         addManualDebt,
         deleteManualDebt,
         voidPayment,
