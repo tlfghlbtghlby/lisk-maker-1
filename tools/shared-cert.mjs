@@ -11,12 +11,15 @@ const domain = `${sub}.duckdns.org`;
 const base = process.env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1';
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY.trim();
 // المفتاح الجديد (sb_secret_...) يُرسل في apikey فقط؛ المفتاح القديم (JWT) يحتاج Authorization أيضاً
+// تشخيص آمن: نوع المفتاح فقط (بادئة ثابتة بلا أي جزء سري) وطوله
+const kind = KEY.startsWith('sb_secret_') ? 'sb_secret (صحيح)' : KEY.startsWith('sb_publishable_') ? 'sb_publishable (خطأ: هذا المفتاح العلني، المطلوب sb_secret)' : KEY.startsWith('eyJ') ? 'JWT قديم' : 'غير معروف (تحقق من النسخ)';
+console.log('نوع مفتاح Supabase:', kind, '| الطول:', KEY.length, '| عنوان المشروع:', new URL(process.env.SUPABASE_URL).host);
 const H = { apikey: KEY, 'Content-Type': 'application/json', ...(KEY.startsWith('sb_') ? {} : { Authorization: 'Bearer ' + KEY }) };
 const DAY = 86400000;
 
 async function sb(path, init = {}) {
   const r = await fetch(base + path, { ...init, headers: { ...H, ...(init.headers || {}) } });
-  if (!r.ok) throw new Error(`Supabase ${r.status} على ${path.split('?')[0]}`);
+  if (!r.ok) { let m = ''; try { m = (await r.text()).slice(0, 200); } catch { /* */ } throw new Error(`Supabase ${r.status} على ${path.split('?')[0]}: ${m}`); }
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
