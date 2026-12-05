@@ -447,7 +447,7 @@ const MainContent: React.FC = () => {
           ? 'w-full h-full p-2 max-w-full overflow-auto'
           : isMobile 
             ? 'max-w-2xl px-2.5 sm:px-4 py-3 sm:py-4' 
-            : 'max-w-[1650px] px-3 sm:px-6 py-3 sm:py-4'
+            : 'max-w-none px-3 sm:px-5 py-3 sm:py-4'
       }`} style={isAndroidNative && !isStandaloneWindow ? { paddingBottom: 'calc(84px + env(safe-area-inset-bottom))' } : undefined}>
         {modern && !isStandaloneWindow && activeTab !== 'home' && (
           <div data-testid="modern-back-bar" className="no-print flex items-center gap-3 mb-3">
