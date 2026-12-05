@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { Html5Qrcode } from 'html5-qrcode';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
-import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabase';
+import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
 import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
 interface ProductItem {
@@ -368,11 +368,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   useEffect(() => {
     if (!IS_LAN) return;
     let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch('/api/products', { cache: 'no-store' });
-        const j = await r.json();
-        if (stop) return;
+    const apply = (j: any) => {
         const list: ProductItem[] = (Array.isArray(j.products) ? j.products : []).map((p: any, i: number) => ({
           id: String(p.code || i),
           name: String(p.name || 'مادة'),
@@ -381,10 +377,20 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }));
         setProducts(list);
         setStoreName(String(j.storeName || 'المتجر'));
+    };
+    const load = async () => {
+      try {
+        const r = await fetch('/api/products', { cache: 'no-cache' }); // ETag: 304 فورية إن لم يتغير الكتالوج
+        const j = await r.json();
+        if (stop) return;
+        apply(j);
       } catch { /* يبقى آخر كتالوج */ }
       if (!stop) setLoading(false);
     };
-    load();
+    // الكتالوج مُضمَّن في الصفحة نفسها من السيرفر: يظهر السعر فوراً بلا طلب إضافي
+    const pre = (window as any).__LAN_DATA__;
+    if (pre && Array.isArray(pre.products)) { apply(pre); setLoading(false); }
+    else load();
     const t = setInterval(load, 30000);
     return () => { stop = true; clearInterval(t); };
   }, []);

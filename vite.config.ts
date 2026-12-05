@@ -8,6 +8,12 @@ export default defineConfig(() => {
     // عند النشر على GitHub Pages يمرر سير العمل BASE_URL (مثل /lisk-maker-1/)، وبخلاف ذلك تبقى المسارات نسبية لـ Electron
     base: process.env.BASE_URL || './',
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        // صفحتان: البرنامج الكامل، وفاحص الأسعار الخفيف الذي يقدّمه الكمبيوتر للزبائن على الشبكة المحلية
+        input: { main: path.resolve(import.meta.dirname, 'index.html'), price: path.resolve(import.meta.dirname, 'price.html') },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
