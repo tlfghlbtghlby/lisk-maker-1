@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, screen } from 'electron';
 import { createBackgroundScanner, createScanOverlay } from './electron-scanner.js';
-import { createLanScanner, createPriceHost } from './electron-lan.js';
+import { createLanScanner, createPriceHost, sendCached } from './electron-lan.js';
 import { loadOrCreateCert } from './electron-cert.js';
 import https from 'https';
 import { createDomainManager } from './electron-domain.js';
@@ -504,6 +504,7 @@ function applyTls() {
   const o = (domainMgr && domainMgr.tlsOptions()) || selfSignedTls;
   if (o) { try { httpsServerRef.setSecureContext({ key: o.key, cert: o.cert }); } catch (e) { console.warn('[HTTPS] setSecureContext', e && e.message); } }
 }
+let productsJsonSrc = null, productsJson = null;
 function startLocalServer() {
   lanScanner = createLanScanner({
     filePath: path.join(app.getPath('userData'), 'lan-scanner.json'),
@@ -523,8 +524,8 @@ function startLocalServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
 
     if (req.url === '/api/products') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(localCatalogData));
+      if (productsJsonSrc !== localCatalogData) { productsJsonSrc = localCatalogData; productsJson = Buffer.from(JSON.stringify(localCatalogData)); }
+      sendCached(req, res, 'api:products', productsJson, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
