@@ -36,14 +36,24 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
   const [alerts, setAlerts] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [receipt, setReceipt] = useState<ReturnReceiptData | null>(null);
+  const [receiptAutoPrint, setReceiptAutoPrint] = useState(false);
+  const printAfterRef = useRef(false); // هل يُطبع وصل الإرجاع بعد هذا الحفظ؟ (يُحدَّد عند الضغط، ويصمد أمام نافذة تأكيد المواد الإضافية)
   const initDone = useRef(false);
+  const ctrlEnterRef = useRef<() => void>(() => {});
+  // الاختصارات تتبع إعداد «عكس أزرار الاختصار» كما في نقطة البيع: الزر الأساسي (تأكيد الإرجاع) = Enter، وحفظ+طباعة الوصل = Ctrl+Enter، والعكس عند التفعيل
+  const invertKeys = !!settings?.invertEnterShortcuts;
+  const confirmKeyLabel = invertKeys ? 'Ctrl+Enter' : 'Enter';
+  const printKeyLabel = invertKeys ? 'Enter' : 'Ctrl+Enter';
 
   useEffect(() => { inputRef.current?.focus(); }, [mode]);
   useEffect(() => {
     if (initialInvoiceId && !initDone.current) { initDone.current = true; setMode('invoice'); setSelectedId(initialInvoiceId); }
   }, [initialInvoiceId]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ctrlEnterRef.current(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -71,12 +81,25 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
   const custDebt = Number(cust?.totalDebt) || 0;
   const looseDebtCut = cust && custDebt > 0 ? Math.min(custDebt, looseTotal) : 0;
 
-  const confirmLoose = () => {
+  const confirmLoose = (print = false) => {
     // النافذة تفتح للجميع؛ عند الحفظ يُطلب رمز/بصمة المشرف إن لم تتوفر صلاحية الاسترجاع (صالح لهذا الحفظ فقط)
     const run = () => {
+      const savedLines = lines;
+      const prevDebt = cust ? custDebt : undefined;
       const r = returnLooseItems(lines, customerId || undefined, 'إرجاع مواد بدون قائمة', { grantId: 'loose' });
       if (!r.success) { setMsg({ ok: false, text: r.error || 'تعذّر الإرجاع' }); return; }
       setLines([]);
+      if (print) {
+        const rLines = savedLines.map(l => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, amount: Math.round((Number(l.quantity) || 0) * (Number(l.unitPrice) || 0)) }));
+        const rTotal = rLines.reduce((a, l) => a + l.amount, 0);
+        const cut = r.debtReduction || 0;
+        setReceiptAutoPrint(true);
+        setReceipt({
+          customerName: cust?.name, date: new Date().toISOString(), lines: rLines, total: rTotal,
+          prevDebt, currentDebt: prevDebt === undefined ? undefined : Math.max(0, prevDebt - cut),
+          cashRefund: r.cashRefund !== undefined ? r.cashRefund : Math.max(0, rTotal - cut),
+        });
+      }
       setMsg({
         ok: true,
         text: `تم إرجاع المواد للمخزن. ${r.debtReduction > 0 ? `أُنقص ${formatMoney(r.debtReduction)} من دين الزبون. ` : ''}${r.cashRefund > 0 ? `المبلغ المُرجَع نقداً: ${formatMoney(r.cashRefund)}.` : ''}`,
@@ -120,8 +143,9 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
     : 0) + extrasTotal;
   const invDebtCut = selected && selected.remainingAmount > 0 ? Math.min(selected.remainingAmount, invRefund) : 0;
 
-  const startSave = () => {
+  const startSave = (print = false) => {
     if (!selected) return;
+    printAfterRef.current = print;
     const any = selected.items.some((_: any, idx: number) => (retQty[idx] || 0) > 0) || extras.some(e => e.quantity > 0);
     if (!any) { setMsg({ ok: false, text: 'حدّد كمية مادة واحدة على الأقل.' }); return; }
     if (extras.length) { setConfirming(true); return; } // مواد ليست في القائمة: تأكيد أولاً
@@ -161,12 +185,14 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
         setMsg({ ok: true, text: `تم الاسترجاع على القائمة ${selected.invoiceNumber}.` });
         const itemsTotal = invRefund - extrasTotal;
         const cut = (toReturn.length && selected.remainingAmount > 0 ? Math.min(selected.remainingAmount, itemsTotal) : 0) + extraCut;
-        setReceipt({
+        if (printAfterRef.current) setReceiptAutoPrint(true);
+        if (printAfterRef.current) setReceipt({
           invoiceNumber: selected.invoiceNumber, customerName: selected.customerName, date: new Date().toISOString(),
           lines: rLines, total: rTotal,
           prevDebt, currentDebt: prevDebt === undefined ? undefined : Math.max(0, prevDebt - cut),
           cashRefund: Math.max(0, rTotal - cut),
         });
+        printAfterRef.current = false;
         setSelectedId(null); setRetQty({}); setExtras([]); setAlerts([]);
         inputRef.current?.focus();
       } else setMsg({ ok: false, text: err || 'تعذّر الاسترجاع' });
@@ -180,6 +206,13 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
     requestApproval('edit', inv.id, () => { onClose(); openInvoiceEditor(inv.id); });
   };
 
+  // ---------- تنفيذ الإرجاع (بدون / مع طباعة وصل) ----------
+  const canRun = mode === 'loose' ? (lines.length > 0 && lines.every(l => (Number(l.quantity) || 0) > 0)) : (!!selected && invRefund > 0);
+  const runAction = (print: boolean) => {
+    if (!canRun) return;
+    if (mode === 'loose') confirmLoose(print); else startSave(print);
+  };
+
   // ---------- مدخل البحث / الماسح ----------
   const onEnter = () => {
     const txt = query.trim();
@@ -187,8 +220,7 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
       // Enter على حقل فارغ = إنهاء العمل وتأكيد الاسترجاع (يُتجاهل إن جاء مباشرة بعد قراءة باركود)
       if (Date.now() - lastAddRef.current < 600) return;
       if (confirming) { doSave(); return; }
-      if (mode === 'loose') { if (lines.length && lines.every(l => (Number(l.quantity) || 0) > 0)) confirmLoose(); return; }
-      if (selected && invRefund > 0) startSave();
+      runAction(invertKeys ? true : false /* Enter العادي: تأكيد الإرجاع؛ عند العكس: حفظ+طباعة */);
       return;
     }
     const p = exactProduct(txt);
@@ -229,9 +261,10 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
   };
 
   const tabCls = (m: Mode) => `flex-1 py-2.5 rounded-xl text-sm font-black transition cursor-pointer ${mode === m ? 'bg-amber-500 text-slate-900 shadow' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`;
+  ctrlEnterRef.current = () => { if (confirming) return; runAction(!invertKeys /* Ctrl+Enter العادي: حفظ+طباعة؛ عند العكس: تأكيد */); };
   const canLoose = hasPermission ? hasPermission('canReturnInvoice') : true;
 
-  if (receipt) return <ReturnReceiptModal data={receipt} onClose={() => setReceipt(null)} />;
+  if (receipt) return <ReturnReceiptModal data={receipt} autoPrint={receiptAutoPrint} onClose={() => { setReceipt(null); setReceiptAutoPrint(false); }} />;
 
   return (
     <div
@@ -257,7 +290,7 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
             data-testid="return-search"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setMsg(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); onEnter(); } }}
             placeholder={mode === 'loose' ? 'امسح باركود المادة أو ابحث باسمها…' : 'رقم القائمة (الرقم بعد INV فقط) أو اسم مادة أو باركودها أو اسم الزبون…'}
             className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#070e1b] text-slate-900 dark:text-white text-sm font-bold"
           />
@@ -308,7 +341,7 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
                           <td className="p-2 font-bold text-slate-900 dark:text-white">{l.name}</td>
                           <td className="p-2 text-center">
                             <input type="number" min={0} step="any" value={l.quantity}
-                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); lastAddRef.current = 0; onEnter(); } }}
+                              onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); lastAddRef.current = 0; onEnter(); } }}
                               onChange={(e) => setLines(prev => prev.map((x, k) => k === i ? { ...x, quantity: Number(e.target.value) } : x))}
                               className="w-20 px-2 py-1 text-center border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-[#070e1b] text-slate-900 dark:text-white font-mono" />
                           </td>
@@ -377,7 +410,7 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
                                 <div className="inline-flex items-center gap-1">
                                   <button type="button" onClick={() => setQty(idx, (retQty[idx] || 0) - 1, max)} className="w-7 h-7 rounded bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white font-black cursor-pointer">−</button>
                                   <input type="number" min={0} max={max} step="any" value={retQty[idx] || 0}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); lastAddRef.current = 0; onEnter(); } }}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); lastAddRef.current = 0; onEnter(); } }}
                                     onChange={(e) => setQty(idx, Number(e.target.value), max)}
                                     className="w-16 px-1 py-1 text-center border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-[#070e1b] text-slate-900 dark:text-white font-mono" />
                                   <button type="button" onClick={() => setQty(idx, (retQty[idx] || 0) + 1, max)} className="w-7 h-7 rounded bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white font-black cursor-pointer">+</button>
@@ -448,8 +481,14 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
                   : <div className="text-slate-500">سيُرجَع المبلغ نقداً.</div>)}
                 {!canLoose && <div className="text-amber-700 font-bold">سيُطلب رمز أو بصمة المشرف عند الحفظ.</div>}
               </div>
-              <button type="button" data-testid="confirm-loose" disabled={!lines.length} onClick={confirmLoose}
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-sm font-black cursor-pointer">تأكيد الإرجاع</button>
+              <div className="flex gap-2 flex-wrap">
+                <button type="button" data-testid="confirm-loose" disabled={!canRun} onClick={() => runAction(false)}
+                  title={`تأكيد الإرجاع بلا طباعة (${confirmKeyLabel})`}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-sm font-black cursor-pointer">تأكيد الإرجاع <span className="text-[10px] font-bold opacity-80 mr-1">{confirmKeyLabel}</span></button>
+                <button type="button" data-testid="confirm-loose-print" disabled={!canRun} onClick={() => runAction(true)}
+                  title={`حفظ وطباعة وصل الإرجاع (${printKeyLabel})`}
+                  className="px-5 py-2.5 rounded-xl bg-amber-500 disabled:opacity-40 text-slate-900 text-sm font-black cursor-pointer">🖨️ حفظ وطباعة وصل إرجاع <span className="text-[10px] font-bold opacity-80 mr-1">{printKeyLabel}</span></button>
+              </div>
             </>
           ) : (
             <>
@@ -460,8 +499,14 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
                   ? <div className="text-emerald-700 dark:text-emerald-400 font-bold">سيُنقص {formatMoney(invDebtCut)} من الدين{invRefund - invDebtCut > 0 ? `، والباقي ${formatMoney(invRefund - invDebtCut)} يُرجَع نقداً` : ''}.</div>
                   : <div className="text-slate-500">سيُرجَع المبلغ نقداً.</div>)}
               </div>
-              <button type="button" data-testid="confirm-invoice" disabled={!selected || invRefund <= 0} onClick={startSave}
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-sm font-black cursor-pointer">تأكيد الاسترجاع</button>
+              <div className="flex gap-2 flex-wrap">
+                <button type="button" data-testid="confirm-invoice" disabled={!canRun} onClick={() => runAction(false)}
+                  title={`تأكيد الاسترجاع بلا طباعة (${confirmKeyLabel})`}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-sm font-black cursor-pointer">تأكيد الاسترجاع <span className="text-[10px] font-bold opacity-80 mr-1">{confirmKeyLabel}</span></button>
+                <button type="button" data-testid="confirm-invoice-print" disabled={!canRun} onClick={() => runAction(true)}
+                  title={`حفظ وطباعة وصل الإرجاع (${printKeyLabel})`}
+                  className="px-5 py-2.5 rounded-xl bg-amber-500 disabled:opacity-40 text-slate-900 text-sm font-black cursor-pointer">🖨️ حفظ وطباعة وصل إرجاع <span className="text-[10px] font-bold opacity-80 mr-1">{printKeyLabel}</span></button>
+              </div>
             </>
           )}
         </div>

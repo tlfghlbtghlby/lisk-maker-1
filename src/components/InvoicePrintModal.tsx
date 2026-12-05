@@ -886,6 +886,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                                     (هدية 🎁)
                                   </span>
                                 )}
+                                {isThermal && (item as any).notes && !item.isGift && (
+                                  <span className="text-[8.5px] font-bold text-black">— {(item as any).notes}</span>
+                                )}
                               </div>
                               {isThermal && (item.giftQty || 0) > 0 && (
                                 <div className="text-[8px] font-normal text-slate-700">هدية: {item.giftQty}</div>

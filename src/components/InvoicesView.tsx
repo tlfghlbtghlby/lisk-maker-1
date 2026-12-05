@@ -294,7 +294,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
                 : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
             }`}
           >
-            مرتجعة / جزئية ({invoices.filter((i) => i.status === 'returned' || !!i.isPartiallyReturned || i.status === 'partially_returned').length})
+            قوائم مرجوعة (كلياً / جزئياً) ({invoices.filter((i) => i.status === 'returned' || !!i.isPartiallyReturned || i.status === 'partially_returned').length})
           </button>
         </div>
 

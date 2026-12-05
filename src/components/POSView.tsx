@@ -790,7 +790,8 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     settingsRef.current = settings;
   });
 
-  const [giftMenu, setGiftMenu] = useState<{ x: number; y: number; product: Product } | null>(null);
+  const [giftMenu, setGiftMenu] = useState<{ x: number; y: number; product: Product; lineKey?: string; note?: string } | null>(null);
+  const [noteDlg, setNoteDlg] = useState<{ key: string; name: string; text: string } | null>(null);
   // ترتيب عناصر الشريط العلوي (كليك يمين ← تغيير ← سحب). يُحفظ على هذا الجهاز فقط.
   const TB_DEFAULT = ['search', 'views', 'arrange', 'scan', 'new', 'return'];
   const [tbOrder, setTbOrder] = useState<string[]>(() => {
@@ -825,7 +826,12 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     const prod = products.find((p) => p.id === item.productId);
     if (!prod) return;
     e.preventDefault();
-    setGiftMenu({ x: e.clientX, y: e.clientY, product: prod });
+    setGiftMenu({ x: e.clientX, y: e.clientY, product: prod, lineKey: lineKeyOf(item), note: (item as any).notes || '' });
+  };
+  /** يحفظ ملاحظة سطر في قائمة البيع (تظهر في القائمة المطبوعة بجانب المادة) */
+  const setLineNote = (key: string, text: string) => {
+    const t = String(text || '').slice(0, 120);
+    setCartItems((prev) => prev.map((it) => (lineKeyOf(it) === key ? ({ ...it, notes: t.trim() ? t : undefined } as InvoiceItem) : it)));
   };
 
   const addGiftToCart = (product: Product) => {
@@ -1228,7 +1234,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     if (!kbMode || kbZone !== 'list' || entry) return;
     const onKey = (ev: KeyboardEvent) => {
       if (isOverlayOpen()) return;
-      if (scanChoice || showQuickAddModal || isScannerOpen || unfoundBarcodePrompt || productForPriceEdit || isSelectRepModalOpen || showClearConfirmModal || showChangeCalc || giftMenu) return;
+      if (scanChoice || showQuickAddModal || isScannerOpen || unfoundBarcodePrompt || productForPriceEdit || isSelectRepModalOpen || showClearConfirmModal || showChangeCalc || giftMenu || noteDlg) return;
       const t = ev.target as HTMLElement;
       if (t && (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(t.tagName) || t.isContentEditable)) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -2180,6 +2186,12 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                       {item.isGift && <span className="mr-1 text-[10px] font-black text-pink-700">🎁 هدية</span>}
                       {item.isWeighted && <span className="mr-1 text-[10px] text-emerald-700">(كغم)</span>}
                       {!cartonColsOn && !item.isWeighted && item.unitType === 'carton' && <span className="mr-1 text-[10px] text-amber-700">({item.packLabel || 'كرتون'})</span>}
+                      {settings.itemNotesField ? (
+                        <input data-testid="line-note" data-key-passthrough type="text" maxLength={120} placeholder="ملاحظة…" value={(item as any).notes || ''}
+                          onChange={(e) => setLineNote(key, e.target.value)}
+                          onKeyDown={(e) => { e.stopPropagation(); }}
+                          className="block w-full mt-0.5 px-1 py-0 text-[10px] font-normal text-violet-800 bg-violet-50/60 border border-violet-200 rounded outline-none focus:border-violet-500" />
+                      ) : (item as any).notes && !item.isGift ? <span className="block text-[10px] font-normal text-violet-700">📝 {(item as any).notes}</span> : null}
                     </td>
                     {cartonColsOn ? (
                       <>
@@ -3385,6 +3397,12 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                               <span className="text-[15px] font-bold text-slate-900 leading-tight line-clamp-2 break-words">
                                 {item.productName}{item.isGift && <span className="mr-1 text-[12px] font-black text-pink-700 bg-pink-50 border border-pink-300 px-1 rounded">🎁 هدية</span>}
                               </span>
+                              {settings.itemNotesField ? (
+                                <input data-testid="line-note" data-key-passthrough type="text" maxLength={120} placeholder="ملاحظة…" value={(item as any).notes || ''}
+                                  onChange={(e) => setLineNote(lineKeyOf(item), e.target.value)}
+                                  onKeyDown={(e) => { e.stopPropagation(); }}
+                                  className="w-32 px-1 py-0 text-[11px] font-normal text-violet-800 bg-violet-50/70 border border-violet-200 rounded outline-none focus:border-violet-500" />
+                              ) : (item as any).notes && !item.isGift ? <span className="text-[11px] font-normal text-violet-700">📝 {(item as any).notes}</span> : null}
 
                               {item.isWeighted && (
                                 <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100/90 border border-emerald-300 px-1 rounded flex items-center gap-0.5">
@@ -4564,6 +4582,24 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         </div>
       )}
 
+      {noteDlg && (
+        <div className="fixed inset-0 z-[95] bg-black/50 flex items-center justify-center p-4" data-key-passthrough dir="rtl" onClick={() => setNoteDlg(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-4 space-y-3 text-right" onClick={(e) => e.stopPropagation()} data-testid="note-dialog">
+            <div className="text-sm font-black text-slate-900">📝 ملاحظة المادة: <span className="text-violet-700">{noteDlg.name}</span></div>
+            <input autoFocus type="text" maxLength={120} data-testid="note-input" value={noteDlg.text}
+              onChange={(e) => setNoteDlg({ ...noteDlg, text: e.target.value })}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { setLineNote(noteDlg.key, noteDlg.text); setNoteDlg(null); } else if (e.key === 'Escape') setNoteDlg(null); }}
+              placeholder="اكتب الملاحظة التي تظهر في القائمة بجانب المادة"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm outline-none focus:border-violet-500" />
+            <div className="flex gap-2 justify-end">
+              {noteDlg.text && <button type="button" onClick={() => { setLineNote(noteDlg.key, ''); setNoteDlg(null); }} className="px-3 py-1.5 rounded-lg bg-red-100 text-red-700 text-xs font-bold">حذف الملاحظة</button>}
+              <button type="button" onClick={() => setNoteDlg(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>
+              <button type="button" data-testid="note-save" onClick={() => { setLineNote(noteDlg.key, noteDlg.text); setNoteDlg(null); }} className="px-4 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-black">حفظ</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {giftMenu && (
         <div
           className="fixed inset-0 z-[90]" data-key-passthrough
@@ -4596,6 +4632,17 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               <span>🎁</span>
               <span>إضافة إلى القائمة كهدية (0 {settings.currency})</span>
             </button>
+            {giftMenu.lineKey && (
+              <button
+                type="button"
+                data-testid="ctx-add-note"
+                onClick={() => { const g = giftMenu; setGiftMenu(null); setNoteDlg({ key: g.lineKey!, name: g.product.name, text: g.note || '' }); }}
+                className="w-full text-right px-3 py-2 text-xs font-bold text-slate-800 hover:bg-violet-50 hover:text-violet-800 transition flex items-center gap-2"
+              >
+                <span>📝</span>
+                <span>{giftMenu.note ? 'تعديل الملاحظة' : 'إضافة ملاحظة'}</span>
+              </button>
+            )}
             {onEditProduct && (
               <button
                 type="button"

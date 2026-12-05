@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { fmtDateTime } from '../utils/dateFmt';
 import { useApp } from '../context/AppContext';
 
@@ -15,8 +15,9 @@ export interface ReturnReceiptData {
 }
 
 /** وصل استرجاع: المواد المسترجعة وأسعارها فقط + قيمة القائمة والدين السابق والحالي */
-export default function ReturnReceiptModal({ data, onClose }: { data: ReturnReceiptData; onClose: () => void }) {
+export default function ReturnReceiptModal({ data, onClose, autoPrint }: { data: ReturnReceiptData; onClose: () => void; autoPrint?: boolean }) {
   const { settings } = useApp() as any;
+  useEffect(() => { if (!autoPrint) return; const t = setTimeout(() => { try { window.print(); } catch { /* ignore */ } }, 350); return () => clearTimeout(t); }, [autoPrint]);
   const cur = settings?.currency || 'د.ع';
   const n = (v: number) => `${Math.round(v || 0).toLocaleString()} ${cur}`;
   const hasDebt = data.prevDebt !== undefined && data.currentDebt !== undefined;

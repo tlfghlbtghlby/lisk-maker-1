@@ -30,6 +30,7 @@ import {
   Copy
 } from 'lucide-react';
 import { getCartonBreakdown } from '../utils/cartonUtils';
+import { InlineCell } from './InlineCell';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { DuplicateProductsModal } from './DuplicateProductsModal';
 import { ExcelImportModal } from './ExcelImportModal';
@@ -50,6 +51,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const { 
     products, 
     deleteProduct, 
+    updateProduct,
     adjustStock, 
     formatMoney, 
     settings, 
@@ -81,6 +83,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   // التحقق من صلاحية رؤية سعر التكلفة/الشراء
   const canViewCost = hasPermission('canViewCostPrice');
   const canAdjust = hasPermission('canAdjustStock');
+  const canEditFields = hasPermission('canEditProductPrice');
+  // وضع التعديل المباشر: كل الحقول قابلة للتعديل داخل الجدول بلا فتح نافذة (يُحفظ اختيار المستخدم)
+  const [inlineEdit, setInlineEdit] = useState<boolean>(() => { try { return localStorage.getItem('mufakir_inv_inline') === '1'; } catch { return false; } });
+  const toggleInline = (v: boolean) => { setInlineEdit(v); try { localStorage.setItem('mufakir_inv_inline', v ? '1' : '0'); } catch { /* ignore */ } };
+  const editOn = inlineEdit && (canEditFields || canAdjust);
+  const setField = (id: string, patch: Record<string, any>) => { if (canEditFields) updateProduct(id, patch as any); };
+  const setStockTo = (id: string, v: number) => { if (canAdjust) updateProduct(id, { stock: Math.max(0, Math.round(v * 1000) / 1000), stockNote: 'تعديل مباشر من المخزن' } as any); };
 
   // Categories list
   const categories = useMemo(() => {
@@ -326,6 +335,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           {/* Action buttons */}
           <div className="flex flex-wrap items-center gap-2">
             <BarcodeSheetButton onClick={() => setBcSheetOpen(true)} />
+            {(canEditFields || canAdjust) && (
+              <label className={`px-3 py-2 text-xs font-bold rounded-lg border flex items-center gap-1.5 transition cursor-pointer select-none ${inlineEdit ? 'bg-sky-600 text-white border-sky-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`} title="تفعيل التعديل المباشر: كل الحقول (الاسم، التكلفة، الأسعار، التعبئة، الكمية) قابلة للتعديل داخل الجدول">
+                <input type="checkbox" data-testid="inline-edit-toggle" checked={inlineEdit} onChange={(e) => toggleInline(e.target.checked)} className="w-3.5 h-3.5" />
+                ✎ تعديل مباشر
+              </label>
+            )}
             {canAdjust && <button type="button" data-testid="open-stocktake" onClick={() => setStocktakeOpen(true)} className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition cursor-pointer">📋 جرد المخزن</button>}
             <button
               type="button"
@@ -526,7 +541,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <ProductThumb product={prod} onOpen={() => setImageProduct(prod)} />
                           )}
                           <div>
-                            <div>{prod.name}</div>
+                            {editOn && canEditFields
+                              ? <InlineCell type="text" testId="inl-name" value={prod.name} onCommit={(v) => setField(prod.id, { name: String(v) })} className="w-full min-w-[170px] text-right" />
+                              : <div>{prod.name}</div>}
                             {prod.notes && (
                               <div className="text-[11px] text-slate-400 font-normal">{prod.notes}</div>
                             )}
@@ -545,13 +562,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       {/* Cost Price */}
                       {canViewCost && (
                         <td className="py-3 px-4 font-bold text-emerald-700">
-                          {formatMoney(prod.costPrice)}
+                          {editOn && canEditFields
+                            ? <InlineCell testId="inl-cost" value={prod.costPrice} min={0} onCommit={(v) => setField(prod.id, { costPrice: Number(v) })} className="w-24" />
+                            : formatMoney(prod.costPrice)}
                         </td>
                       )}
 
                       {/* Retail Price */}
                       <td className="py-3 px-4 font-bold text-slate-900">
-                        {formatMoney(prod.retailPrice)}
+                        {editOn && canEditFields
+                          ? <InlineCell testId="inl-retail" value={prod.retailPrice} min={0} onCommit={(v) => setField(prod.id, { retailPrice: Number(v) })} className="w-24" />
+                          : formatMoney(prod.retailPrice)}
                         {prod.priceCurrency === 'USD' && prod.usdPrices && (
                           <div className="text-[11px] font-semibold text-amber-600">${prod.usdPrices.retail}</div>
                         )}
@@ -560,25 +581,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       {/* Wholesale Selling Price */}
                       {settings.enableWholesale && priceTypeOn('wholesale') && (
                         <td className="py-3 px-4 font-bold text-blue-700">
-                          {formatMoney(prod.wholesalePrice)}
+                          {editOn && canEditFields
+                            ? <InlineCell testId="inl-wholesale" value={prod.wholesalePrice || 0} min={0} onCommit={(v) => setField(prod.id, { wholesalePrice: Number(v) })} className="w-24" />
+                            : formatMoney(prod.wholesalePrice)}
                         </td>
                       )}
 
                       {/* Super Wholesale + Special */}
                       {settings.enableWholesale && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
                         <td className="py-3 px-4 font-bold text-orange-700">
-                          {prod.superWholesalePrice ? formatMoney(prod.superWholesalePrice) : <span className="text-slate-300">-</span>}
+                          {editOn && canEditFields
+                            ? <InlineCell testId="inl-super" value={prod.superWholesalePrice || 0} min={0} onCommit={(v) => setField(prod.id, { superWholesalePrice: Number(v) })} className="w-24" />
+                            : prod.superWholesalePrice ? formatMoney(prod.superWholesalePrice) : <span className="text-slate-300">-</span>}
                         </td>
                       )}
                       {settings.enableWholesale && priceTypeOn('special') && settings.showSpecialPrice !== false && (
                         <td className="py-3 px-4 font-bold text-violet-700">
-                          {prod.specialPrice ? formatMoney(prod.specialPrice) : <span className="text-slate-300">-</span>}
+                          {editOn && canEditFields
+                            ? <InlineCell testId="inl-special" value={prod.specialPrice || 0} min={0} onCommit={(v) => setField(prod.id, { specialPrice: Number(v) })} className="w-24" />
+                            : prod.specialPrice ? formatMoney(prod.specialPrice) : <span className="text-slate-300">-</span>}
                         </td>
                       )}
 
                       {/* Carton packing */}
                       <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
-                        {(prod.piecesPerCarton || 0) > 1 ? prod.piecesPerCarton : <span className="text-slate-300">-</span>}
+                        {editOn && canEditFields
+                          ? <InlineCell testId="inl-ppc" value={prod.piecesPerCarton || 0} min={0} step="1" onCommit={(v) => setField(prod.id, { piecesPerCarton: Math.max(0, Math.floor(Number(v))) })} className="w-16" />
+                          : (prod.piecesPerCarton || 0) > 1 ? prod.piecesPerCarton : <span className="text-slate-300">-</span>}
                       </td>
 
                       {/* Margin */}
@@ -599,6 +628,37 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           const isWeight = Boolean(prod.isWeighted || prod.unit === 'كغم' || prod.unit === 'كيلو' || prod.unit === 'غرام' || prod.unit === 'غم');
                           const ppc = prod.piecesPerCarton || 1;
                           const breakdown = getCartonBreakdown(prod.stock, ppc);
+
+                          // وضع التعديل المباشر: الكمية المتوفرة فقط (بلا أزرار +1/-1/مخصص) وقابلة للتعديل؛ ولمواد الكرتون خانتان: كرتون وقطع
+                          if (editOn && canAdjust) {
+                            const tone = isOut ? 'text-rose-700' : isLow ? 'text-amber-700' : 'text-emerald-700';
+                            if (isWeight) {
+                              return (
+                                <div className="flex items-center justify-center gap-1.5 min-w-[120px]" data-testid="inl-stock-box">
+                                  <InlineCell testId="inl-stock" value={prod.stock} min={0} step="0.001" onCommit={(v) => setStockTo(prod.id, Number(v))} className={`w-20 ${tone}`} />
+                                  <span className="text-[11px] text-slate-500 font-bold">كغم</span>
+                                </div>
+                              );
+                            }
+                            if (ppc > 1) {
+                              return (
+                                <div className="flex items-center justify-center gap-2 min-w-[170px]" data-testid="inl-stock-box">
+                                  <label className="flex flex-col items-center text-[10px] text-slate-500 font-bold gap-0.5">كرتون
+                                    <InlineCell testId="inl-cartons" value={breakdown.cartons} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Math.floor(Number(v)) * ppc + breakdown.remainingPieces)} className={`w-16 ${tone}`} />
+                                  </label>
+                                  <label className="flex flex-col items-center text-[10px] text-slate-500 font-bold gap-0.5">قطع
+                                    <InlineCell testId="inl-pieces" value={breakdown.remainingPieces} min={0} step="1" onCommit={(v) => setStockTo(prod.id, breakdown.cartons * ppc + Math.floor(Number(v)))} className={`w-16 ${tone}`} />
+                                  </label>
+                                </div>
+                              );
+                            }
+                            return (
+                              <div className="flex items-center justify-center gap-1.5 min-w-[110px]" data-testid="inl-stock-box">
+                                <InlineCell testId="inl-stock" value={prod.stock} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Number(v))} className={`w-20 ${tone}`} />
+                                <span className="text-[11px] text-slate-500 font-bold">قطعة</span>
+                              </div>
+                            );
+                          }
 
                           if (isWeight) {
                             return (

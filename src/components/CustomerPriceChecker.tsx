@@ -723,11 +723,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
               {!window.isSecureContext && (
                 <p className="text-[11px] text-slate-400 leading-relaxed">عند الضغط على تشغيل الكاميرا قد يعرض المتصفح تنبيهاً لأن الشهادة محلية (شبكة المحل): اختر «خيارات متقدمة» ثم «متابعة»، ويحدث ذلك مرة واحدة فقط.</p>
               )}
-              <label className="block w-full py-2 rounded-xl bg-slate-800 text-slate-300 text-center text-[11px] font-bold cursor-pointer">
-                {photoBusy ? 'جاري قراءة الباركود…' : 'بديل: صوّر الباركود بدل الكاميرا المباشرة'}
-                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ''; }} />
-              </label>
-              {camHelp && <p className="text-[11px] text-amber-400">لم أتمكن من قراءة الباركود. أعد المحاولة بإضاءة جيدة ومن مسافة أقرب، أو اكتب الرقم يدوياً.</p>}
+              {camHelp && <p className="text-[11px] text-amber-400">تعذّر تشغيل الكاميرا. تأكد من السماح بالكاميرا للمتصفح، أو اكتب رقم الباركود في خانة البحث.</p>}
             </div>
           )}
         </div>

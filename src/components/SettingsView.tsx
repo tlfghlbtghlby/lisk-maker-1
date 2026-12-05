@@ -290,6 +290,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [giftCostCounted, setGiftCostCounted] = useState<boolean>(settings.giftCostCounted !== false);
   const [quickQuantityEntry, setQuickQuantityEntry] = useState<boolean>(settings.quickQuantityEntry === true);
   const [invertEnterShortcuts, setInvertEnterShortcuts] = useState<boolean>(settings.invertEnterShortcuts === true);
+  const [itemNotesField, setItemNotesField] = useState<boolean>(settings.itemNotesField === true);
   const [posKeyboardMode, setPosKeyboardMode] = useState<boolean>(settings.posKeyboardMode === true);
   const [unfoundBarcodeInline, setUnfoundBarcodeInline] = useState<boolean>(settings.unfoundBarcodeInline === true);
   const [showLastCustomerPrice, setShowLastCustomerPrice] = useState<boolean>(settings.showLastCustomerPrice === true);
@@ -496,6 +497,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setInvoiceShowPiecePrice(settings.invoiceShowPiecePrice === true);
       setQuickQuantityEntry(settings.quickQuantityEntry === true);
       setInvertEnterShortcuts(settings.invertEnterShortcuts === true);
+      setItemNotesField(settings.itemNotesField === true);
       setPosKeyboardMode(settings.posKeyboardMode === true);
       setUnfoundBarcodeInline(settings.unfoundBarcodeInline === true);
       setShowLastCustomerPrice(settings.showLastCustomerPrice === true);
@@ -617,6 +619,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       invoiceShowPiecePrice,
       quickQuantityEntry,
       invertEnterShortcuts,
+      itemNotesField,
       posKeyboardMode,
       unfoundBarcodeInline,
       showLastCustomerPrice,
@@ -2057,6 +2060,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 type="checkbox"
                 checked={invertEnterShortcuts}
                 onChange={(e) => setInvertEnterShortcuts(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+              />
+            </label>
+            <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">حقل «ملاحظة» لكل مادة في قائمة البيع</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">عند التفعيل يظهر حقل ملاحظة تحت اسم كل مادة في القائمة (كلاسيكي / عصري / سطح المكتب)، وتظهر الملاحظة في القائمة المطبوعة بجانب المادة. عند الإيقاف: كليك يمين على سطر المادة ← «إضافة ملاحظة».</span>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="setting-item-notes"
+                checked={itemNotesField}
+                onChange={(e) => setItemNotesField(e.target.checked)}
                 className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
               />
             </label>

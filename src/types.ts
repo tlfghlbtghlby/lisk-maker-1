@@ -640,6 +640,8 @@ export interface StoreSettings {
   invoiceShowPiecePrice?: boolean;
   quickQuantityEntry?: boolean;
   invertEnterShortcuts?: boolean;
+  /** حقل «ملاحظة» ظاهر على كل مادة في قائمة البيع (يظهر في القائمة المطبوعة بجانب المادة). عند الإيقاف: كليك يمين على السطر ← إضافة ملاحظة */
+  itemNotesField?: boolean;
   /** وضع Enter: التنقل في نقطة البيع بلوحة المفاتيح بدون ماوس */
   posKeyboardMode?: boolean;
   /** باركود غير مسجل: شريط أحمر ملفت تحت البحث مع زر إضافة وصوت تنبيه مختلف بدل النافذة الكبيرة */
