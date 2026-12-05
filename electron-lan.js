@@ -3,6 +3,7 @@
 import fs from 'fs';
 import crypto from 'crypto';
 import nodePath from 'path';
+import zlib from 'zlib';
 
 export function createLanScanner({ filePath, onCode, lookup }) {
   let cfg = { enabled: false, pin: '', priceEnabled: false };
@@ -140,11 +141,38 @@ $('cam').onclick=async function(){
  catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
 </script></body></html>`;
 
+
+/** يرسل المحتوى مضغوطاً (brotli/gzip) مع ETag؛ النسخ المضغوطة تُحفظ في الذاكرة لتسريع الطلبات اللاحقة. */
+const zcache = new Map(); // key -> { etag, raw, br, gz }
+export function sendCached(req, res, key, rawBuf, headers) {
+  let e = zcache.get(key);
+  if (!e || e.raw !== rawBuf) {
+    const etag = '"' + crypto.createHash('sha1').update(rawBuf).digest('base64url').slice(0, 20) + '"';
+    const compressible = /^(text\/|application\/(json|javascript)|image\/svg)/.test(String(headers['Content-Type'] || ''));
+    e = { etag, raw: rawBuf };
+    if (compressible && rawBuf.length > 1024) {
+      e.br = zlib.brotliCompressSync(rawBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } });
+      e.gz = zlib.gzipSync(rawBuf, { level: 6 });
+    }
+    zcache.set(key, e);
+  }
+  const h = { ...headers, ETag: e.etag, Vary: 'Accept-Encoding' };
+  if (req.headers['if-none-match'] === e.etag) { res.writeHead(304, h); res.end(); return; }
+  const ae = String(req.headers['accept-encoding'] || '');
+  let body = rawBuf;
+  if (e.br && /\bbr\b/.test(ae)) { body = e.br; h['Content-Encoding'] = 'br'; }
+  else if (e.gz && /\bgzip\b/.test(ae)) { body = e.gz; h['Content-Encoding'] = 'gzip'; }
+  h['Content-Length'] = body.length;
+  res.writeHead(200, h);
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.webp': 'image/webp' };
 
 /** يقدّم صفحة «فاحص أسعار الزبائن» من مجلد dist عبر الشبكة المحلية (بلا إنترنت). يرجع true إن عالج الطلب. */
 export function createPriceHost({ distDir, isEnabled }) {
   const rootDir = nodePath.resolve(distDir);
+  const fileCache = new Map();
   return function handlePrice(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
     const raw = String(req.url || '').split('?')[0];
@@ -155,13 +183,21 @@ export function createPriceHost({ distDir, isEnabled }) {
     if (!isEnabled()) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('فاحص الأسعار غير مفعّل'); return true; }
     const full = nodePath.resolve(rootDir, rel);
     if (!full.startsWith(rootDir + nodePath.sep)) { res.writeHead(400); res.end(); return true; }
-    let data;
-    try { data = fs.readFileSync(full); } catch { res.writeHead(404); res.end('not found'); return true; }
-    if (rel === 'index.html') {
-      data = Buffer.from(String(data).replace('<head>', "<head><script>window.__LAN_PRICE__=1;try{history.replaceState(null,'','/price')}catch(e){}</script>"));
+    const st = (() => { try { return fs.statSync(full); } catch { return null; } })();
+    if (!st || !st.isFile()) { res.writeHead(404); res.end('not found'); return true; }
+    const ck = 'f:' + full;
+    let c = fileCache.get(ck);
+    if (!c || c.mtime !== st.mtimeMs) {
+      let data = fs.readFileSync(full);
+      if (rel === 'index.html') data = Buffer.from(String(data).replace('<head>', "<head><script>window.__LAN_PRICE__=1;try{history.replaceState(null,'','/price')}catch(e){}</script>"));
+      c = { mtime: st.mtimeMs, data };
+      fileCache.set(ck, c);
     }
-    res.writeHead(200, { 'Content-Type': MIME[nodePath.extname(full).toLowerCase()] || 'application/octet-stream', 'Cache-Control': rel === 'index.html' ? 'no-store' : 'public, max-age=3600' });
-    res.end(req.method === 'HEAD' ? undefined : data);
+    const hashed = /^assets\/.+-[A-Za-z0-9_-]{6,}\.\w+$/.test(rel);
+    sendCached(req, res, ck, c.data, {
+      'Content-Type': MIME[nodePath.extname(full).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': rel === 'index.html' ? 'no-cache' : hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
+    });
     return true;
   };
 }
