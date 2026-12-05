@@ -9,7 +9,9 @@ const sub = process.env.DUCKDNS_SUB.trim().toLowerCase().replace(/\.duckdns\.org
 const token = process.env.DUCKDNS_TOKEN.trim();
 const domain = `${sub}.duckdns.org`;
 const base = process.env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1';
-const H = { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + process.env.SUPABASE_SERVICE_ROLE_KEY, 'Content-Type': 'application/json' };
+const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY.trim();
+// المفتاح الجديد (sb_secret_...) يُرسل في apikey فقط؛ المفتاح القديم (JWT) يحتاج Authorization أيضاً
+const H = { apikey: KEY, 'Content-Type': 'application/json', ...(KEY.startsWith('sb_') ? {} : { Authorization: 'Bearer ' + KEY }) };
 const DAY = 86400000;
 
 async function sb(path, init = {}) {
