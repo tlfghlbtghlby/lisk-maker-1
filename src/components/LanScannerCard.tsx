@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Wifi, RefreshCw, Copy } from 'lucide-react';
 import { QRCode } from '../utils/lazyQr';
+import { useApp } from '../context/AppContext';
+import { syncSharedCert } from '../utils/sharedCert';
 
-type Dom = { domain: string; enabled: boolean; dnsEnabled: boolean; hasToken: boolean; certOk: boolean; exp: number; lastError: string; busy: boolean; progress: string; host: string; dns: { listening: boolean; error: string } };
+type Dom = { shared?: boolean; domain: string; enabled: boolean; dnsEnabled: boolean; hasToken: boolean; certOk: boolean; exp: number; lastError: string; busy: boolean; progress: string; host: string; dns: { listening: boolean; error: string } };
 type St = { enabled: boolean; pin: string; port: number; httpsPort?: number; ips: string[]; priceEnabled?: boolean };
 
 /** إعداد استقبال الباركود من الهاتف عبر الشبكة المحلية (ويندوز/Electron) — بلا إنترنت. */
 export const LanScannerCard: React.FC = () => {
   const api = (window as any).electronAPI;
+  const { currentUser } = useApp();
   const [st, setSt] = useState<St | null>(null);
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState('');
@@ -24,6 +27,14 @@ export const LanScannerCard: React.FC = () => {
     return () => { stop = true; clearInterval(t); };
   }, []);
   const saveDom = async (o: any) => { const d = await api.lanDomainSet(o); if (d) setDom(d); };
+  const useShared = async () => {
+    if (!currentUser?.uid) return;
+    setIssuing(true); setIssueMsg('');
+    const r = await syncSharedCert(currentUser.uid);
+    setIssuing(false);
+    setIssueMsg(r.ok ? '✅ تم تفعيل الشهادة المشتركة' : '⚠️ ' + (r.error || 'فشل'));
+    const d = await api.lanDomainGet(); if (d) setDom(d);
+  };
   const issueNow = async () => {
     setIssuing(true); setIssueMsg('');
     await saveDom({ domain: domInput, token: tokenInput, enabled: true });
@@ -94,6 +105,13 @@ export const LanScannerCard: React.FC = () => {
         {st.priceEnabled && (
           <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 p-3 space-y-2 text-xs" data-testid="set-lan-domain">
             <div className="font-bold text-slate-800 dark:text-slate-200">🔒 قفل أخضر بدون تنبيه عند الزبائن (اسم مجاني + شهادة موثوقة)</div>
+            <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 p-2 space-y-1">
+              <div className="font-bold">الأسهل: استعمال الشهادة المشتركة الجاهزة (بدون حساب DuckDNS)</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">ينزّلها البرنامج من الخادم ويجددها تلقائيًا كلما توفر إنترنت. اضغط الزر مرة واحدة والكمبيوتر على الإنترنت، ثم فعّل «خادم DNS» واضبط الراوتر كما في الخطوة 3.</div>
+              <button type="button" data-testid="dom-shared" disabled={issuing || !currentUser?.uid} onClick={useShared} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer">{dom?.shared && dom.certOk ? 'تحديث الشهادة المشتركة الآن' : 'استخدام الشهادة المشتركة'}</button>
+              {dom?.shared && <span className="text-[11px] text-emerald-700 mr-2">● مفعّلة</span>}
+            </div>
+            <div className="text-[11px] text-slate-500">— أو استعمل اسمك الخاص من DuckDNS —</div>
             <ol className="list-decimal pr-5 text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
               <li>سجّل مجانًا في <b>duckdns.org</b> (بحساب Google/GitHub)، وأنشئ اسمًا مثل <b>myshop</b>، وانسخ الـ Token الظاهر أعلى الصفحة.</li>
               <li>أدخلهما أدناه واضغط «إصدار الشهادة» (يحتاج إنترنت لحظات). بعدها يجدد البرنامج الشهادة تلقائيًا كلما توفر إنترنت.</li>

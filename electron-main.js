@@ -584,6 +584,8 @@ ipcMain.handle('lan-scanner-get', () => {
 });
 ipcMain.handle('lan-domain-get', () => (domainMgr ? { ...domainMgr.state(), host: domainMgr.host() } : null));
 ipcMain.handle('lan-domain-set', (event, o) => { if (domainMgr) domainMgr.set(o || {}); return domainMgr ? { ...domainMgr.state(), host: domainMgr.host() } : null; });
+ipcMain.handle('lan-domain-install-shared', (event, o) => (domainMgr ? domainMgr.installShared(o || {}) : { ok: false, error: 'غير جاهز' }));
+ipcMain.handle('lan-domain-use-own', () => { if (domainMgr) domainMgr.useOwn(); return true; });
 ipcMain.handle('lan-domain-issue', async () => (domainMgr ? await domainMgr.issue() : { ok: false, error: 'غير جاهز' }));
 ipcMain.handle('lan-scanner-set', (event, opts) => (lanScanner ? lanScanner.set(opts || {}) : null));
 

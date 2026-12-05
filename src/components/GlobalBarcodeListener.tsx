@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { broadcastSync, subscribeSync, CURRENT_WINDOW_ID } from '../utils/syncChannel';
 import { handleByPos, isPosMountedHere } from '../utils/barcodeBus';
+import { syncSharedCert } from '../utils/sharedCert';
 
 /**
  * قارئ الباركود العام: يلتقط المسح من أي قسم في البرنامج (حتى لو لم تكن نقطة البيع هي المفتوحة)
@@ -103,6 +104,20 @@ export const GlobalBarcodeListener: React.FC = () => {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // الشهادة المشتركة لفاحص الأسعار المحلي (ويندوز): تحديث تلقائي كل 12 ساعة عند توفر الإنترنت إذا كانت مفعّلة
+  const uidForCert = currentUser?.uid;
+  useEffect(() => {
+    const api = (window as any).electronAPI;
+    if (!api?.lanDomainGet || !uidForCert) return;
+    let stop = false;
+    const run = async () => {
+      try { const d = await api.lanDomainGet(); if (!stop && d?.shared) await syncSharedCert(uidForCert); } catch { /* ignore */ }
+    };
+    const t0 = setTimeout(run, 15000);
+    const t = setInterval(run, 12 * 3600_000);
+    return () => { stop = true; clearTimeout(t0); clearInterval(t); };
+  }, [uidForCert]);
 
   // استقبال مسح جاء من نافذة أخرى
   useEffect(() => {

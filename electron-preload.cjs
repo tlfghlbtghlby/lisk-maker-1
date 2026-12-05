@@ -29,6 +29,8 @@ const electronAPI = {
   // دوال الرابط وسيرفر الهوت سبوت الأوفلاين
   lanDomainGet: () => ipcRenderer.invoke('lan-domain-get'),
   lanDomainSet: (o) => ipcRenderer.invoke('lan-domain-set', o),
+  lanDomainInstallShared: (o) => ipcRenderer.invoke('lan-domain-install-shared', o),
+  lanDomainUseOwn: () => ipcRenderer.invoke('lan-domain-use-own'),
   lanDomainIssue: () => ipcRenderer.invoke('lan-domain-issue'),
   lanScannerGet: () => ipcRenderer.invoke('lan-scanner-get'),
   lanScannerSet: (o) => ipcRenderer.invoke('lan-scanner-set', o),

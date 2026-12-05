@@ -13,7 +13,7 @@ export function normalizeDomain(input) {
 }
 
 export function createDomainManager({ filePath, getLanIps, onCertChanged, log = () => {}, directory = LE_PROD, dnsPort = 53, fetchFn = fetch, acmeOpts = {} }) {
-  let cfg = { sub: '', token: '', enabled: false, dnsEnabled: false, cert: '', key: '', exp: 0, certDomain: '', accountKey: '', lastError: '', lastOk: 0 };
+  let cfg = { sub: '', token: '', enabled: false, dnsEnabled: false, cert: '', key: '', exp: 0, certDomain: '', accountKey: '', lastError: '', lastOk: 0, shared: false };
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(filePath, 'utf-8')) }; } catch { /* أول تشغيل */ }
   const save = () => { try { fs.writeFileSync(filePath, JSON.stringify(cfg), 'utf-8'); } catch { /* ignore */ } };
 
@@ -67,7 +67,7 @@ export function createDomainManager({ filePath, getLanIps, onCertChanged, log = 
   }
 
   async function tick() {
-    if (!cfg.enabled || !cfg.sub || !cfg.token || busy) return;
+    if (cfg.shared || !cfg.enabled || !cfg.sub || !cfg.token || busy) return;
     const need = !certValid() || cfg.exp - Date.now() < RENEW_BEFORE;
     if (!need) return;
     if (cfg.lastError && Date.now() - (cfg.lastTry || 0) < 6 * 3600_000) return; // لا نكرر المحاولة الفاشلة بسرعة (حدود Let's Encrypt)
@@ -81,10 +81,28 @@ export function createDomainManager({ filePath, getLanIps, onCertChanged, log = 
     tlsOptions: () => (certValid() ? { key: cfg.key, cert: cfg.cert } : null),
     host: () => (certValid() ? fqdn() : ''),
     state: () => ({
-      domain: fqdn(), enabled: cfg.enabled, dnsEnabled: cfg.dnsEnabled, hasToken: !!cfg.token,
+      domain: fqdn(), shared: !!cfg.shared, enabled: cfg.enabled, dnsEnabled: cfg.dnsEnabled, hasToken: !!cfg.token,
       certOk: certValid(), exp: cfg.exp, lastError: cfg.lastError, lastOk: cfg.lastOk, busy, progress,
       dns: dnsSrv ? dnsSrv.status() : { listening: false, error: '' },
     }),
+    /** تثبيت الشهادة المشتركة المنزّلة من الخادم بعد التحقق منها محلياً. */
+    installShared({ domain, cert, key }) {
+      try {
+        const d = String(domain || '').toLowerCase();
+        if (!/^[a-z0-9][a-z0-9-]{0,62}\.duckdns\.org$/.test(d)) return { ok: false, error: 'اسم غير مقبول' };
+        const x = new crypto.X509Certificate(String(cert));
+        if (!x.checkPrivateKey(crypto.createPrivateKey(String(key)))) return { ok: false, error: 'المفتاح لا يطابق الشهادة' };
+        if (!(x.subjectAltName || '').includes(`DNS:${d}`)) return { ok: false, error: 'الشهادة لا تغطي الاسم' };
+        const exp = new Date(x.validTo).getTime();
+        if (!(exp > Date.now() + DAY)) return { ok: false, error: 'الشهادة منتهية' };
+        const changed = cfg.cert !== String(cert);
+        cfg = { ...cfg, shared: true, enabled: true, sub: d.split('.')[0], cert: String(cert), key: String(key), exp, certDomain: d, lastError: '', lastOk: Date.now() };
+        save(); syncDns();
+        if (changed) onCertChanged && onCertChanged();
+        return { ok: true, exp };
+      } catch (e) { return { ok: false, error: e && e.message ? String(e.message) : 'شهادة غير صالحة' }; }
+    },
+    useOwn() { cfg.shared = false; cfg.cert = ''; cfg.key = ''; cfg.exp = 0; cfg.certDomain = ''; save(); onCertChanged && onCertChanged(); },
     set({ domain, token, enabled, dnsEnabled }) {
       if (typeof domain === 'string') { const s = normalizeDomain(domain); if (s !== cfg.sub) { cfg.sub = s; cfg.lastError = ''; } }
       if (typeof token === 'string' && token.trim()) cfg.token = token.trim();
