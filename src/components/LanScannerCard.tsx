@@ -4,7 +4,7 @@ import { QRCode } from '../utils/lazyQr';
 import { useApp } from '../context/AppContext';
 import { syncSharedCert } from '../utils/sharedCert';
 
-type Dom = { shared?: boolean; domain: string; enabled: boolean; dnsEnabled: boolean; hasToken: boolean; certOk: boolean; exp: number; lastError: string; busy: boolean; progress: string; host: string; dns: { listening: boolean; error: string } };
+type Dom = { shared?: boolean; domain: string; enabled: boolean; dnsEnabled: boolean; hasToken: boolean; certOk: boolean; exp: number; lastError: string; busy: boolean; progress: string; host: string; dns: { listening: boolean; error: string; bound?: string[] } };
 type St = { enabled: boolean; pin: string; port: number; httpsPort?: number; ips: string[]; priceEnabled?: boolean };
 
 /** إعداد استقبال الباركود من الهاتف عبر الشبكة المحلية (ويندوز/Electron) — بلا إنترنت. */
@@ -132,9 +132,9 @@ export const LanScannerCard: React.FC = () => {
             )}
             <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-testid="dom-auto" checked={!!dom?.enabled} onChange={(e) => saveDom({ enabled: e.target.checked })} /> تجديد تلقائي للشهادة عند توفر الإنترنت</label>
             <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-testid="dom-dns" checked={!!dom?.dnsEnabled} onChange={(e) => saveDom({ dnsEnabled: e.target.checked })} /> تشغيل خادم DNS المحلي (للعمل بدون إنترنت)
-              {dom?.dnsEnabled && (dom.dns.listening ? <span className="text-emerald-600">● يعمل</span> : <span className="text-rose-600">● متوقف {dom.dns.error && `(${dom.dns.error})`}</span>)}
+              {dom?.dnsEnabled && (dom.dns.listening ? <span className="text-emerald-600">● يعمل {dom.dns.bound?.length ? `(${dom.dns.bound.join(' , ')})` : ''}</span> : <span className="text-rose-600">● متوقف {dom.dns.error && `(${dom.dns.error})`}</span>)}
             </label>
-            <div className="text-[11px] text-slate-500">قد يسأل جدار حماية ويندوز: اسمح بالشبكات الخاصة. إن ظهر خطأ EADDRINUSE فالمنفذ 53 مستعمل من برنامج آخر على الجهاز.</div>
+            <div className="text-[11px] text-slate-500">قد يسأل جدار حماية ويندوز: اسمح بالشبكات الخاصة. إن ظهر EADDRINUSE فالمنفذ 53 مستعمل على عنوان الشبكة نفسه من برنامج آخر؛ لمعرفته افتح CMD واكتب: netstat -ano | findstr :53 ثم tasklist /FI "PID eq رقم_العملية" (قد يكون خدمة مشاركة الإنترنت ICS أو نقطة الاتصال المتنقلة أو برنامج DNS آخر). يعيد البرنامج المحاولة تلقائيًا كل 30 ثانية.</div>
           </div>
         )}
         {st.priceEnabled && (
