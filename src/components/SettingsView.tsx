@@ -957,7 +957,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6 w-full">
       {isAdmin && (
         <Suspense fallback={
           <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-6 text-center text-emerald-400 font-bold flex items-center justify-center gap-2 shadow-lg">

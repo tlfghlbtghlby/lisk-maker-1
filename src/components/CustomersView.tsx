@@ -81,6 +81,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     try { return localStorage.getItem('mufakir_stmt_mode') === 'timeline' ? 'timeline' : 'sections'; } catch { return 'sections'; }
   });
   const chooseStmtMode = (m: 'sections' | 'timeline') => { setStmtMode(m); try { localStorage.setItem('mufakir_stmt_mode', m); } catch { /* ignore */ } };
+  // ترتيب الكشف الزمني: الأحدث أولاً (الافتراضي) أو الأقدم أولاً، ويُحفظ اختيار المستخدم
+  const [stmtOldestFirst, setStmtOldestFirst] = useState<boolean>(() => {
+    try { return localStorage.getItem('mufakir_stmt_order') === 'oldest'; } catch { return false; }
+  });
+  const chooseStmtOrder = (oldest: boolean) => { setStmtOldestFirst(oldest); try { localStorage.setItem('mufakir_stmt_order', oldest ? 'oldest' : 'newest'); } catch { /* ignore */ } };
   const [stmtPrintOpen, setStmtPrintOpen] = useState(false);
   const [returnInvoiceId, setReturnInvoiceId] = useState<string | null>(null);
   // فترة التصفية (تحدد قوائم ودفعات ومواد الزبون في كشف الحساب). فارغة = كل الفترة
@@ -776,14 +781,19 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                     </tr>
                   ) });
                 });
-                // الأقدم أولاً (بالترتيب الزمني الفعلي) وعند التساوي: دين/قائمة قبل التسديد
+                // بالترتيب الزمني الفعلي (الأحدث أولاً افتراضياً أو الأقدم أولاً باختيار المستخدم)، وعند التساوي: دين/قائمة قبل التسديد في الاتجاه الزمني
                 const order = { invoice: 0, debt: 1, payment: 2 } as const;
                 rowsTl.sort((x, y) => x.t - y.t || order[x.kind] - order[y.kind]);
+                if (!stmtOldestFirst) rowsTl.reverse();
                 return (
                   <div data-testid="stmt-timeline">
                     <h4 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
                       <Receipt className="w-4 h-4 text-slate-600" />
-                      جميع الحركات بالتسلسل الزمني (قوائم، ديون مضافة، تسديدات) — الأقدم أولاً:
+                      جميع الحركات بالتسلسل الزمني (قوائم، ديون مضافة، تسديدات) — {stmtOldestFirst ? 'الأقدم أولاً' : 'الأحدث أولاً'}:
+                      <span className="inline-flex bg-slate-200 p-0.5 rounded-md text-[11px] font-bold mr-2" data-testid="stmt-order-toggle">
+                        <button type="button" data-testid="stmt-order-newest" onClick={() => chooseStmtOrder(false)} className={`px-2 py-0.5 rounded cursor-pointer ${!stmtOldestFirst ? 'bg-slate-800 text-white' : 'text-slate-600'}`}>الأحدث أولاً</button>
+                        <button type="button" data-testid="stmt-order-oldest" onClick={() => chooseStmtOrder(true)} className={`px-2 py-0.5 rounded cursor-pointer ${stmtOldestFirst ? 'bg-slate-800 text-white' : 'text-slate-600'}`}>الأقدم أولاً</button>
+                      </span>
                     </h4>
                     {rowsTl.length === 0 ? (
                       <p className="text-xs text-slate-400 bg-slate-50 p-4 rounded-lg text-center">لا توجد حركات{periodActive ? ' في الفترة المحددة' : ''}</p>
