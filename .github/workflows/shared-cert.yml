@@ -1,0 +1,34 @@
+name: Shared price-checker certificate
+
+# يجدد شهادة Let's Encrypt المشتركة لفاحص الأسعار المحلي ويرفعها إلى Supabase.
+# الأسرار المطلوبة (Settings → Secrets → Actions): DUCKDNS_TOKEN, SUPABASE_SERVICE_ROLE_KEY
+# المتغيرات (Variables): DUCKDNS_SUB (اسم DuckDNS بدون .duckdns.org), SUPABASE_URL
+on:
+  schedule:
+    - cron: '17 3 * * 1'   # كل اثنين؛ لا يجدد فعلياً إلا إذا بقي أقل من 30 يوماً
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'إجبار الإصدار الآن'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Issue or renew
+        env:
+          DUCKDNS_SUB: ${{ vars.DUCKDNS_SUB }}
+          DUCKDNS_TOKEN: ${{ secrets.DUCKDNS_TOKEN }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FORCE: ${{ inputs.force && '1' || '' }}
+        run: node tools/shared-cert.mjs
