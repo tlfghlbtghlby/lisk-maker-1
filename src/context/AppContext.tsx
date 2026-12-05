@@ -321,6 +321,7 @@ const defaultEmptySettings: StoreSettings = {
   invoiceShowPiecePrice: false,
   quickQuantityEntry: false,
   invertEnterShortcuts: false,
+  itemNotesField: false,
   allowMultiDeviceShifts: true,
   giftCostCounted: true,
   deviceMode: typeof window !== 'undefined' && window.innerWidth < 768 ? 'mobile' : 'desktop',
