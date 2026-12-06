@@ -337,7 +337,7 @@ const MainContent: React.FC = () => {
 
   const handleOpenNewProduct = (initialBarcode?: string) => {
     setProductToEdit(null);
-    setInitialBarcodeForNewProduct(initialBarcode);
+    setInitialBarcodeForNewProduct(typeof initialBarcode === 'string' ? initialBarcode : undefined);
     setIsProductModalOpen(true);
   };
 
