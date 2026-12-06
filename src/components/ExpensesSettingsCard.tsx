@@ -20,6 +20,9 @@ export default function ExpensesSettingsCard() {
       {featureOn('enableAccounting') && (
         <Row testid="set-acc-tab" label="إظهار خانة المحاسبة" desc="أطفئها لإخفاء المحاسبة من القائمة (بياناتها تبقى محفوظة)." on={settings.showAccountingTab !== false} onChange={(v: boolean) => updateSettings({ showAccountingTab: v })} />
       )}
+      {featureOn('enableStaff') && (
+        <Row testid="set-staff-tab" label="إظهار خانتي الموظفين وحضور الموظفين" desc="أطفئها لإخفائهما من القائمة." on={settings.showStaffTab !== false} onChange={(v: boolean) => updateSettings({ showStaffTab: v })} />
+      )}
       <Row testid="set-sup-tab" label="إظهار خانة الموردين" desc="أطفئها إن لم تحتجها." on={settings.showSuppliersTab !== false} onChange={(v: boolean) => updateSettings({ showSuppliersTab: v })} />
       <div className="text-[11px] text-slate-500 dark:text-slate-400">المندوبون: يُضبطون من خيار «نظام المندوبين» في الإعدادات.</div>
       <div className="border-t border-slate-200 dark:border-slate-700 pt-2 text-xs font-bold text-slate-800 dark:text-slate-200">💸 خانة المصروفات (الخصومات)</div>

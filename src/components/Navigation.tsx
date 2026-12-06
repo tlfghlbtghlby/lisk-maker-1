@@ -5,7 +5,7 @@ import { ContextMenuWrapper } from './ContextMenuWrapper';
 import { useModernMode } from '../utils/modernMode';
 import { useDeskMode } from '../utils/uiMode';
 
-export type TabType = 'home' | 'pos' | 'inventory' | 'suppliers' | 'invoices' | 'customers' | 'reports' | 'expenses' | 'accounting' | 'sales-reps' | 'offers' | 'shifts' | 'settings';
+export type TabType = 'home' | 'pos' | 'inventory' | 'suppliers' | 'invoices' | 'customers' | 'reports' | 'expenses' | 'accounting' | 'employees' | 'staff-attendance' | 'sales-reps' | 'offers' | 'shifts' | 'settings';
 
 interface NavigationProps {
   activeTab: TabType;
@@ -115,6 +115,18 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, 
       label: 'المحاسبة',
       icon: <BookOpen className="w-4 h-4" />,
       permitted: hasPermission('canViewReports') && settings.showAccountingTab !== false && accountingOn,
+    },
+    {
+      id: 'employees',
+      label: 'الموظفون',
+      icon: <Users className="w-4 h-4" />,
+      permitted: hasPermission('canAccessSettings') && settings.showStaffTab !== false && featureOn('enableStaff'),
+    },
+    {
+      id: 'staff-attendance',
+      label: 'حضور الموظفين',
+      icon: <Clock className="w-4 h-4" />,
+      permitted: settings.showStaffTab !== false && featureOn('enableStaff'),
     },
     {
       id: 'offers',

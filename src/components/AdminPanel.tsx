@@ -88,6 +88,7 @@ export const AdminPanel: React.FC = () => {
   const [editEnableWholesalePrice, setEditEnableWholesalePrice] = useState(true);
   const [editEnableSpecialPrice, setEditEnableSpecialPrice] = useState(true);
   const [editEnableAccounting, setEditEnableAccounting] = useState(true);
+  const [editEnableStaff, setEditEnableStaff] = useState(true);
   const [editAiEnabled, setEditAiEnabled] = useState(true);
   const [editAiDaily, setEditAiDaily] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -281,6 +282,7 @@ export const AdminPanel: React.FC = () => {
     setEditEnableWholesalePrice(client.enableWholesalePrice !== false);
     setEditEnableSpecialPrice(client.enableSpecialPrice !== false);
     setEditEnableAccounting(client.enableAccounting !== false);
+    setEditEnableStaff(client.enableStaff !== false);
     setEditAiEnabled(true);
     setEditAiDaily('');
     getDocument('config', 'ai_scan_limits').then((d: any) => {
@@ -330,6 +332,7 @@ export const AdminPanel: React.FC = () => {
         enableWholesalePrice: editEnableWholesalePrice,
         enableSpecialPrice: editEnableSpecialPrice,
         enableAccounting: editEnableAccounting,
+        enableStaff: editEnableStaff,
       };
 
       if (editPassword && editPassword.trim().length >= 6) {
@@ -356,6 +359,7 @@ export const AdminPanel: React.FC = () => {
             enableWholesalePrice: editEnableWholesalePrice,
             enableSpecialPrice: editEnableSpecialPrice,
             enableAccounting: editEnableAccounting,
+            enableStaff: editEnableStaff,
             settings: {
               ...currentSettings,
               enableShifts: editEnableShifts,
@@ -368,6 +372,7 @@ export const AdminPanel: React.FC = () => {
               enableWholesalePrice: editEnableWholesalePrice,
               enableSpecialPrice: editEnableSpecialPrice,
               enableAccounting: editEnableAccounting,
+              enableStaff: editEnableStaff,
             }
           });
         }
@@ -1284,6 +1289,17 @@ export const AdminPanel: React.FC = () => {
                       className="accent-teal-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-teal-300">خانة المحاسبة</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
+                    <input
+                      data-testid="admin-enable-staff"
+                      type="checkbox"
+                      checked={editEnableStaff}
+                      onChange={(e) => setEditEnableStaff(e.target.checked)}
+                      className="accent-purple-500 w-3.5 h-3.5"
+                    />
+                    <span className="font-bold text-purple-300">الموظفون وحضورهم</span>
                   </label>
 
                   <div className="col-span-2 flex flex-wrap items-center gap-3 p-2 rounded-lg bg-slate-900/60 border border-violet-500/40">

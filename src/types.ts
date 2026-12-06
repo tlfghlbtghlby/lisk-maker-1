@@ -573,7 +573,15 @@ export interface JournalEntry {
   number?: string; source?: string; ref?: string;
   lines: JournalLine[]; createdAt?: string; by?: string;
 }
-export interface Employee { id: string; name: string; salary: number; role?: string; active?: boolean }
+export interface Employee { id: string; name: string; salary: number; role?: string; active?: boolean;
+  phone?: string; phone2?: string; address?: string; area?: string; age?: number; nationalId?: string; hireDate?: string; notes?: string;
+  /** صور المستمسكات (هوية، بطاقة سكن...) مضغوطة */ docs?: { id: string; label: string; img: string }[];
+  /** صورة شخصية */ photo?: string;
+  /** رمز الحضور السري (فريد داخل المتجر) */ code?: string;
+  /** معرّف بصمة الجهاز (WebAuthn) */ credId?: string;
+  /** وقت بدء الدوام HH:mm وسماح التأخير بالدقائق */ shiftStart?: string; graceMin?: number }
+export interface BonusType { id: string; name: string; amount: number; kind: 'fixed' | 'percent'; rule: 'manual' | 'attendance_perfect' | 'no_late' | 'rating'; active?: boolean; notes?: string }
+export interface EmpBonus { id: string; empId: string; typeId?: string; name: string; amount: number; date: string; note?: string }
 export interface PayrollLine { empId: string; name: string; base: number; bonus: number; deduction: number; net: number }
 export interface PayrollRun { id: string; month: string; date: string; lines: PayrollLine[]; net: number; paid: number; later?: { date: string; amount: number }[]; notes?: string }
 export interface InstallmentItem { n: number; due: string; amount: number; paidAt?: string }
@@ -584,8 +592,8 @@ export interface FixedAsset { id: string; name: string; cost: number; date: stri
 export interface CostCenter { id: string; name: string }
 export interface OrderItem { name: string; qty: number; price: number }
 export interface OrderEntry { id: string; kind: 'sale' | 'purchase'; party: string; date: string; dueDate?: string; items: OrderItem[]; total: number; deposit: number; status: 'open' | 'delivered' | 'cancelled'; doneAt?: string; notes?: string }
-export interface AttendanceRec { id: string; empId: string; date: string; inAt?: string; outAt?: string; absent?: boolean; notes?: string }
-export interface AccountingData { orders?: OrderEntry[]; attendance?: AttendanceRec[]; sources?: Record<string, boolean>; checks?: CheckEntry[]; assets?: FixedAsset[]; centers?: CostCenter[]; expenseCenters?: Record<string, string>; employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
+export interface AttendanceRec { id: string; empId: string; date: string; inAt?: string; outAt?: string; absent?: boolean; notes?: string; lateMin?: number; method?: 'code' | 'finger' | 'manual' | 'photo'; photo?: string }
+export interface AccountingData { bonusTypes?: BonusType[]; empBonuses?: EmpBonus[]; orders?: OrderEntry[]; attendance?: AttendanceRec[]; sources?: Record<string, boolean>; checks?: CheckEntry[]; assets?: FixedAsset[]; centers?: CostCenter[]; expenseCenters?: Record<string, string>; employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
 
 /** سجل إرجاع مواد بدون قائمة (إرجاع مواد صافي) */
 export interface LooseReturnEntry {
@@ -743,6 +751,7 @@ export interface StoreSettings {
   /** إظهار خانتي المحاسبة والموردين في القائمة؛ الافتراضي مفعّل */
   showAccountingTab?: boolean;
   showSuppliersTab?: boolean;
+  showStaffTab?: boolean;
   /** داخل الخانة: المصروفات اليدوية / الثابتة */
   expensesShowManual?: boolean;
   expensesShowFixed?: boolean;
