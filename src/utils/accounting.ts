@@ -7,12 +7,14 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'bank', code: '1102', name: 'البنوك والدفع الإلكتروني', type: 'asset', parentId: 'a1', system: true },
   { id: 'ar', code: '1201', name: 'ذمم الزبائن (المدينون)', type: 'asset', parentId: 'a1', system: true },
   { id: 'inv', code: '1301', name: 'المخزون', type: 'asset', parentId: 'a1', system: true },
+  { id: 'supdep', code: '1203', name: 'دفعات مقدمة للموردين', type: 'asset', parentId: 'a1', system: true },
   { id: 'chk_in', code: '1202', name: 'أوراق القبض (شيكات واردة)', type: 'asset', parentId: 'a1', system: true },
   { id: 'fa', code: '1401', name: 'الأصول الثابتة', type: 'asset', parentId: 'a1', system: true },
   { id: 'accdep', code: '1402', name: 'مجمع الإهلاك', type: 'asset', parentId: 'a1', system: true },
   { id: 'a2', code: '2', name: 'الخصوم', type: 'liability', isGroup: true, system: true },
   { id: 'ap', code: '2101', name: 'ذمم الموردين (الدائنون)', type: 'liability', parentId: 'a2', system: true },
   { id: 'chk_out', code: '2102', name: 'أوراق الدفع (شيكات صادرة)', type: 'liability', parentId: 'a2', system: true },
+  { id: 'custdep', code: '2103', name: 'عربونات الزبائن (دفعات مقدمة)', type: 'liability', parentId: 'a2', system: true },
   { id: 'sal', code: '2201', name: 'رواتب مستحقة', type: 'liability', parentId: 'a2', system: true },
   { id: 'a3', code: '3', name: 'حقوق الملكية', type: 'equity', isGroup: true, system: true },
   { id: 'cap', code: '3101', name: 'رأس المال', type: 'equity', parentId: 'a3', system: true },
@@ -32,6 +34,16 @@ export const DEFAULT_ACCOUNTS: Account[] = [
 export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = { asset: 'أصول', liability: 'خصوم', equity: 'حقوق ملكية', revenue: 'إيرادات', expense: 'مصروفات' };
 const r3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
 const day = (v: any) => String(v || '').slice(0, 10);
+
+/** مجموعات الربط التلقائي (للتحكم بما يُرحَّل إلى القيود) */
+export const SOURCE_GROUPS: { id: string; label: string; sources: string[] }[] = [
+  { id: 'sales', label: 'فواتير البيع ومرتجعاتها وتكلفتها', sources: ['sale', 'cogs', 'ret', 'retcost', 'loose', 'loosecost'] },
+  { id: 'debts', label: 'سداد ديون الزبائن والديون المضافة', sources: ['pay', 'cdebt'] },
+  { id: 'purchases', label: 'مشتريات الموردين وتسديداتهم', sources: ['sopen', 'purch', 'spay', 'sret'] },
+  { id: 'expenses', label: 'المصروفات والإيرادات الأخرى', sources: ['exp', 'inc'] },
+  { id: 'payroll', label: 'الرواتب', sources: ['payroll', 'payrolllater'] },
+  { id: 'other', label: 'الشيكات والأصول والطلبيات', sources: ['check', 'checkclr', 'checkbad', 'asset', 'depr', 'order', 'orderdone', 'ordercancel'] },
+];
 
 export interface AccountingInput {
   invoices: any[]; payments: any[]; customerDebts: any[]; settings: any; products: any[];
@@ -162,6 +174,12 @@ export function deriveAutoEntries(inp: AccountingInput): JournalEntry[] {
       if (due > now) break;
       push(due.toISOString().slice(0, 10), `إهلاك ${f.name} — شهر ${k}/${months}`, 'depr', `${f.id}:${k}`, [{ accountId: 'depr', debit: per, credit: 0 }, { accountId: 'accdep', debit: 0, credit: per }]);
     }
+  }
+  for (const o of ((st.accounting?.orders || []) as any[])) {
+    const dep = Number(o.deposit) || 0; if (!(dep > 0)) continue; const sale = o.kind === 'sale', tag = `${sale ? 'طلبية زبون' : 'طلبية مورد'} — ${o.party}`;
+    push(o.date, `عربون ${tag}`, 'order', String(o.id), sale ? [{ accountId: 'cash', debit: dep, credit: 0 }, { accountId: 'custdep', debit: 0, credit: dep }] : [{ accountId: 'supdep', debit: dep, credit: 0 }, { accountId: 'cash', debit: 0, credit: dep }]);
+    if (o.status === 'delivered') push(o.doneAt || o.date, `تسليم ${tag}: تسوية العربون`, 'orderdone', String(o.id), sale ? [{ accountId: 'custdep', debit: dep, credit: 0 }, { accountId: 'ar', debit: 0, credit: dep }] : [{ accountId: 'ap', debit: dep, credit: 0 }, { accountId: 'supdep', debit: 0, credit: dep }]);
+    if (o.status === 'cancelled') push(o.doneAt || o.date, `إلغاء ${tag}: رد العربون`, 'ordercancel', String(o.id), sale ? [{ accountId: 'custdep', debit: dep, credit: 0 }, { accountId: 'cash', debit: 0, credit: dep }] : [{ accountId: 'cash', debit: dep, credit: 0 }, { accountId: 'supdep', debit: 0, credit: dep }]);
   }
   // بضاعة أول المدة: يجعل رصيد المخزون في الدفاتر مطابقاً لقيمة المخزن الفعلية بسعر التكلفة (فرق مطابقة تلقائي)
   if (st.accounting?.autoOpeningStock !== false && (inp.products || []).length) {

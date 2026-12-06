@@ -2,15 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, Plus, Trash2, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Account, AccountType, JournalEntry, JournalLine } from '../types';
+import { OrdersTab, AttendanceTab, VarCostTab, LinkTab } from './AccountingExtras2';
 import { ChecksTab, AssetsTab, CentersTab } from './AccountingExtras';
-import { ACCOUNT_TYPE_LABEL, buildAccounts, computeBalances, deriveAutoEntries, entryTotals, isDebitNature } from '../utils/accounting';
+import { SOURCE_GROUPS, ACCOUNT_TYPE_LABEL, buildAccounts, computeBalances, deriveAutoEntries, entryTotals, isDebitNature } from '../utils/accounting';
 
-type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements' | 'payroll' | 'installments' | 'currency' | 'checks' | 'assets' | 'centers';
+type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements' | 'payroll' | 'installments' | 'currency' | 'checks' | 'assets' | 'centers' | 'orders' | 'attendance' | 'varcost' | 'link';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'coa', label: 'دليل الحسابات' }, { id: 'journal', label: 'القيود اليومية' }, { id: 'vouchers', label: 'سندات القبض والصرف' },
   { id: 'ledger', label: 'كشف حساب' }, { id: 'trial', label: 'ميزان المراجعة' }, { id: 'statements', label: 'القوائم المالية' },
   { id: 'payroll', label: 'الرواتب' }, { id: 'installments', label: 'الأقساط' }, { id: 'currency', label: 'العملات' },
   { id: 'checks', label: 'الشيكات' }, { id: 'assets', label: 'الأصول الثابتة' }, { id: 'centers', label: 'مراكز الكلفة' },
+  { id: 'orders', label: 'الطلبيات' }, { id: 'attendance', label: 'الدوام' }, { id: 'varcost', label: 'الكلف المتغيرة' }, { id: 'link', label: 'ربط الفواتير' },
 ];
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => 'je_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -25,8 +27,11 @@ export const AccountingView: React.FC = () => {
   const [ledgerAcc, setLedgerAcc] = useState('cash');
 
   const manual: JournalEntry[] = acc.entries || [];
-  const auto = useMemo(() => acc.autoPost === false ? [] : deriveAutoEntries({ invoices, payments, customerDebts: settings.customerDebtEntries || [], settings, products }),
+  const autoAll = useMemo(() => acc.autoPost === false ? [] : deriveAutoEntries({ invoices, payments, customerDebts: settings.customerDebtEntries || [], settings, products }),
     [invoices, payments, settings, products, acc.autoPost]);
+  const groupOf = (src?: string) => SOURCE_GROUPS.find(g => g.sources.includes(src || ''))?.id;
+  const auto = useMemo(() => autoAll.filter(e => !e.source || e.source === 'openstock' || acc.sources?.[groupOf(e.source) || ''] !== false), [autoAll, acc.sources]);
+  const autoCount = useMemo(() => { const c: Record<string, number> = {}; for (const e of autoAll) { const g = groupOf(e.source); if (g) c[g] = (c[g] || 0) + 1; } return c; }, [autoAll]);
   const all = useMemo(() => [...auto, ...manual].sort((a, b) => a.date.localeCompare(b.date)), [auto, manual]);
   const accounts: Account[] = useMemo(() => buildAccounts(acc.accounts, all), [acc.accounts, all]);
   const byId = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
@@ -296,7 +301,7 @@ export const AccountingView: React.FC = () => {
         </div>
       </div>
       <div className="flex gap-1.5 flex-wrap no-print">{TABS.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{t.label}</button>)}</div>
-      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}{tab === 'payroll' && Payroll}{tab === 'installments' && Installments}{tab === 'currency' && Currency}{tab === 'checks' && <ChecksTab acc={acc} save={save} m={m} today={today} />}{tab === 'assets' && <AssetsTab acc={acc} save={save} m={m} today={today} />}{tab === 'centers' && <CentersTab acc={acc} save={save} m={m} today={today} all={all} expenseCats={expCats} />}
+      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}{tab === 'payroll' && Payroll}{tab === 'installments' && Installments}{tab === 'currency' && Currency}{tab === 'checks' && <ChecksTab acc={acc} save={save} m={m} today={today} />}{tab === 'assets' && <AssetsTab acc={acc} save={save} m={m} today={today} />}{tab === 'orders' && <OrdersTab acc={acc} save={save} m={m} today={today} />}{tab === 'attendance' && <AttendanceTab acc={acc} save={save} m={m} today={today} />}{tab === 'varcost' && <VarCostTab acc={acc} save={save} m={m} today={today} settings={settings} />}{tab === 'link' && <LinkTab acc={acc} save={save} m={m} today={today} autoCount={autoCount} />}{tab === 'centers' && <CentersTab acc={acc} save={save} m={m} today={today} all={all} expenseCats={expCats} />}
     </div>
   );
 };
