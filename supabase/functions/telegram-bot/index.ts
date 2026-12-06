@@ -105,7 +105,7 @@ const entityOf = (kind: string, body: any): string =>
 
 const CODE_RE = /^(ST|CU|RP|IM)-[A-Z0-9]{8}$/;
 // في المجموعات يرسل المالك الرمز مباشرة أو بصيغة /link الرمز (تعمل حتى مع وضع الخصوصية)
-const LINK_RE = /^(?:\/LINK(?:@\w+)?\s+)?((?:ST|CU|RP|IM)-[A-Z0-9]{8})$/;
+const LINK_RE = /^(?:\/(?:LINK|START)(?:@\w+)?\s+)?((?:ST|CU|RP|IM)-[A-Z0-9]{8})$/;
 
 async function handleUpdate(update: any) {
   const msg = update?.message;

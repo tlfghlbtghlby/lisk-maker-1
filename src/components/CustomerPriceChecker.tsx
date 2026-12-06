@@ -116,7 +116,7 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: (
   const tgSrc = lan ? null : tgImgUrl(item.id);
   const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : tgSrc);
   const approx = !lan && !!src && !tgSrc;
-  useEffect(() => { if (lan || tgSrc) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc]);
+  useEffect(() => { if (lan || tgSrc || Object.keys(tgImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
