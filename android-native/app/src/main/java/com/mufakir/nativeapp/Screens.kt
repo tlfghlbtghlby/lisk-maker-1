@@ -110,8 +110,8 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { tab = it })
                 1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), onSold = { reload++ })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ })
-                3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "invoices") InvoicesScreen(summary?.invoicesList ?: emptyList(), onBack = { sub = null }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
+                else -> if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }

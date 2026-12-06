@@ -73,6 +73,16 @@ object Cloud {
         out
     }
 
+    suspend fun postJson(url: String, apikey: String, body: JSONObject) = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"; c.connectTimeout = 15000; c.readTimeout = 30000; c.doOutput = true
+            c.setRequestProperty("apikey", apikey); c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            c.responseCode
+        } finally { c.disconnect() }
+    }
+
     suspend fun hasAny(cfg: CloudCfg, collection: String): Boolean = withContext(Dispatchers.IO) {
         JSONArray(get(cfg, "documents?collection=eq.${enc(collection)}&select=id&limit=1")).length() > 0
     }
@@ -181,6 +191,7 @@ data class Session(
     val displayName: String,
     val storeName: String,
     val cloud: CloudCfg?, // سحابة المحل الخاصة إن وُجدت
+    val tgOk: Boolean = true, // ميزة التليجرام غير موقوفة من الإدارة
 )
 
 object SessionStore {
@@ -190,7 +201,7 @@ object SessionStore {
             .putString("uid", s.uid).putString("role", s.role)
             .putString("name", s.displayName).putString("store", s.storeName)
             .putString("curl", s.cloud?.url).putString("ckey", s.cloud?.key)
-            .putBoolean("cdelta", s.cloud?.delta == true).apply()
+            .putBoolean("cdelta", s.cloud?.delta == true).putBoolean("tgok", s.tgOk).apply()
     }
     fun load(ctx: Context): Session? {
         val sp = ctx.getSharedPreferences(P, 0)
@@ -201,6 +212,7 @@ object SessionStore {
             uid, sp.getString("role", "client") ?: "client",
             sp.getString("name", "") ?: "", sp.getString("store", "") ?: "",
             if (url != null && key != null) CloudCfg(url, key, sp.getBoolean("cdelta", false)) else null,
+            sp.getBoolean("tgok", true),
         )
     }
     fun clear(ctx: Context) { ctx.getSharedPreferences(P, 0).edit().clear().apply() }
@@ -240,7 +252,7 @@ object Auth {
         if (user.optBoolean("requiresCloud", false) && priv == null)
             throw CloudException("لم تُربط لهذا الحساب سحابة خاصة بعد. راجع الإدارة.")
         val uid = user.optString("uid").ifEmpty { "user_$id" }
-        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv)
+        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv, user.optBoolean("enableTelegram", true))
     }
 
     private fun parseIso(s: String): Long = try {
@@ -263,12 +275,19 @@ data class StoreSummary(
     val items: List<Prod> = emptyList(),
     val customersList: List<Cust> = emptyList(),
     val invoicesList: List<Inv> = emptyList(),
+    val paymentsList: List<Pay> = emptyList(),
+    val debtEntries: List<DebtEntry> = emptyList(),
 )
 
 data class Inv(
     val id: String, val number: String, val date: String, val customerId: String, val customerName: String,
     val credit: Boolean, val total: Double, val paid: Double, val remaining: Double, val discount: Double, val lines: List<String>,
+    val status: String = "", val items: List<InvItem> = emptyList(), val returned: Double = 0.0, val debtBefore: Double = 0.0, val debtAfter: Double = 0.0,
 )
+
+data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double)
+data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
+data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String)
 
 data class Cust(val id: String, val name: String, val phone: String, val debt: Double)
 
@@ -516,6 +535,11 @@ object StoreRepo {
             doc.put("invoices", na)
             Cloud.upsertDoc(cfg, "stores", docId, doc)
         }
+        val cu = settings.optString("currency", "د.ع").ifEmpty { "د.ع" }
+        val txt = listOf(Tg.head(s, "🛒 <b>بيع قائمة</b>"), "🧾 <code>$number</code>", "👤 ${Tg.e(name)}",
+            "الإجمالي: <b>${java.text.NumberFormat.getInstance(Locale.US).format(Math.round(total))} $cu</b>",
+            if (remaining > 0) "المتبقي (دين): ${java.text.NumberFormat.getInstance(Locale.US).format(Math.round(remaining))} $cu" else "").filter { it.isNotEmpty() }.joinToString("\n")
+        Tg.notify(s, settings, if (remaining > 0) "creditSale" else "invoiceSold", txt, if (custObj != null) customer!!.id else null, if (custObj != null) txt else null)
         return number
     }
 
@@ -525,17 +549,25 @@ object StoreRepo {
         var custs = JSONArray()
         var invs = JSONArray()
         var fromRows = false
+        var paysArr = JSONArray()
+        var settingsObj = JSONObject()
         if (cfg.delta) {
             prods = Cloud.getRows(cfg, "r_products")
             custs = Cloud.getRows(cfg, "r_customers")
             invs = Cloud.getRows(cfg, "r_invoices")
             fromRows = prods.length() + custs.length() + invs.length() > 0
+            if (fromRows) {
+                paysArr = Cloud.getRows(cfg, "r_payments")
+                settingsObj = Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: JSONObject()
+            }
         }
         if (!fromRows) { // قبل ترحيل المحل لنظام التغييرات، أو سحابة عادية: الوثيقة الكاملة
             val doc = Cloud.getDoc(cfg, "stores", "store_${s.uid}") ?: JSONObject()
             prods = doc.optJSONArray("products") ?: JSONArray()
             custs = doc.optJSONArray("customers") ?: JSONArray()
             invs = doc.optJSONArray("invoices") ?: JSONArray()
+            paysArr = doc.optJSONArray("payments") ?: JSONArray()
+            settingsObj = doc.optJSONObject("settings") ?: JSONObject()
         }
         val items = ArrayList<Prod>()
         var low = 0
@@ -588,10 +620,22 @@ object StoreRepo {
                 }
             }
             allInv.add(key to Inv(v.optString("id"), no, d.take(16).replace('T', ' '), v.optString("customerId"), name,
-                v.optString("type") == "credit", total, v.optDouble("paidAmount", 0.0), v.optDouble("remainingAmount", 0.0), v.optDouble("discount", 0.0), lines))
+                v.optString("type") == "credit", total, v.optDouble("paidAmount", 0.0), v.optDouble("remainingAmount", 0.0), v.optDouble("discount", 0.0), lines,
+                status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
+                    InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0)) } },
+                v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0)))
         }
         recent.sortByDescending { it.first }
         allInv.sortByDescending { it.first }
-        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items, custList.sortedBy { it.name }, allInv.take(400).map { it.second })
+        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items, custList.sortedBy { it.name }, allInv.take(400).map { it.second },
+            (0 until paysArr.length()).mapNotNull { paysArr.optJSONObject(it) }.sortedByDescending { it.optString("date") }.take(500).map {
+                Pay(it.optString("id"), it.optString("customerId"), it.optDouble("amount", 0.0), it.optString("date"), it.optString("notes"),
+                    it.optString("receiptNumber"), it.optBoolean("voided", false), (it.optJSONArray("allocations")?.length() ?: 0) > 0)
+            },
+            (settingsObj.optJSONArray("customerDebtEntries") ?: JSONArray()).let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+                    DebtEntry(it.optString("id"), it.optString("customerId"), it.optDouble("amount", 0.0), it.optString("date"), it.optString("notes"), it.optString("receiptNumber"))
+                }
+            })
     }
 }

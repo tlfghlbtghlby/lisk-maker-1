@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -50,7 +51,7 @@ import kotlinx.coroutines.launch
 private fun m(v: Double): String = java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v))
 
 @Composable
-fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, loading: Boolean, onChanged: () -> Unit) {
+fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, payments: List<Pay>, entries: List<DebtEntry>, loading: Boolean, onChanged: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var q by remember { mutableStateOf("") }
     var onlyDebt by remember { mutableStateOf(true) }
@@ -94,18 +95,58 @@ fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, lo
             }
         }
     }
-    sel?.let { c -> CustomerDialog(session, c, invoices.filter { it.customerId == c.id }.take(8), onDone = { sel = null; onChanged() }, onClose = { sel = null }) }
+    sel?.let { c -> CustomerDialog(session, c, invoices.filter { it.customerId == c.id }, payments.filter { it.customerId == c.id }, entries.filter { it.customerId == c.id }, onDone = { sel = null; onChanged() }, onClose = { sel = null }) }
     if (adding) AddCustomerDialog(session, onDone = { adding = false; onChanged() }, onClose = { adding = false })
 }
 
+private fun waNumber(p: String): String {
+    var d = p.filter { it.isDigit() }
+    if (d.startsWith("00")) d = d.substring(2)
+    else if (d.startsWith("0")) d = "964" + d.substring(1)
+    return d
+}
+
+private fun statementLines(c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>): Pair<List<String>, Double> {
+    data class Ev(val date: String, val what: String, val amt: Double)
+    val ev = ArrayList<Ev>()
+    invs.forEach { val d = it.debtAfter - it.debtBefore; if (d > 0.0001) ev.add(Ev(it.date, "قائمة " + it.number.takeLast(9), d)) }
+    ents.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دين يدوي " + it.notes, it.amount)) }
+    pays.filter { !it.voided }.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دفعة " + it.receipt, -it.amount)) }
+    ev.sortBy { it.date }
+    var bal = 0.0
+    val out = ev.map { bal += it.amt; it.date + " · " + it.what + " · " + (if (it.amt >= 0) "+" else "−") + m(Math.abs(it.amt)) + " ← " + m(bal) }
+    return out to bal
+}
+
 @Composable
-private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, onDone: () -> Unit, onClose: () -> Unit) {
+private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>, onDone: () -> Unit, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf("main") }
     var amount by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    val picked = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    val kbD = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    val open = invs.filter { it.remaining > 0 && it.status != "returned" }
+
+    fun run(block: suspend () -> Unit) {
+        busy = true; err = null
+        scope.launch { try { block(); onDone() } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }; busy = false }
+    }
+    fun send(text: String, wa: Boolean) {
+        try {
+            val i = if (wa && c.phone.isNotBlank())
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + waNumber(c.phone) + "?text=" + android.net.Uri.encode(text)))
+            else android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), "مشاركة")
+            ctx.startActivity(i)
+        } catch (e: Exception) { err = "تعذر فتح التطبيق." }
+    }
+    val (stLines, stBal) = remember(invs, pays, ents) { statementLines(c, invs, pays, ents) }
+    val stText = "كشف حساب: ${c.name}\n" + stLines.joinToString("\n") + "\nالرصيد الحالي: " + m(c.debt) + " د.ع"
+
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text(c.name, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
@@ -113,26 +154,91 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, onDone: (
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (c.phone.isNotEmpty()) Text(c.phone, fontSize = 12.sp, color = cs.onSurfaceVariant)
                 Text("الدين الحالي: " + m(c.debt) + " د.ع", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (c.debt > 0) cs.error else cs.primary)
-                OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ الدفعة") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
-                if (invs.isNotEmpty()) {
-                    Text("آخر قوائمه", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
-                    invs.forEach { Text(it.date + " · " + m(it.total) + (if (it.remaining > 0) "  (باقي " + m(it.remaining) + ")" else ""), fontSize = 11.sp, color = cs.onSurfaceVariant) }
+                if (mode == "main") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = { mode = "pay" }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("دفعة", fontSize = 12.sp) }
+                        FilledTonalButton(onClick = { mode = "alloc"; picked.clear() }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("تسديد قوائم", fontSize = 12.sp) }
+                        FilledTonalButton(onClick = { mode = "manual" }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("دين يدوي", fontSize = 12.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = { mode = "stmt" }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("كشف حساب", fontSize = 12.sp) }
+                        FilledTonalButton(onClick = { send("مرحباً " + c.name + "، رصيدك الحالي لدى " + session.storeName + ": " + m(c.debt) + " د.ع", true) }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("تذكير واتساب", fontSize = 12.sp) }
+                    }
+                    if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
+                    if (pays.isNotEmpty()) {
+                        Text("آخر الدفعات", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
+                        pays.take(5).forEach { p ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(p.date.take(10) + " · " + m(p.amount) + (if (p.voided) " (ملغى)" else ""), Modifier.weight(1f), fontSize = 12.sp,
+                                    color = if (p.voided) cs.onSurfaceVariant else cs.onSurface)
+                                if (!p.voided) TextButton(enabled = !busy, onClick = { run { Ops.voidPayment(session, p.id) } }) { Text("إلغاء", color = cs.error, fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    if (ents.isNotEmpty()) {
+                        Text("ديون يدوية", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
+                        ents.take(5).forEach { e ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(e.date.take(10) + " · " + m(e.amount) + (if (e.notes.isNotEmpty()) " · " + e.notes else ""), Modifier.weight(1f), fontSize = 12.sp)
+                                TextButton(enabled = !busy, onClick = { run { Ops.deleteManualDebt(session, e.id) } }) { Text("حذف", color = cs.error, fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    if (invs.isNotEmpty()) {
+                        Text("آخر قوائمه", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
+                        invs.take(6).forEach { Text(it.date + " · " + m(it.total) + (if (it.remaining > 0) "  (باقي " + m(it.remaining) + ")" else ""), fontSize = 11.sp, color = cs.onSurfaceVariant) }
+                    }
                 }
+                if (mode == "pay") {
+                    OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ الدفعة") }, singleLine = true, keyboardOptions = kbD, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (mode == "manual") {
+                    OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ الدين") }, singleLine = true, keyboardOptions = kbD, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (mode == "alloc") {
+                    if (open.isEmpty()) Text("لا توجد قوائم عليها باقٍ.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    open.forEach { iv ->
+                        val on = picked.containsKey(iv.id)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = on, onCheckedChange = { if (it) picked[iv.id] = m(iv.remaining).replace(",", "") else picked.remove(iv.id) })
+                            Column(Modifier.weight(1f)) {
+                                Text(iv.number.takeLast(9) + " · " + iv.date.take(10), fontSize = 12.sp)
+                                Text("الباقي " + m(iv.remaining), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                            }
+                            if (on) OutlinedTextField(picked[iv.id] ?: "", { picked[iv.id] = it }, singleLine = true, keyboardOptions = kbD, modifier = Modifier.width(110.dp))
+                        }
+                    }
+                    OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (mode == "stmt") {
+                    if (stLines.isEmpty()) Text("لا توجد حركات.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    stLines.forEach { Text(it, fontSize = 11.sp) }
+                    Text("الرصيد الحالي: " + m(c.debt) + " د.ع", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (Math.abs(stBal - c.debt) > 1) Text("ملاحظة: الرصيد المحسوب من الحركات (" + m(stBal) + ") يختلف عن رصيد الزبون، بسبب مرتجعات أو تعديلات أو ديون قديمة.", fontSize = 10.sp, color = cs.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = { send(stText, true) }, shape = RoundedCornerShape(12.dp)) { Text("واتساب", fontSize = 12.sp) }
+                        FilledTonalButton(onClick = { send(stText, false) }, shape = RoundedCornerShape(12.dp)) { Text("مشاركة", fontSize = 12.sp) }
+                    }
+                }
+                if (mode != "main" && err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = {
-                busy = true; err = null
-                scope.launch {
-                    try { StoreRepo.recordPayment(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes); onDone() }
-                    catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
-                    busy = false
-                }
-            }) { Text(if (busy) "جارٍ الحفظ…" else "تسجيل الدفعة") }
+            when (mode) {
+                "pay" -> TextButton(enabled = !busy, onClick = { run { Ops.recordPayment(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes) } }) { Text(if (busy) "جارٍ الحفظ…" else "تسجيل الدفعة") }
+                "manual" -> TextButton(enabled = !busy, onClick = { run { Ops.addManualDebt(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes) } }) { Text(if (busy) "جارٍ الحفظ…" else "إضافة الدين") }
+                "alloc" -> TextButton(enabled = !busy && picked.isNotEmpty(), onClick = {
+                    run {
+                        val al = open.filter { picked.containsKey(it.id) }.map { it to (picked[it.id]!!.replace(",", "").toDoubleOrNull() ?: 0.0) }
+                        Ops.payInvoices(session, c, al, notes)
+                    }
+                }) { Text(if (busy) "جارٍ الحفظ…" else "تسديد") }
+                else -> TextButton(onClick = onClose) { Text("إغلاق") }
+            }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("إغلاق") } },
+        dismissButton = { if (mode != "main") TextButton(enabled = !busy, onClick = { mode = "main"; err = null }) { Text("رجوع") } },
     )
 }
 
@@ -168,10 +274,11 @@ private fun AddCustomerDialog(session: Session, onDone: () -> Unit, onClose: () 
 }
 
 @Composable
-fun InvoicesScreen(invoices: List<Inv>, onBack: () -> Unit) {
+fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, onChanged: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var q by remember { mutableStateOf("") }
     var sel by remember { mutableStateOf<Inv?>(null) }
+    var returning by remember { mutableStateOf<Inv?>(null) }
     val shown = remember(invoices, q) {
         val t = q.trim().lowercase()
         if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }
@@ -214,6 +321,52 @@ fun InvoicesScreen(invoices: List<Inv>, onBack: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { sel = null }) { Text("إغلاق") } },
+            dismissButton = { if (i.status != "returned") TextButton(onClick = { returning = i; sel = null }) { Text("إرجاع مواد") } },
         )
     }
+    returning?.let { iv -> ReturnDialog(session, iv, onDone = { returning = null; onChanged() }, onClose = { returning = null }) }
+}
+
+@Composable
+private fun ReturnDialog(session: Session, iv: Inv, onDone: () -> Unit, onClose: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val qs = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
+    var reason by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text("إرجاع مواد — " + iv.number.takeLast(9), fontSize = 14.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                iv.items.forEach { it ->
+                    val left = it.qty - it.returned
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(it.name, fontSize = 12.sp, maxLines = 2)
+                            Text("المتاح للإرجاع: " + (if (left % 1.0 == 0.0) left.toLong().toString() else left.toString()), fontSize = 10.sp, color = cs.onSurfaceVariant)
+                        }
+                        if (left > 0) OutlinedTextField(qs[it.idx] ?: "", { v -> qs[it.idx] = v }, singleLine = true, placeholder = { Text("0") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.width(90.dp))
+                    }
+                }
+                OutlinedTextField(reason, { reason = it }, label = { Text("السبب (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true; err = null
+                scope.launch {
+                    try {
+                        val map = qs.mapNotNull { (k, v) -> v.replace(",", "").toDoubleOrNull()?.let { k to it } }.toMap()
+                        Ops.returnItems(session, iv.id, map, reason); onDone()
+                    } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ الحفظ…" else "تأكيد الإرجاع") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("إلغاء") } },
+    )
 }
