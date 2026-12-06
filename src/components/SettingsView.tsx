@@ -85,7 +85,8 @@ import { DuplicateProductsModal } from './DuplicateProductsModal';
 import { ActiveSessionsModal } from './ActiveSessionsModal';
 import { buildCheckerUrl, CHECKER_LEVEL_LABELS, STOCK_COLOR_DEFAULTS } from '../utils/checkerLinks';
 import ThemeCustomizer from './ThemeCustomizer';
-import ExpensesSettingsCard from './ExpensesSettingsCard';
+import ExpensesSettingsCard, { SupervisorLoginSettings } from './ExpensesSettingsCard';
+import NavLayoutSettings from './NavLayoutSettings';
 import CheckerPlusSettings from './CheckerPlusSettings';
 import DefaultCartonSetting from './DefaultCartonSetting';
 import AutoContrastToggle from './AutoContrastToggle';
@@ -365,7 +366,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [bulkPriceSuccess, setBulkPriceSuccess] = useState<string | null>(null);
 
   const { unseen: updUnseen } = useUpdateInfo();
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'store' | 'quick-add' | 'pricing' | 'security' | 'sessions' | 'customer-qr' | 'telegram' | 'updates' | 'all'>(initialTab);
+  const [activeSettingsTab, setActiveSettingsTabRaw] = useState<string>(() => (initialTab === 'quick-add' || initialTab === 'pricing' ? 'products' : (initialTab as string)));
+  const setActiveSettingsTab = (t: string) => setActiveSettingsTabRaw(t === 'quick-add' || t === 'pricing' ? 'products' : t);
+  /** هل يُعرض هذا القسم في التبويب الحالي؟ */
+  const sec = (...ids: string[]) => activeSettingsTab === 'all' || ids.includes(activeSettingsTab);
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -1032,129 +1036,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
         </div>
       </div>
 
-      {/* شريط التبويبات */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/80 dark:bg-[#070e1b] rounded-2xl overflow-x-auto border border-slate-300/60 dark:border-slate-800 shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('all')}
-          className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'all'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
-          }`}
-        >
-          <span>عرض الكل</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('store')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'store'
-              ? 'bg-white dark:bg-[#0b1728] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Store className="w-4 h-4" />
-          <span>بيانات المحل والقوائم</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('quick-add')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'quick-add'
-              ? 'bg-amber-500 text-white shadow-xs'
-              : 'text-amber-800 dark:text-amber-400 bg-amber-100/70 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-500/30'
-          }`}
-        >
-          <Zap className="w-4 h-4 text-amber-500" />
-          <span>إضافة مواد سريعة</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('pricing')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'pricing'
-              ? 'bg-white dark:bg-[#0b1728] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <span>تصعيد وتخفيض الأسعار</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('security')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'security'
-              ? 'bg-white dark:bg-[#0b1728] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <KeyRound className="w-4 h-4" />
-          <span>الأمان والنسخ الاحتياطي</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('sessions')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'sessions'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Users className="w-4 h-4 text-emerald-500" />
-          <span>إدارة الجلسات والصلاحيات</span>
-        </button>
-
-        {featureOn('enableCustomerPriceChecker') && (
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('customer-qr')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'customer-qr'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30'
-          }`}
-        >
-          <QrCodeIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <span>قارئ أسعار الزبائن (QR)</span>
-        </button>
-        )}
-
-        {featureOn('enableTelegram') && (
-        <button
-          type="button"
-          onClick={() => setActiveSettingsTab('telegram')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'telegram'
-              ? 'bg-sky-600 text-white shadow-xs'
-              : 'text-sky-800 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-500/30'
-          }`}
-        >
-          <span>✈️</span>
-          <span>بوت التليجرام</span>
-        </button>
-        )}
-
-        <button
-          type="button"
-          data-testid="tab-updates"
-          onClick={() => setActiveSettingsTab('updates')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeSettingsTab === 'updates'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30'
-          }`}
-        >
-          <span>🔄</span>
-          <span>التحديثات</span>
-          {updUnseen && <span className="w-2 h-2 rounded-full bg-rose-500" data-testid="updates-dot" />}
-        </button>
-
+      {/* شريط التبويبات: أقسام مترابطة وواضحة */}
+      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/80 dark:bg-[#070e1b] rounded-2xl overflow-x-auto border border-slate-300/60 dark:border-slate-800 shadow-2xs" data-testid="settings-tabs">
+        {([
+          ['all', '📋', 'عرض الكل', true],
+          ['store', '🏪', 'المتجر والعملة', true],
+          ['interface', '🧭', 'الواجهة والخانات', true],
+          ['sales', '🛒', 'البيع ونقطة البيع', true],
+          ['invoice', '🧾', 'القوائم والطباعة', true],
+          ['products', '📦', 'المواد والأسعار', true],
+          ['customer-qr', '📱', 'قارئ الأسعار والباركود', true],
+          ['sessions', '👥', 'الموظفون والصلاحيات', true],
+          ['security', '🔒', 'الأمان والنسخ الاحتياطي', true],
+          ['telegram', '✈️', 'بوت التليجرام', featureOn('enableTelegram')],
+          ['updates', '🔄', 'التحديثات', true],
+        ] as [string, string, string, boolean][]).filter((t) => t[3]).map(([id, ic, label]) => (
+          <button
+            key={id}
+            type="button"
+            data-testid={id === 'updates' ? 'tab-updates' : `settings-tab-${id}`}
+            onClick={() => setActiveSettingsTab(id)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeSettingsTab === id
+                ? 'bg-slate-900 text-white shadow-xs dark:bg-emerald-600'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <span>{ic}</span>
+            <span>{label}</span>
+            {id === 'updates' && updUnseen && <span className="w-2 h-2 rounded-full bg-rose-500" data-testid="updates-dot" />}
+          </button>
+        ))}
       </div>
 
       {(activeSettingsTab === 'updates' || activeSettingsTab === 'all') && <UpdatesPanel />}
@@ -1316,8 +1228,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
         </div>
       )}
 
+      {/* قارئ الباركود الأوفلاين (الشبكة المحلية) — في نفس قسم قارئ الأسعار */}
+      {sec('customer-qr') && (
+        <div className="bg-white dark:bg-[#0b1728] rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs p-4" data-testid="lan-in-qr">
+          <LanScannerCard />
+        </div>
+      )}
+
       {/* بيانات المحل والقوائم والطباعة والترويسة */}
-      {(activeSettingsTab === 'store' || activeSettingsTab === 'all') && (
+      {sec('store', 'interface', 'sales', 'invoice') && (
       <div className="bg-white dark:bg-[#0b1728] rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden transition-colors">
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -1325,7 +1244,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               <Store className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">بيانات المحل والقوائم والطباعة</h2>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">{({ store: 'المتجر والعملة', interface: 'الواجهة والخانات والمظهر', sales: 'البيع ونقطة البيع', invoice: 'القوائم والطباعة' } as Record<string, string>)[activeSettingsTab] || 'بيانات المحل والقوائم والطباعة'}</h2>
             </div>
           </div>
         </div>
@@ -1357,6 +1276,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
         )}
 
         <form onSubmit={handleSaveSettings} className="p-6 space-y-5">
+          {sec('interface') && (<>
+          <NavLayoutSettings />
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-3">
             <span className="text-xs font-bold text-slate-800 dark:text-slate-200">ثيم ومظهر برنامج المفكر المحاسبي</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1391,15 +1312,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           <AutoContrastToggle />
           <PremiumButtonsToggle />
           <ThemeCustomizer />
-          <ExpensesSettingsCard />
-          <DefaultCartonSetting />
-          <QuickCreditSetting />
           <ViewOptionsSetting />
           <UiScaleSetting />
+          <ExpensesSettingsCard />
+          </>)}
+          {sec('sales') && (<>
+          <DefaultCartonSetting />
+          <QuickCreditSetting />
           <BarcodeSetting />
           <CatalogPriceSetting />
           <ReturnModeSetting />
-          {sessionRole === 'admin' && <AuditLogCard />}
+          </>)}
+          {sec('store') && (<>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -1433,6 +1357,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 </select>
               </div>
             </div>
+            </div>
+          </>)}
+          {sec('invoice') && (<>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">نمط ومقاس الورق الافتراضي</label>
               <select value={printFormat} onChange={(e) => setPrintFormat(e.target.value as any)} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#070e1b] text-slate-900 dark:text-white font-bold">
@@ -2014,6 +1942,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
             </div>
           </div>
 
+          </>)}
+          {sec('sales') && (
           <div className="bg-slate-50 dark:bg-[#070e1b] border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-2">
             <h4 className="text-xs font-black text-slate-900 dark:text-white mb-1">خيارات الأسعار والقوائم والبيع السريع</h4>
             {priceTypeOn('superWholesale') && (
@@ -2132,7 +2062,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 />
               </label>
             )}
-            <LanScannerCard />
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">عكس أزرار الاختصار للحفظ والطباعة</span>
@@ -2423,6 +2352,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
             </div>
           </div>
 
+          )}
+          {sec('invoice') && (<>
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ملاحظة أسفل القوائم</label>
             <textarea
@@ -2436,25 +2367,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           <NoteFieldsSetting />
 
           <PrintTotalsOrderSetting />
+          </>)}
 
           <div className="flex justify-end pt-2">
             <button
               type="submit"
               className="px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition cursor-pointer"
             >
-              حفظ إعدادات المحل والقوائم والطباعة
+              حفظ الإعدادات
             </button>
           </div>
         </form>
       </div>
       )}
       {/* Quick Add Items Section */}
-      {(activeSettingsTab === 'quick-add' || activeSettingsTab === 'all') && (
+      {sec('products') && (
         <QuickAddItemsSection />
       )}
 
       {/* تصعيد وتخفيض أسعار المواد في المخزن (كاملة مع أزرار النسب السريعة 5% إلى 30%) */}
-      {(activeSettingsTab === 'pricing' || activeSettingsTab === 'all') && (
+      {(sec('products')) && (
       <div className="bg-white dark:bg-[#0b1728] rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden transition-colors">
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -2936,6 +2868,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           </div>
         </>
       )}
+
+      {sec('security') && sessionRole === 'admin' && <AuditLogCard />}
+      {sec('sessions') && <SupervisorLoginSettings />}
 
       {/* إدارة الجلسات والصلاحيات (المشرفين، الشفتات، الأجهزة، والصلاحيات مع canViewCostPrice) */}
       {(activeSettingsTab === 'sessions' || activeSettingsTab === 'all') && (
