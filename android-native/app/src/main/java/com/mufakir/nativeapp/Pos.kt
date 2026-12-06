@@ -67,7 +67,7 @@ private fun priceFor(p: Prod, type: String): Double = when (type) {
 }
 
 @Composable
-fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit) {
+fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -82,6 +82,14 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeSh
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(preload?.tag) {
+        val pl = preload ?: return@LaunchedEffect
+        cart.clear(); cart.addAll(pl.lines); credit = pl.credit
+        customer = customers.firstOrNull { it.id == pl.customerId }
+        msg = "تم نسخ الحجز إلى السلة — راجعها ثم أتمّ البيع"
+        onPreloadUsed()
+    }
 
     fun add(p: Prod) {
         val i = cart.indexOfFirst { it.p.id == p.id }

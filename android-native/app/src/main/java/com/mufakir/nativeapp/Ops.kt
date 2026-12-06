@@ -229,6 +229,27 @@ object Ops {
         tx.commit()
     }
 
+    /** تعديل كميات المخزن (حجز/إلغاء حجز). */
+    suspend fun adjustStock(s: Session, changes: List<Pair<String, Double>>) {
+        if (changes.isEmpty()) return
+        val tx = Tx(s).init(); val iso = isoNow()
+        for ((id, d) in changes) {
+            val p = tx.find("products", id) ?: continue
+            p.put("stock", Math.max(0.0, r3(p.optDouble("stock", 0.0) + d))).put("updatedAt", iso)
+            tx.touch("products", p)
+        }
+        tx.commit()
+    }
+
+    suspend fun addDeliveryCompany(s: Session, name: String): Pair<String, String> {
+        val tx = Tx(s).init(); val st = tx.settings()
+        val a = st.optJSONArray("deliveryCompanies") ?: JSONArray().also { st.put("deliveryCompanies", it) }
+        val id = "dc_" + System.currentTimeMillis().toString(36)
+        a.put(JSONObject().put("id", id).put("name", name.trim()))
+        tx.settingsChanged(); tx.commit()
+        return id to name.trim()
+    }
+
     /** إرجاع مواد من قائمة (جزئي أو كامل) بنفس منطق تطبيق الويب. */
     suspend fun returnItems(s: Session, invoiceId: String, qtys: Map<Int, Double>, reason: String): Double {
         val tx = Tx(s).init()

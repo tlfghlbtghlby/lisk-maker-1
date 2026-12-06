@@ -73,6 +73,21 @@ object Cloud {
         out
     }
 
+    /** استدعاء دالة RPC في Supabase ويرجع نص الرد. */
+    suspend fun rpc(cfg: CloudCfg, fn: String, body: JSONObject): String = withContext(Dispatchers.IO) {
+        val c = URL(cfg.url + "/rest/v1/rpc/" + fn).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"; c.connectTimeout = 15000; c.readTimeout = 30000; c.doOutput = true
+            c.setRequestProperty("apikey", cfg.key); c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            val t = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw CloudException("HTTP $code")
+            t
+        } finally { c.disconnect() }
+    }
+
     suspend fun postJson(url: String, apikey: String, body: JSONObject) = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
@@ -193,6 +208,7 @@ data class Session(
     val cloud: CloudCfg?, // سحابة المحل الخاصة إن وُجدت
     val tgOk: Boolean = true, // ميزة التليجرام غير موقوفة من الإدارة
     val shiftsOn: Boolean = true, // ميزة الشفتات غير موقوفة من الإدارة
+    val plusOk: Boolean = false, // قارئ الأسعار المتقدم (الحجوزات) مفعّل من الإدارة
 )
 
 object SessionStore {
@@ -202,7 +218,7 @@ object SessionStore {
             .putString("uid", s.uid).putString("role", s.role)
             .putString("name", s.displayName).putString("store", s.storeName)
             .putString("curl", s.cloud?.url).putString("ckey", s.cloud?.key)
-            .putBoolean("cdelta", s.cloud?.delta == true).putBoolean("tgok", s.tgOk).putBoolean("shon", s.shiftsOn).apply()
+            .putBoolean("cdelta", s.cloud?.delta == true).putBoolean("tgok", s.tgOk).putBoolean("shon", s.shiftsOn).putBoolean("plus", s.plusOk).apply()
     }
     fun load(ctx: Context): Session? {
         val sp = ctx.getSharedPreferences(P, 0)
@@ -215,6 +231,7 @@ object SessionStore {
             if (url != null && key != null) CloudCfg(url, key, sp.getBoolean("cdelta", false)) else null,
             sp.getBoolean("tgok", true),
             sp.getBoolean("shon", true),
+            sp.getBoolean("plus", false),
         )
     }
     fun clear(ctx: Context) { ctx.getSharedPreferences(P, 0).edit().clear().apply() }
@@ -254,7 +271,7 @@ object Auth {
         if (user.optBoolean("requiresCloud", false) && priv == null)
             throw CloudException("لم تُربط لهذا الحساب سحابة خاصة بعد. راجع الإدارة.")
         val uid = user.optString("uid").ifEmpty { "user_$id" }
-        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv, user.optBoolean("enableTelegram", true), user.optBoolean("enableShifts", true))
+        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv, user.optBoolean("enableTelegram", true), user.optBoolean("enableShifts", true), user.optBoolean("enableCheckerPlus", false))
     }
 
     private fun parseIso(s: String): Long = try {
@@ -283,6 +300,10 @@ data class StoreSummary(
     val presets: List<Preset> = emptyList(),
     val expenses: List<Exp> = emptyList(),
     val incomes: List<Income> = emptyList(),
+    val checkerPlus: Boolean = false,
+    val reps: List<Pair<String, String>> = emptyList(),
+    val companies: List<Pair<String, String>> = emptyList(),
+    val storeTitle: String = "",
 )
 
 data class Inv(
@@ -681,6 +702,10 @@ object StoreRepo {
                     val amt = Math.max(0.0, it.optDouble("amount", 0.0))
                     Income(it.optString("date").take(10), amt, when (it.optString("profitMode")) { "full" -> amt; "partial" -> Math.max(0.0, Math.min(amt, it.optDouble("profitAmount", 0.0))); else -> 0.0 }, it.optString("id"), it.optString("category"), it.optString("description"))
                 }
-            })
+            },
+            settingsObj.optBoolean("checkerPlus", false) && settingsObj.optBoolean("enableCheckerPlus", true),
+            (settingsObj.optJSONArray("salesReps") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optBoolean("isActive", true) }.map { it.optString("id") to it.optString("name") } },
+            (settingsObj.optJSONArray("deliveryCompanies") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("id") to it.optString("name") } },
+            settingsObj.optString("storeName"))
     }
 }

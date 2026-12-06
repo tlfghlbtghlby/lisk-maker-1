@@ -86,6 +86,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     var loading by remember(session.uid) { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
     var sub by remember { mutableStateOf<String?>(null) }
+    var preload by remember { mutableStateOf<Preload?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var activeShift by remember(session.uid) { mutableStateOf(ShiftPrefs.get(ctx, session.uid)) }
     LaunchedEffect(summary) {
@@ -118,10 +119,10 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
-                1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ })
+                1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ })
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                else -> if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }
@@ -268,7 +269,7 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
     val cs = MaterialTheme.colorScheme
     val sections = listOf(
         Section("سجل القوائم والفواتير", Icons.Filled.Receipt, "invoices"),
-        Section("الحجوزات", Icons.Filled.Inbox),
+        Section("الحجوزات", Icons.Filled.Inbox, "reservations"),
         Section("المحاسبة", Icons.Filled.Calculate, "accounting"),
         Section("المصاريف والواردات", Icons.Filled.Payments, "expenses"),
         Section("الأرباح والتقارير", Icons.Filled.BarChart, "reports"),

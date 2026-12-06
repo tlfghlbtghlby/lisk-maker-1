@@ -188,8 +188,8 @@ object AccEngine {
             if (o.str("status") == "cancelled") push(dd, "إلغاء $tag: رد العربون", "ordercancel", o.str("id"), if (sale) listOf(L("custdep", dep, 0.0), L("cash", 0.0, dep)) else listOf(L("cash", dep, 0.0), L("supdep", 0.0, dep)))
         }
         if (acc?.optBoolean("autoOpeningStock", true) != false && products.isNotEmpty()) {
-            // مطابق لتطبيق الويب حرفياً (يستعمل الحقل quantity)
-            val physical = r3(products.sumOf { it.d("costPrice") * it.d("quantity") })
+            // قيمة المخزن الفعلية بسعر التكلفة من الكمية الحالية (stock)
+            val physical = r3(products.sumOf { it.d("costPrice") * (if (it.has("stock")) it.d("stock") else it.d("quantity")) })
             val manual = manualEntries(st)
             val book = r3(out.sumOf { e -> e.lines.filter { it.acc == "inv" }.sumOf { it.debit - it.credit } } + manual.sumOf { e -> e.lines.filter { it.acc == "inv" }.sumOf { it.debit - it.credit } })
             val diff = r3(physical - book)
