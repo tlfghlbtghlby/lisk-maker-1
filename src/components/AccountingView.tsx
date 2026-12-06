@@ -1,0 +1,208 @@
+import React, { useMemo, useState } from 'react';
+import { BookOpen, Plus, Trash2, Printer } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import type { Account, AccountType, JournalEntry, JournalLine } from '../types';
+import { ACCOUNT_TYPE_LABEL, buildAccounts, computeBalances, deriveAutoEntries, entryTotals, isDebitNature } from '../utils/accounting';
+
+type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'coa', label: 'دليل الحسابات' }, { id: 'journal', label: 'القيود اليومية' }, { id: 'vouchers', label: 'سندات القبض والصرف' },
+  { id: 'ledger', label: 'كشف حساب' }, { id: 'trial', label: 'ميزان المراجعة' }, { id: 'statements', label: 'القوائم المالية' },
+];
+const today = () => new Date().toISOString().slice(0, 10);
+const uid = () => 'je_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+export const AccountingView: React.FC = () => {
+  const { settings, updateSettings, invoices, payments, products, formatMoney } = useApp() as any;
+  const acc = settings.accounting || {};
+  const [tab, setTab] = useState<Tab>('coa');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [ledgerAcc, setLedgerAcc] = useState('cash');
+
+  const manual: JournalEntry[] = acc.entries || [];
+  const auto = useMemo(() => acc.autoPost === false ? [] : deriveAutoEntries({ invoices, payments, customerDebts: settings.customerDebtEntries || [], settings, products }),
+    [invoices, payments, settings, products, acc.autoPost]);
+  const all = useMemo(() => [...auto, ...manual].sort((a, b) => a.date.localeCompare(b.date)), [auto, manual]);
+  const accounts: Account[] = useMemo(() => buildAccounts(acc.accounts, all), [acc.accounts, all]);
+  const byId = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
+  const bal = useMemo(() => computeBalances(all, accounts, from, to), [all, accounts, from, to]);
+  const m = (n: number) => formatMoney(n);
+  const save = (patch: any) => updateSettings({ accounting: { ...acc, ...patch } });
+  const postable = accounts.filter(a => !a.isGroup);
+  const nameOf = (id: string) => { const a = byId.get(id); return a ? `${a.code} ${a.name}` : id; };
+
+  /* ===== دليل الحسابات ===== */
+  const [na, setNa] = useState({ code: '', name: '', type: 'expense' as AccountType });
+  const CoA = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2 items-end bg-slate-50 p-3 rounded-xl border">
+        <input value={na.code} onChange={e => setNa({ ...na, code: e.target.value })} placeholder="الرمز" className="w-24 px-2 py-1.5 border rounded-lg text-sm" />
+        <input value={na.name} onChange={e => setNa({ ...na, name: e.target.value })} placeholder="اسم الحساب" className="flex-1 min-w-40 px-2 py-1.5 border rounded-lg text-sm" />
+        <select value={na.type} onChange={e => setNa({ ...na, type: e.target.value as AccountType })} className="px-2 py-1.5 border rounded-lg text-sm">
+          {(Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map(t => <option key={t} value={t}>{ACCOUNT_TYPE_LABEL[t]}</option>)}
+        </select>
+        <button onClick={() => { if (!na.name.trim()) return; save({ accounts: [...(acc.accounts || []), { id: 'ac_' + Date.now().toString(36), code: na.code || String(100 + (acc.accounts || []).length), name: na.name.trim(), type: na.type }] }); setNa({ code: '', name: '', type: na.type }); }}
+          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-bold flex items-center gap-1"><Plus className="w-4 h-4" />إضافة حساب</button>
+      </div>
+      <table className="w-full text-sm text-right bg-white rounded-xl border overflow-hidden">
+        <thead className="bg-slate-100 text-xs"><tr><th className="p-2">الرمز</th><th className="p-2">الحساب</th><th className="p-2">النوع</th><th className="p-2">الرصيد</th><th /></tr></thead>
+        <tbody>{[...accounts].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })).map(a => (
+          <tr key={a.id} className={`border-t ${a.isGroup ? 'bg-slate-50 font-black' : ''}`}>
+            <td className="p-2">{a.code}</td><td className="p-2" style={{ paddingInlineStart: a.parentId ? 24 : 8 }}>{a.name}</td>
+            <td className="p-2 text-xs text-slate-500">{ACCOUNT_TYPE_LABEL[a.type]}</td>
+            <td className="p-2 font-bold">{a.isGroup ? '' : m(bal.get(a.id)?.balance || 0)}</td>
+            <td className="p-2">{!a.system && !a.id.includes(':') && <button onClick={() => { if (confirm('حذف الحساب؟')) save({ accounts: (acc.accounts || []).filter((x: Account) => x.id !== a.id) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button>}</td>
+          </tr>))}</tbody>
+      </table>
+    </div>
+  );
+
+  /* ===== القيود ===== */
+  const emptyLines = (): JournalLine[] => [{ accountId: 'cash', debit: 0, credit: 0 }, { accountId: 'cap', debit: 0, credit: 0 }];
+  const [jd, setJd] = useState(today()); const [jdesc, setJdesc] = useState(''); const [jl, setJl] = useState<JournalLine[]>(emptyLines()); const [jerr, setJerr] = useState('');
+  const [showAuto, setShowAuto] = useState(true);
+  const jTot = { d: jl.reduce((a, l) => a + (Number(l.debit) || 0), 0), c: jl.reduce((a, l) => a + (Number(l.credit) || 0), 0) };
+  const addJournal = () => {
+    const lines = jl.filter(l => (Number(l.debit) || 0) > 0 || (Number(l.credit) || 0) > 0).map(l => ({ ...l, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }));
+    if (lines.length < 2) return setJerr('أدخل سطرين على الأقل.');
+    if (Math.abs(jTot.d - jTot.c) > 0.0005) return setJerr('القيد غير متوازن: مجموع المدين يجب أن يساوي مجموع الدائن.');
+    const seq = (acc.seq || 0) + 1;
+    save({ seq, entries: [...manual, { id: uid(), date: jd, description: jdesc || 'قيد يدوي', kind: 'manual', number: 'ق-' + seq, lines, createdAt: new Date().toISOString() }] });
+    setJl(emptyLines()); setJdesc(''); setJerr('');
+  };
+  const AccSel = ({ v, on }: { v: string; on: (x: string) => void }) => (
+    <select value={v} onChange={e => on(e.target.value)} className="px-2 py-1.5 border rounded-lg text-sm min-w-0">{postable.map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>);
+  const Journal = (
+    <div className="space-y-3">
+      <div className="bg-slate-50 p-3 rounded-xl border space-y-2">
+        <div className="font-bold text-sm">قيد يومية يدوي</div>
+        <div className="flex gap-2 flex-wrap"><input type="date" value={jd} onChange={e => setJd(e.target.value)} className="px-2 py-1.5 border rounded-lg text-sm" />
+          <input value={jdesc} onChange={e => setJdesc(e.target.value)} placeholder="البيان" className="flex-1 min-w-40 px-2 py-1.5 border rounded-lg text-sm" /></div>
+        {jl.map((l, i) => (
+          <div key={i} className="flex gap-2 items-center">
+            <AccSel v={l.accountId} on={x => setJl(jl.map((y, k) => k === i ? { ...y, accountId: x } : y))} />
+            <input type="number" min="0" value={l.debit || ''} placeholder="مدين" onChange={e => setJl(jl.map((y, k) => k === i ? { ...y, debit: Number(e.target.value), credit: 0 } : y))} className="w-28 px-2 py-1.5 border rounded-lg text-sm" />
+            <input type="number" min="0" value={l.credit || ''} placeholder="دائن" onChange={e => setJl(jl.map((y, k) => k === i ? { ...y, credit: Number(e.target.value), debit: 0 } : y))} className="w-28 px-2 py-1.5 border rounded-lg text-sm" />
+            {jl.length > 2 && <button onClick={() => setJl(jl.filter((_, k) => k !== i))} className="text-rose-600"><Trash2 className="w-4 h-4" /></button>}
+          </div>))}
+        <div className="flex items-center gap-3 flex-wrap">
+          <button onClick={() => setJl([...jl, { accountId: 'cash', debit: 0, credit: 0 }])} className="text-xs font-bold text-emerald-700">+ سطر</button>
+          <span className={`text-xs font-bold ${Math.abs(jTot.d - jTot.c) < 0.0005 ? 'text-emerald-700' : 'text-rose-600'}`}>مدين {m(jTot.d)} · دائن {m(jTot.c)}</span>
+          <button onClick={addJournal} className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-bold">حفظ القيد</button>
+        </div>
+        {jerr && <div className="text-sm text-rose-700">{jerr}</div>}
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showAuto} onChange={e => setShowAuto(e.target.checked)} /> إظهار القيود التلقائية ({auto.length})</label>
+      <div className="space-y-2">
+        {[...all].reverse().filter(e => (showAuto || e.kind !== 'auto') && (!from || e.date >= from) && (!to || e.date <= to)).slice(0, 300).map(e => (
+          <div key={e.id} className="bg-white border rounded-xl p-3 text-sm">
+            <div className="flex justify-between gap-2 mb-1"><span className="font-bold">{e.description}</span>
+              <span className="text-xs text-slate-500 flex items-center gap-2">{e.number && <b>{e.number}</b>}{e.date}{e.kind === 'auto' ? <span className="px-1.5 rounded bg-sky-100 text-sky-700">تلقائي</span> : <button onClick={() => { if (confirm('حذف القيد؟')) save({ entries: manual.filter(x => x.id !== e.id) }); }} className="text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>}</span></div>
+            {e.lines.map((l, i) => <div key={i} className="flex text-xs text-slate-700"><span className="flex-1">{l.credit > 0 ? '    ' : ''}{nameOf(l.accountId)}</span><span className="w-28">{l.debit ? m(l.debit) : ''}</span><span className="w-28">{l.credit ? m(l.credit) : ''}</span></div>)}
+          </div>))}
+      </div>
+    </div>
+  );
+
+  /* ===== السندات ===== */
+  const [vk, setVk] = useState<'receipt' | 'payment'>('receipt'); const [vd, setVd] = useState(today()); const [vacc, setVacc] = useState('inc:عام'); const [vbox, setVbox] = useState('cash'); const [vamt, setVamt] = useState(''); const [vdesc, setVdesc] = useState('');
+  const vouchers = manual.filter(e => e.kind === 'receipt' || e.kind === 'payment');
+  const addVoucher = () => {
+    const a = Number(vamt); if (!(a > 0)) return;
+    const seq = (acc.seq || 0) + 1;
+    const lines: JournalLine[] = vk === 'receipt' ? [{ accountId: vbox, debit: a, credit: 0 }, { accountId: vacc, debit: 0, credit: a }] : [{ accountId: vacc, debit: a, credit: 0 }, { accountId: vbox, debit: 0, credit: a }];
+    save({ seq, entries: [...manual, { id: uid(), date: vd, description: vdesc || (vk === 'receipt' ? 'سند قبض' : 'سند صرف'), kind: vk, number: (vk === 'receipt' ? 'قب-' : 'صر-') + seq, lines, createdAt: new Date().toISOString() }] });
+    setVamt(''); setVdesc('');
+  };
+  const Vouchers = (
+    <div className="space-y-3">
+      <div className="bg-slate-50 p-3 rounded-xl border grid sm:grid-cols-2 gap-2">
+        <div className="flex gap-2 sm:col-span-2">{(['receipt', 'payment'] as const).map(k => <button key={k} onClick={() => { setVk(k); setVacc(k === 'receipt' ? 'inc:عام' : 'exp:عام'); }} className={`px-4 py-1.5 rounded-lg text-sm font-bold ${vk === k ? 'bg-emerald-600 text-white' : 'bg-white border'}`}>{k === 'receipt' ? 'سند قبض' : 'سند صرف'}</button>)}</div>
+        <input type="date" value={vd} onChange={e => setVd(e.target.value)} className="px-2 py-1.5 border rounded-lg text-sm" />
+        <input type="number" min="0" value={vamt} onChange={e => setVamt(e.target.value)} placeholder="المبلغ" className="px-2 py-1.5 border rounded-lg text-sm" />
+        <label className="text-xs">{vk === 'receipt' ? 'يُقبض في' : 'يُصرف من'}<select value={vbox} onChange={e => setVbox(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm"><option value="cash">الصندوق</option><option value="bank">البنك</option></select></label>
+        <label className="text-xs">{vk === 'receipt' ? 'من حساب (مصدر القبض)' : 'إلى حساب (وجهة الصرف)'}<select value={vacc} onChange={e => setVacc(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm">{postable.filter(a => a.id !== vbox).map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
+        <input value={vdesc} onChange={e => setVdesc(e.target.value)} placeholder="البيان" className="sm:col-span-2 px-2 py-1.5 border rounded-lg text-sm" />
+        <button onClick={addVoucher} className="sm:col-span-2 px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold text-sm">حفظ السند</button>
+      </div>
+      <table className="w-full text-sm text-right bg-white rounded-xl border overflow-hidden"><thead className="bg-slate-100 text-xs"><tr><th className="p-2">الرقم</th><th className="p-2">التاريخ</th><th className="p-2">البيان</th><th className="p-2">الحساب</th><th className="p-2">المبلغ</th><th /></tr></thead>
+        <tbody>{[...vouchers].reverse().map(e => <tr key={e.id} className="border-t"><td className="p-2 font-bold">{e.number}</td><td className="p-2">{e.date}</td><td className="p-2">{e.description}</td>
+          <td className="p-2 text-xs">{nameOf(e.lines.find(l => l.accountId !== 'cash' && l.accountId !== 'bank')?.accountId || '')}</td><td className="p-2 font-bold">{m(entryTotals(e).d)}</td>
+          <td className="p-2"><button onClick={() => { if (confirm('حذف السند؟')) save({ entries: manual.filter(x => x.id !== e.id) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button></td></tr>)}
+          {!vouchers.length && <tr><td colSpan={6} className="p-6 text-center text-slate-400">لا توجد سندات</td></tr>}</tbody></table>
+    </div>
+  );
+
+  /* ===== كشف الحساب ===== */
+  const ledgerRows = useMemo(() => {
+    const a = byId.get(ledgerAcc); if (!a) return [];
+    let run = 0; const sign = isDebitNature(a.type) ? 1 : -1;
+    return all.filter(e => (!from || e.date >= from) && (!to || e.date <= to)).flatMap(e => e.lines.filter(l => l.accountId === ledgerAcc).map(l => { run += sign * (l.debit - l.credit); return { e, l, run }; }));
+  }, [all, ledgerAcc, from, to, byId]);
+  const Ledger = (
+    <div className="space-y-3">
+      <select value={ledgerAcc} onChange={e => setLedgerAcc(e.target.value)} className="px-2 py-1.5 border rounded-lg text-sm">{postable.map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>
+      <table className="w-full text-sm text-right bg-white rounded-xl border overflow-hidden"><thead className="bg-slate-100 text-xs"><tr><th className="p-2">التاريخ</th><th className="p-2">البيان</th><th className="p-2">مدين</th><th className="p-2">دائن</th><th className="p-2">الرصيد</th></tr></thead>
+        <tbody>{ledgerRows.map((r, i) => <tr key={i} className="border-t"><td className="p-2 whitespace-nowrap">{r.e.date}</td><td className="p-2">{r.e.description}</td><td className="p-2">{r.l.debit ? m(r.l.debit) : ''}</td><td className="p-2">{r.l.credit ? m(r.l.credit) : ''}</td><td className="p-2 font-bold">{m(r.run)}</td></tr>)}
+          {!ledgerRows.length && <tr><td colSpan={5} className="p-6 text-center text-slate-400">لا حركات</td></tr>}</tbody></table>
+    </div>
+  );
+
+  /* ===== ميزان المراجعة ===== */
+  const trialRows = postable.map(a => ({ a, b: bal.get(a.id)! })).filter(x => x.b && (x.b.debit || x.b.credit));
+  const net = (x: { a: Account; b: any }) => x.b.debit - x.b.credit;
+  const tD = trialRows.reduce((s, x) => s + Math.max(0, net(x)), 0), tC = trialRows.reduce((s, x) => s + Math.max(0, -net(x)), 0);
+  const Trial = (
+    <table className="w-full text-sm text-right bg-white rounded-xl border overflow-hidden"><thead className="bg-slate-100 text-xs"><tr><th className="p-2">الحساب</th><th className="p-2">حركة مدينة</th><th className="p-2">حركة دائنة</th><th className="p-2">رصيد مدين</th><th className="p-2">رصيد دائن</th></tr></thead>
+      <tbody>{trialRows.map(x => <tr key={x.a.id} className="border-t"><td className="p-2">{x.a.code} {x.a.name}</td><td className="p-2">{m(x.b.debit)}</td><td className="p-2">{m(x.b.credit)}</td><td className="p-2 font-bold">{net(x) > 0 ? m(net(x)) : ''}</td><td className="p-2 font-bold">{net(x) < 0 ? m(-net(x)) : ''}</td></tr>)}</tbody>
+      <tfoot className="bg-slate-50 font-black"><tr><td className="p-2" colSpan={3}>الإجمالي {Math.abs(tD - tC) < 0.01 ? '✓ متوازن' : '⚠ غير متوازن'}</td><td className="p-2">{m(tD)}</td><td className="p-2">{m(tC)}</td></tr></tfoot></table>
+  );
+
+  /* ===== القوائم المالية ===== */
+  const sumType = (t: AccountType, p?: (a: Account) => boolean) => postable.filter(a => a.type === t && (!p || p(a))).reduce((s, a) => s + (bal.get(a.id)?.balance || 0), 0);
+  const rev = sumType("revenue");
+  const expAll = sumType('expense'), cogs = bal.get('cogs')?.balance || 0;
+  const profit = rev - expAll;
+  const physical = (products || []).reduce((s: number, p: any) => s + (Number(p.costPrice) || 0) * (Number(p.quantity) || 0), 0);
+  const Row = ({ l, v, b }: { l: string; v: number; b?: boolean }) => <div className={`flex justify-between py-1 ${b ? 'font-black border-t mt-1 pt-2' : ''}`}><span>{l}</span><span>{m(v)}</span></div>;
+  const Statements = (
+    <div className="grid md:grid-cols-2 gap-4" id="acc-statements">
+      <div className="bg-white border rounded-xl p-4 text-sm"><h3 className="font-black mb-2">قائمة الدخل</h3>
+        {postable.filter(a => a.type === 'revenue').map(a => <Row key={a.id} l={a.name + (a.id === 'salesret' ? ' (خصم)' : '')} v={a.id === 'salesret' ? (bal.get(a.id)?.balance ? -bal.get(a.id)!.balance : 0) : bal.get(a.id)?.balance || 0} />)}
+        <Row l="صافي الإيرادات" v={rev} b />
+        {postable.filter(a => a.type === 'expense').map(a => <Row key={a.id} l={a.name} v={bal.get(a.id)?.balance || 0} />)}
+        <Row l="إجمالي المصروفات" v={expAll} b />
+        <Row l="مجمل الربح (بعد تكلفة البضاعة)" v={rev - cogs} />
+        <Row l={profit >= 0 ? 'صافي الربح' : 'صافي الخسارة'} v={profit} b /></div>
+      <div className="bg-white border rounded-xl p-4 text-sm"><h3 className="font-black mb-2">المركز المالي (الميزانية العمومية)</h3>
+        <div className="font-bold text-emerald-700">الأصول</div>{postable.filter(a => a.type === 'asset').map(a => <Row key={a.id} l={a.name} v={bal.get(a.id)?.balance || 0} />)}
+        <Row l="إجمالي الأصول" v={sumType('asset')} b />
+        <div className="font-bold text-rose-700 mt-2">الخصوم</div>{postable.filter(a => a.type === 'liability').map(a => <Row key={a.id} l={a.name} v={bal.get(a.id)?.balance || 0} />)}
+        <Row l="إجمالي الخصوم" v={sumType('liability')} b />
+        <div className="font-bold text-indigo-700 mt-2">حقوق الملكية</div>{postable.filter(a => a.type === 'equity').map(a => <Row key={a.id} l={a.name} v={bal.get(a.id)?.balance || 0} />)}
+        <Row l="أرباح الفترة" v={profit} />
+        <Row l="إجمالي حقوق الملكية" v={sumType('equity') + profit} b />
+        <Row l="الخصوم + حقوق الملكية" v={sumType('liability') + sumType('equity') + profit} b />
+        {acc.autoOpeningStock === false && Math.abs(physical - (bal.get('inv')?.balance || 0)) > 1 && <p className="mt-3 text-xs bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">قيمة المخزون الفعلية بسعر التكلفة {m(physical)} تختلف عن رصيده في الدفاتر {m(bal.get('inv')?.balance || 0)} (بضاعة أول المدة لم تُسجَّل). سجّل قيد افتتاحي: من ح/المخزون إلى ح/أرصدة افتتاحية للفرق.</p>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4" dir="rtl">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h2 className="font-black text-lg flex items-center gap-2"><BookOpen className="w-5 h-5 text-emerald-600" />المحاسبة</h2>
+        <div className="flex items-center gap-2 text-xs flex-wrap">
+          <label className="flex items-center gap-1">من <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="px-2 py-1 border rounded-lg" /></label>
+          <label className="flex items-center gap-1">إلى <input type="date" value={to} onChange={e => setTo(e.target.value)} className="px-2 py-1 border rounded-lg" /></label>
+          <label className="flex items-center gap-1" title="يجعل رصيد المخزون مطابقاً للمخزن"><input type="checkbox" checked={acc.autoOpeningStock !== false} onChange={e => save({ autoOpeningStock: e.target.checked })} />بضاعة أول المدة تلقائياً</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={acc.autoPost !== false} onChange={e => save({ autoPost: e.target.checked })} />الترحيل التلقائي</label>
+          <button onClick={() => window.print()} className="px-2 py-1 border rounded-lg flex items-center gap-1"><Printer className="w-3.5 h-3.5" />طباعة</button>
+        </div>
+      </div>
+      <div className="flex gap-1.5 flex-wrap no-print">{TABS.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{t.label}</button>)}</div>
+      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}
+    </div>
+  );
+};
