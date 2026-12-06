@@ -83,6 +83,8 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     var loadErr by remember(session.uid) { mutableStateOf<String?>(null) }
     var loading by remember(session.uid) { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
+    var sub by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
     LaunchedEffect(session.uid, reload) {
         loading = true; loadErr = null
         try { summary = StoreRepo.load(session) } catch (e: Exception) { loadErr = "تعذر قراءة بيانات المتجر من السحابة." }
@@ -108,8 +110,8 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { tab = it })
                 1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), onSold = { reload++ })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ })
-                3 -> Placeholder("الديون والعملاء", Icons.Filled.People)
-                else -> MoreScreen(theme, onTheme, onLogout)
+                3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), loading, onChanged = { reload++ })
+                else -> if (sub == "invoices") InvoicesScreen(summary?.invoicesList ?: emptyList(), onBack = { sub = null }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }
@@ -249,13 +251,13 @@ private fun InvoiceRow(kind: String, title: String, time: String, amount: String
     }
 }
 
-private data class Section(val label: String, val icon: ImageVector)
+private data class Section(val label: String, val icon: ImageVector, val key: String = "")
 
 @Composable
-private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit) {
+private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, onOpen: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val sections = listOf(
-        Section("سجل القوائم والفواتير", Icons.Filled.Receipt),
+        Section("سجل القوائم والفواتير", Icons.Filled.Receipt, "invoices"),
         Section("الحجوزات", Icons.Filled.Inbox),
         Section("المحاسبة", Icons.Filled.Calculate),
         Section("الأرباح والتقارير", Icons.Filled.BarChart),
@@ -292,7 +294,7 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Spacer(Modifier.height(8.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cs.surface)) {
             sections.forEachIndexed { i, s ->
-                Row(Modifier.fillMaxWidth().clickable { }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { if (s.key.isNotEmpty()) onOpen(s.key) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
                         Icon(s.icon, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(20.dp))
                     }
