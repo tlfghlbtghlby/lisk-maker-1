@@ -303,3 +303,25 @@ export function netUnitPrice(item: { unitPrice: number; quantity: number; discou
   if (!item.discount || !item.quantity) return item.unitPrice;
   return Math.max(0, (item.unitPrice * item.quantity - item.discount) / item.quantity);
 }
+
+
+export interface OfferInfo { lines: string[]; short: string[]; discountedPrice?: number }
+/** العروض الفعالة على مادة: نصوص مفصلة + إشارات قصيرة (مثل «3 بـ 1,000») + السعر بعد خصم المادة البسيط */
+export function offerInfoFor(productId: string, retail: number, promotions: Promotion[] | undefined, now = new Date()): OfferInfo | null {
+  const act = (promotions || []).filter((p) => getPromoStatus(p, now) === 'running' && promoIds(p).includes(productId));
+  if (!act.length) return null;
+  const fm = (n: number) => Math.round(n).toLocaleString();
+  const short: string[] = []; let discountedPrice: number | undefined;
+  for (const p of act) {
+    const v = Number(p.discountValue) || 0, n = Math.max(1, Math.floor(Number(p.buyQty) || 1)), g = Number(p.getQty) || 0;
+    if (p.kind === 'discount') {
+      discountedPrice = p.discountType === 'percent' ? Math.round(retail * (1 - v / 100)) : Math.max(0, retail - v);
+      short.push(p.discountType === 'percent' ? `خصم ${v}%` : `خصم ${fm(v)}`);
+    } else if (p.kind === 'qty_discount') {
+      const tot = p.discountType === 'percent' ? n * retail * (1 - v / 100) : n * retail - (p.discountScope === 'total' ? v : v * n);
+      short.push(retail > 0 ? `${n} بـ ${fm(Math.max(0, tot))}` : `${n}+ خصم`);
+    } else if (p.kind === 'nth_free') short.push(`${n}+${g} مجاناً`);
+    else short.push(`${n}+${g}`);
+  }
+  return { lines: act.map(describePromotion), short, discountedPrice };
+}

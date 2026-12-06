@@ -550,6 +550,18 @@ export interface PaymentRecord {
 export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; amount: number }
 
 
+/** ===== مصمم القائمة المطبوعة ===== */
+export interface InvoiceDesign {
+  showSeals?: boolean; showInfoBar?: boolean; showSealCode?: boolean; showSignatures?: boolean; showTableNumbers?: boolean;
+  signReceiver?: string; signSeller?: string;
+  labels?: { number?: string; date?: string; customer?: string; rep?: string; sealCode?: string; notes?: string };
+  cols?: { name?: string; notes?: string; qty?: string; price?: string; discount?: string; gift?: string; amount?: string };
+  /** ترتيب شريط المعلومات والجدول */
+  order?: ('info' | 'table')[];
+  /** عكس جهتي «الملاحظات» و«المجاميع» أسفل القائمة */
+  swapBottom?: boolean;
+}
+
 /** ===== المحاسبة ===== */
 export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
 export interface Account { id: string; code: string; name: string; type: AccountType; parentId?: string; system?: boolean; isGroup?: boolean }
@@ -773,8 +785,16 @@ export interface StoreSettings {
   promotions?: Promotion[];
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';
+  /** مصمم القائمة المطبوعة: نصوص وعناوين وإظهار/إخفاء وترتيب الأقسام */
+  invoiceDesign?: InvoiceDesign;
   // طريقة ذكر العرض: عمود «هدية» | سطر هدية ظاهر | غير مذكور إطلاقاً
   promoOfferDisplay?: 'gift_column' | 'listed' | 'hidden';
+  /** إظهار الخانة الوردية «عروض وخصومات مطبقة» أسفل قائمة نقطة البيع (الافتراضي: ظاهرة) */
+  showPromoNotes?: boolean;
+  /** إشارة العرض الصغيرة على مربعات المواد في نقطة البيع وفاحص الأسعار (الافتراضي: ظاهرة) */
+  showOfferChips?: boolean;
+  /** عرض سعر المفرد الفعلي بعد العرض (مثلاً 3 بـ 1000 ← 3 × 333) في القائمة والطباعة (الافتراضي: مفعّل) */
+  promoEffectivePrice?: boolean;
   // السماح بشفت مستقل ومتزامن على كل جهاز (الافتراضي: مفعّل)
   allowMultiDeviceShifts?: boolean;
   /** إظهار الكمية المتوفرة للزبون في فاحص الأسعار: none=مخفية، count=الرقم، colors=ألوان */

@@ -3,6 +3,7 @@ import type { Html5Qrcode } from 'html5-qrcode';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
+import { offerInfoFor } from '../utils/promotions';
 import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
 interface ProductItem {
@@ -14,6 +15,9 @@ interface ProductItem {
   superWholesalePrice?: number;
   specialPrice?: number;
   stock?: number;
+  offers?: string[];
+  offerTag?: string;
+  offerPrice?: number;
 }
 
 interface StockConfig {
@@ -317,6 +321,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                 superWholesalePrice: Number(p.superWholesalePrice) || undefined,
                 specialPrice: Number(p.specialPrice) || undefined,
                 stock: typeof p.stock === 'number' ? p.stock : undefined,
+                ...(st.showOfferChips === false ? {} : (() => { const o = offerInfoFor(String(p.id || ''), price, st.promotions); return o ? { offers: o.lines, offerTag: o.short[0], offerPrice: o.discountedPrice } : {}; })()),
               });
             }
           });
@@ -374,6 +379,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           name: String(p.name || 'مادة'),
           barcode: String(p.code || ''),
           price: Number(p.retailPrice) || 0,
+          offers: Array.isArray(p.offers) ? p.offers : undefined, offerTag: p.offerTag, offerPrice: p.offerPrice,
         }));
         setProducts(list);
         setStoreName(String(j.storeName || 'المتجر'));
@@ -779,6 +785,14 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
               <div className="text-3xl font-black text-amber-400">
                 {priceOf(scannedProduct) === null ? <span className="text-xl">السعر غير متاح</span> : <>{priceOf(scannedProduct)!.toLocaleString()} <span className="text-sm font-normal text-slate-300">دينار</span></>}
               </div>
+              {scannedProduct.offers && scannedProduct.offers.length > 0 && (
+                <div className="mt-3 space-y-1.5" data-testid="checker-offers">
+                  {scannedProduct.offerPrice !== undefined && priceLevel === 'retail' && (
+                    <div className="text-sm font-black text-fuchsia-300">بعد الخصم: {scannedProduct.offerPrice.toLocaleString()} <span className="text-xs font-normal">دينار</span></div>
+                  )}
+                  {scannedProduct.offers.map((o, i) => <div key={i} className="text-xs font-bold text-fuchsia-200 bg-fuchsia-900/40 border border-fuchsia-500/40 rounded-lg px-2.5 py-1.5">🏷️ {o}</div>)}
+                </div>
+              )}
               {renderStock(scannedProduct, true) && <div className="mt-4">{renderStock(scannedProduct, true)}</div>}
               {priceOf(scannedProduct) !== null && (
                 <button
@@ -815,6 +829,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                       <div className="text-sm font-black text-emerald-400 whitespace-nowrap">
                         {priceText(item)}
                       </div>
+                      {item.offerTag && <span className="text-[10px] font-black text-fuchsia-200 bg-fuchsia-900/50 border border-fuchsia-500/40 rounded-full px-2 py-0.5 whitespace-nowrap">🏷️ {item.offerTag}</span>}
                       {renderStock(item)}
                     </div>
                     {priceOf(item) !== null && (

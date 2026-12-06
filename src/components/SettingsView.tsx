@@ -317,6 +317,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
+  const [invDesign, setInvDesign] = useState<any>(settings.invoiceDesign || {});
+  const setDz = (patch: any) => setInvDesign((d: any) => ({ ...d, ...patch }));
+  const setDzIn = (k: 'labels' | 'cols', f: string, v: string) => setInvDesign((d: any) => ({ ...d, [k]: { ...(d[k] || {}), [f]: v } }));
+  const [showPromoNotes, setShowPromoNotes] = useState<boolean>(settings.showPromoNotes !== false);
+  const [showOfferChips, setShowOfferChips] = useState<boolean>(settings.showOfferChips !== false);
+  const [promoEffectivePrice, setPromoEffectivePrice] = useState<boolean>(settings.promoEffectivePrice !== false);
   const [allowMultiDeviceShifts, setAllowMultiDeviceShifts] = useState<boolean>(settings.allowMultiDeviceShifts !== false);
   const [enableSalesReps, setEnableSalesReps] = useState<boolean>(settings.enableSalesReps ?? false);
   const [defaultShowRepOnInvoice, setDefaultShowRepOnInvoice] = useState<boolean>(settings.defaultShowRepOnInvoice ?? true);
@@ -523,6 +529,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setAllowMultiDeviceShifts(settings.allowMultiDeviceShifts !== false);
       setPromoDiscountDisplay(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
       setPromoOfferDisplay(settings.promoOfferDisplay || 'gift_column');
+      setInvDesign(settings.invoiceDesign || {});
+      setShowPromoNotes(settings.showPromoNotes !== false);
+      setShowOfferChips(settings.showOfferChips !== false);
+      setPromoEffectivePrice(settings.promoEffectivePrice !== false);
       setGiftCostCounted(settings.giftCostCounted !== false);
       if (settings.defaultShowRepOnInvoice !== undefined) setDefaultShowRepOnInvoice(settings.defaultShowRepOnInvoice);
       if (settings.repCommissionDefaultType !== undefined) setRepCommissionDefaultType(settings.repCommissionDefaultType);
@@ -646,6 +656,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       allowMultiDeviceShifts,
       promoDiscountDisplay,
       promoOfferDisplay,
+      showPromoNotes,
+      invoiceDesign: invDesign,
+      showOfferChips,
+      promoEffectivePrice,
       giftCostCounted,
       enableSalesReps,
       defaultShowRepOnInvoice,
@@ -1533,6 +1547,65 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               )}
             </div>
 
+            <div className="bg-white dark:bg-[#070e1b] p-4 rounded-xl border border-teal-200 dark:border-slate-700 space-y-3" data-testid="invoice-designer">
+              <div>
+                <div className="text-sm font-black text-teal-800 dark:text-teal-300">🎨 مصمم القائمة المطبوعة</div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">غيّر كل النصوص والعناوين وأظهر/أخفِ الأقسام ورتّبها. تُطبَّق على القوائم المطبوعة (A4 / A5 / الحرارية) بعد «حفظ الإعدادات».</p>
+              </div>
+              {(() => {
+                const fld = 'w-full px-2 py-1.5 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0b1728] text-slate-900 dark:text-white rounded-lg';
+                const T = (label: string, value: string, on: (v: string) => void, ph?: string) => (
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">{label}<input value={value} onChange={(e) => on(e.target.value)} placeholder={ph} className={fld + ' mt-0.5'} /></label>);
+                const K = (label: string, key: string) => (
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"><input type="checkbox" checked={invDesign[key] !== false} onChange={(e) => setDz({ [key]: e.target.checked })} className="w-4 h-4 rounded text-emerald-600" />{label}</label>);
+                const ord: ('info' | 'table')[] = invDesign.order && invDesign.order.length === 2 ? invDesign.order : ['info', 'table'];
+                const nm = { info: 'شريط معلومات القائمة (الرقم والتاريخ والزبون)', table: 'جدول المواد' } as const;
+                return (
+                  <>
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {T('الختم الأيمن (مثل: جملة)', headerRightSealText, setHeaderRightSealText)}
+                      {T('الختم الأيسر (مثل: مفرد)', headerLeftSealText, setHeaderLeftSealText)}
+                      {T('عبارة التوصيل (فارغة = تُخفى)', modernDeliveryNote, setModernDeliveryNote, 'تتوفر خدمة التوصيل إلى كافة المحافظات')}
+                      {T('شارة أعلى الاسم (مثل: قرطاسية)', modernBadgeText, setModernBadgeText)}
+                      {T('شارة جملة في الترويسة العصرية', modernBadgeLeftText, setModernBadgeLeftText)}
+                      {T('شارة مفرد في الترويسة العصرية', modernBadgeRightText, setModernBadgeRightText)}
+                      <div className="sm:col-span-2">{T('نص الأنشطة في الترويسة العصرية', modernActivitiesText, setModernActivitiesText)}</div>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-1.5">
+                      {K('إظهار أختام/شارات جملة ومفرد', 'showSeals')}{K('إظهار شريط معلومات القائمة', 'showInfoBar')}
+                      {K('إظهار بصمة التحقق', 'showSealCode')}{K('إظهار خانة التواقيع أسفل القائمة', 'showSignatures')}
+                    </div>
+                    <div className="grid sm:grid-cols-4 gap-2">
+                      {T('عنوان «رقم القائمة»', invDesign.labels?.number || '', (v) => setDzIn('labels', 'number', v), 'رقم القائمة')}
+                      {T('عنوان «التاريخ»', invDesign.labels?.date || '', (v) => setDzIn('labels', 'date', v), 'التاريخ')}
+                      {T('عنوان «السيد»', invDesign.labels?.customer || '', (v) => setDzIn('labels', 'customer', v), 'السيد')}
+                      {T('عنوان «المندوب»', invDesign.labels?.rep || '', (v) => setDzIn('labels', 'rep', v), 'المندوب')}
+                      {T('عنوان «الملاحظات»', invDesign.labels?.notes || '', (v) => setDzIn('labels', 'notes', v), 'الملاحظات')}
+                      {T('عنوان «بصمة التحقق»', invDesign.labels?.sealCode || '', (v) => setDzIn('labels', 'sealCode', v), 'بصمة التحقق')}
+                      {T('توقيع المستلم', invDesign.signReceiver || '', (v) => setDz({ signReceiver: v }), 'توقيع المستلم')}
+                      {T('توقيع البائع', invDesign.signSeller || '', (v) => setDz({ signSeller: v }), 'توقيع البائع')}
+                    </div>
+                    <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">عناوين أعمدة الجدول (اتركها فارغة للافتراضي)</div>
+                    <div className="grid sm:grid-cols-4 gap-2">
+                      {([['name', 'اسم المادة'], ['notes', 'الملاحظات'], ['qty', 'العدد'], ['price', 'السعر'], ['discount', 'الخصم'], ['gift', 'هدية'], ['amount', 'المبلغ']] as [string, string][]).map(([f, ph]) => (
+                        <React.Fragment key={f}>{T(ph, invDesign.cols?.[f] || '', (v) => setDzIn('cols', f, v), ph)}</React.Fragment>))}
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">ترتيب الأقسام (استعمل الأسهم للتحريك)</div>
+                      {ord.map((id, i) => (
+                        <div key={id} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold">
+                          <span className="flex-1">{i + 1}. {nm[id]}</span>
+                          <button type="button" disabled={i === 0} onClick={() => setDz({ order: [ord[1], ord[0]] })} className="px-2 py-0.5 rounded border disabled:opacity-30">▲</button>
+                          <button type="button" disabled={i === 1} onClick={() => setDz({ order: [ord[1], ord[0]] })} className="px-2 py-0.5 rounded border disabled:opacity-30">▼</button>
+                        </div>))}
+                      <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"><input type="checkbox" checked={!!invDesign.swapBottom} onChange={(e) => setDz({ swapBottom: e.target.checked })} className="w-4 h-4 rounded text-emerald-600" />عكس مكان «الملاحظات» و«المجاميع» أسفل القائمة</label>
+                    </div>
+                    <button type="button" onClick={() => setInvDesign({})} className="text-[11px] font-bold text-rose-600 underline">إعادة التصميم إلى الافتراضي (النصوص والإظهار والترتيب)</button>
+                  </>
+                );
+              })()}
+            </div>
+
             <div className="bg-white dark:bg-[#070e1b] p-4 rounded-xl border border-indigo-200 dark:border-slate-700 space-y-3">
               <label className="text-xs font-bold text-slate-800 dark:text-slate-200 block">رأس القائمة (الجزء العلوي)</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2316,6 +2389,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   <option value="hidden">لا يُذكر إطلاقاً (تُضاف الهدية مجاناً ويُخصم مخزونها فقط)</option>
                 </select>
               </div>
+              {([
+                ['promoEffectivePrice', promoEffectivePrice, setPromoEffectivePrice, 'إظهار السعر الفعلي بعد العرض في القائمة والطباعة', 'مثال: 3 إندومي بـ 1000 تظهر «3 × 333» بدل «3 × 500» مع خصم.'],
+                ['showPromoNotes', showPromoNotes, setShowPromoNotes, 'إظهار الخانة الوردية «عروض وخصومات مطبقة» أسفل قائمة البيع', 'العرض يُطبَّق في كل الأحوال، وهذا الخيار يخفي ملخصه فقط.'],
+                ['showOfferChips', showOfferChips, setShowOfferChips, 'إظهار إشارة العرض الصغيرة على المواد (نقطة البيع وفاحص الأسعار)', 'عند الضغط عليها تظهر تفاصيل العرض.'],
+              ] as [string, boolean, (v: boolean) => void, string, string][]).map(([k, v, set, label, hint]) => (
+                <label key={k} className="flex items-start gap-2 cursor-pointer" data-testid={`opt-${k}`}>
+                  <input type="checkbox" checked={v} onChange={(e) => set(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{label}<span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">{hint}</span></span>
+                </label>
+              ))}
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                 في العرض من نوع «2 والتالي مجاني» عند اختيار عدم الذكر يظهر السعر والكمية كما هما والمبلغ النهائي مخفّضاً فقط (مثلاً 3 × 500 = 1000).
                 يسري الاختيار على القوائم الجديدة، ولا يغيّر القوائم المحفوظة سابقاً.

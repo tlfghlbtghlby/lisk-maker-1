@@ -171,7 +171,13 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     return item.unitType === 'carton' && n > 1 ? Math.round((item.unitPrice / n) * 100) / 100 : item.unitPrice;
   };
   // أعمدة العروض والخصومات (تُحدَّد وقت إنشاء القائمة فلا تتغير بتبديل الإعدادات لاحقاً)
-  const showDiscountCol = !isThermal && invoice.showDiscountColumn === true;
+  const dz: any = (settings as any).invoiceDesign || {};
+  const L = dz.labels || {}; const C = dz.cols || {};
+  const orderOf = (id: 'info' | 'table') => { const o: string[] = dz.order && dz.order.length === 2 ? dz.order : ['info', 'table']; return o.indexOf(id) + 1; };
+  const effectivePromo = (settings as any).promoEffectivePrice !== false;
+  const foldsPromo = (i: any) => effectivePromo && !!i.promoLabel && (Number(i.discount) || 0) > 0 && !(Number(i.giftQty) > 0) && !i.isGift;
+  const showDiscountCol = !isThermal && invoice.showDiscountColumn === true
+    && (!effectivePromo || (invoice.items || []).some((i: any) => (Number(i.discount) || 0) > 0 && !foldsPromo(i)));
   const showGiftCol = !isThermal && invoice.showGiftColumn === true;
   const rowNetQty = (item: any) => Math.max(0, item.quantity - (item.returnedQuantity || 0));
   const rowDiscount = (item: any) =>
@@ -181,7 +187,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   // عند عدم ذكر الخصم بعمود مستقل يظهر السعر مخفّضاً مباشرة (للخصم العادي فقط)
   const rowShownPrice = (item: any) => {
     if (item.isGift) return 0;
-    if (item.discount && !item.discountIsOffer && !showDiscountCol && item.quantity) {
+    if (item.discount && (foldsPromo(item) || (!item.discountIsOffer && !showDiscountCol)) && item.quantity) {
       return Math.round((item.unitPrice * item.quantity - item.discount) / item.quantity);
     }
     return item.unitPrice;
@@ -741,7 +747,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                   : 'w-[794px] p-5 pb-6 font-sans text-[10.5px] flex flex-col justify-between'
               }`}
             >
-              <div className="space-y-2">
+              <div className="flex flex-col gap-2">
                 {/* ترويسة الصفحة الأولى فقط */}
                 {page.isFirst && (
                   <>
@@ -769,7 +775,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                         />
                       ) : (
                         <div className="border border-black rounded p-2 relative flex flex-col items-center justify-center text-center">
-                          {!isThermal && (
+                          {!isThermal && dz.showSeals !== false && (
                             <>
                               <div className="absolute right-2 top-1.5">
                                 <StarburstSeal text={settings.headerRightSealText || (settings.enableWholesale ? "جملة" : "تجزئة")} />
@@ -797,19 +803,19 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                     )}
 
                     {/* شريط معلومات الفاتورة */}
-                    {(!isCashier || cashierStyled) && (
-                    <div className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
-                      <div><span>رقم القائمة: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
-                      {invoice.seal && (
+                    {(!isCashier || cashierStyled) && dz.showInfoBar !== false && (
+                    <div style={{ order: orderOf('info') }} className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
+                      <div><span>{L.number || 'رقم القائمة'}: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
+                      {invoice.seal && dz.showSealCode !== false && (
                         <div className="text-[10px]">
-                          <span>بصمة التحقق: </span>
+                          <span>{L.sealCode || 'بصمة التحقق'}: </span>
                           <bdi className="font-mono underline">{invoice.seal.replace(/-/g, '').slice(0, 6)}</bdi>
                         </div>
                       )}
-                      <div><span>التاريخ: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
-                      <div><span>السيد: </span><span className="underline">{invoice.customerName}</span></div>
+                      <div><span>{L.date || 'التاريخ'}: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
+                      <div><span>{L.customer || 'السيد'}: </span><span className="underline">{invoice.customerName}</span></div>
                       {repNameToShow && (
-                        <div><span>المندوب: </span><span className="underline">{repNameToShow}</span></div>
+                        <div><span>{L.rep || 'المندوب'}: </span><span className="underline">{repNameToShow}</span></div>
                       )}
                       {!isThermal && paginatedPages.length > 1 && (
                         <div className="text-[10px] bg-slate-100 px-2 py-0.5 rounded font-mono border border-slate-300">
@@ -832,17 +838,17 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 )}
 
                 {/* جدول المواد */}
-                <div className={`border border-black rounded overflow-hidden ${isCashier ? 'cashier-table' : ''}`}>
+                <div style={{ order: orderOf('table') }} className={`border border-black rounded overflow-hidden ${isCashier ? 'cashier-table' : ''}`}>
                   <table className="w-full text-right border-collapse text-[10px] sm:text-[10.5px]">
                     <thead>
                       <tr className="bg-slate-100 border-b border-black text-black font-black">
                         <th className="py-1 px-0.5 border-l border-black text-center w-6">ت</th>
-                        <th className="py-1 px-1.5 border-l border-black w-[39%]">اسم المادة</th>
+                        <th className="py-1 px-1.5 border-l border-black w-[39%]">{C.name || 'اسم المادة'}</th>
                         {!isThermal && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-14">الملاحظات</th>
+                          <th className="py-1 px-0.5 border-l border-black text-center w-14">{C.notes || 'الملاحظات'}</th>
                         )}
                         {!showCartonCols && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-8">العدد</th>
+                          <th className="py-1 px-0.5 border-l border-black text-center w-8">{C.qty || 'العدد'}</th>
                         )}
                         {showCartonCols && (
                           <>
@@ -856,17 +862,17 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                             <th className="py-1 px-0.5 border-l border-black text-center w-9">تعبئة الكارتون</th>
                           </>
                         )}
-                        <th className="py-1 px-0.5 border-l border-black text-center w-11">السعر</th>
+                        <th className="py-1 px-0.5 border-l border-black text-center w-11">{C.price || 'السعر'}</th>
                         {showDiscountCol && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-10">الخصم</th>
+                          <th className="py-1 px-0.5 border-l border-black text-center w-10">{C.discount || 'الخصم'}</th>
                         )}
                         {showGiftCol && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-9">هدية</th>
+                          <th className="py-1 px-0.5 border-l border-black text-center w-9">{C.gift || 'هدية'}</th>
                         )}
                         {showPiecePrice && (
                           <th className="py-1 px-0.5 border-l border-black text-center w-11">سعر القطعة</th>
                         )}
-                        <th className="py-1 px-0.5 text-center w-12">المبلغ</th>
+                        <th className="py-1 px-0.5 text-center w-12">{C.amount || 'المبلغ'}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -927,7 +933,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                             </td>
                             {showDiscountCol && (
                               <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                {!item.isGift && !item.discountIsOffer && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-'}
+                                {!item.isGift && !item.discountIsOffer && !foldsPromo(item) && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-'}
                               </td>
                             )}
                             {showGiftCol && (
@@ -954,11 +960,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
               {/* أسفل الفاتورة لـ A4 / A5 */}
               {page.isLast && !isThermal && (
                 <div className="space-y-3 pt-4 mt-auto">
-                  <div className="flex justify-between items-start gap-3">
+                  <div className={`flex justify-between items-start gap-3 ${dz.swapBottom ? 'flex-row-reverse' : ''}`}>
                     <div className="text-[10px] text-slate-700 flex-1 space-y-1">
                       {invoice.notes && (
                         <div className="border border-black rounded p-1.5 bg-slate-50 font-bold leading-relaxed">
-                          <span className="text-black font-black">الملاحظات: </span>
+                          <span className="text-black font-black">{L.notes || 'الملاحظات'}: </span>
                           <span>{invoice.notes}</span>
                         </div>
                       )}
@@ -983,10 +989,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                     </div>
                   </div>
 
+                  {dz.showSignatures !== false && (
                   <div className="flex justify-between pt-2 px-6 text-[10.5px] font-bold border-t border-black/40">
-                    <div>توقيع المستلم: .....................</div>
-                    <div>توقيع البائع: .....................</div>
+                    <div>{dz.signReceiver || 'توقيع المستلم'}: .....................</div>
+                    <div>{dz.signSeller || 'توقيع البائع'}: .....................</div>
                   </div>
+                  )}
                   <PromoFooter />
                 </div>
               )}

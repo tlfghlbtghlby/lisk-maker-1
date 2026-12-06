@@ -210,7 +210,7 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
               </div>
 
               {/* Wholesale / Retail Badges */}
-              <div className="flex items-center justify-center gap-1.5 mt-2 flex-wrap">
+              <div className={`flex items-center justify-center gap-1.5 mt-2 flex-wrap ${(settings as any).invoiceDesign?.showSeals === false ? 'hidden' : ''}`}>
                 <span className="bg-white text-slate-900 font-extrabold text-[10px] sm:text-xs px-3 py-0.5 rounded-full shadow-xs">
                   {badgeLeft}
                 </span>
