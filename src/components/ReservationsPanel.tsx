@@ -15,7 +15,7 @@ const CARD: Record<string, string> = { new: 'border-amber-300 bg-amber-50/40', a
 const esc = (s: string) => String(s || '');
 const inp = 'w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900';
 
-export default function ReservationsPanel({ owner }: { owner: string }) {
+export default function ReservationsPanel({ owner, inline }: { owner: string; inline?: boolean }) {
   const { products, customers, settings, updateSettings, currentUser, featureOn, applyStockChanges, openReservationInDraft, formatMoney } = useApp() as any;
   const { list, error } = useReservations();
   const [open, setOpen] = useState(false);
@@ -129,7 +129,7 @@ export default function ReservationsPanel({ owner }: { owner: string }) {
 
   return (
     <>
-      <button data-testid="reservations-btn" onClick={() => { setOpen(true); void refreshReservations(); }} className="fixed bottom-4 left-4 z-[80] px-4 py-2.5 rounded-full bg-indigo-600 text-white font-black text-sm shadow-xl flex items-center gap-2 cursor-pointer">
+      <button data-testid="reservations-btn" onClick={() => { setOpen(true); void refreshReservations(); }} className={inline ? "px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-2 cursor-pointer" : "fixed bottom-4 left-4 z-[80] px-4 py-2.5 rounded-full bg-indigo-600 text-white font-black text-sm shadow-xl flex items-center gap-2 cursor-pointer"}>
         📥 الحجوزات{fresh > 0 && <span data-testid="reservations-badge" className="bg-rose-500 rounded-full px-2 text-xs">{fresh}</span>}
       </button>
       {open && (

@@ -22,7 +22,6 @@ import { SuppliersView } from './components/SuppliersView';
 import { ExpensesView } from './components/ExpensesView';
 import { AccountingView } from './components/AccountingView';
 import EmployeesView from './components/EmployeesView';
-import ReservationsPanel from './components/ReservationsPanel';
 import { useCheckerPlus } from './components/CheckerPlusSettings';
 import { startReservations, syncCustomerCodes, setReservationsCloud } from './utils/reservations';
 import { getShopCloudCfg } from './utils/shopCloud';
@@ -664,7 +663,6 @@ const MainContent: React.FC = () => {
           <AccountingView />
         )}
 
-        {plus.on && plus.uid && ['pos', 'customers', 'inventory', 'home'].includes(activeTab) && <ReservationsPanel owner={plus.uid} />}
 
         {activeTab === 'employees' && hasPermission('canAccessSettings') && settings.showStaffTab !== false && featureOn('enableStaff') && (
           <EmployeesView />
