@@ -79,7 +79,7 @@ private fun Thumb(p: Prod, size: Int, version: Int) {
 }
 
 @Composable
-fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit) {
+fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
@@ -150,7 +150,7 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
                         codes.forEach { Text(it, fontSize = 11.sp, color = cs.onSurfaceVariant) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(num(p.price), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                        DiscPrice(p.price, Promo.simpleDiscounted(p.id, p.price, promotions))
                         Text(
                             if (p.stock <= 0.0) "نافدة" else "المخزون ${num(p.stock)}", fontSize = 11.sp,
                             color = if (p.stock <= 0.0) cs.error else cs.onSurfaceVariant,

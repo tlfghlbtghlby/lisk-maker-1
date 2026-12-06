@@ -170,7 +170,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 results.forEach { p ->
                     Row(Modifier.fillMaxWidth().clickable { add(p) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(p.name, Modifier.weight(1f), fontSize = 13.sp, color = cs.onSurface, maxLines = 1)
-                        Text(money(priceFor(p, ptype)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+                        DiscPrice(priceFor(p, ptype), Promo.simpleDiscounted(p.id, priceFor(p, ptype), sm?.settingsRaw?.optJSONArray("promotions")), 13)
                     }
                 }
             }

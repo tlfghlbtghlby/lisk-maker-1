@@ -2,6 +2,8 @@ package com.mufakir.nativeapp
 
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 
 /** نقل حرفي لـ applyPromotions في src/utils/promotions.ts (العروض والخصومات على السلة). */
 object Promo {
@@ -192,5 +194,33 @@ object Promo {
         return Res(all, discountTotal,
             discountDisplay == "column" && items.any { it.d("discount") > 0 && !it.optBoolean("discountIsOffer", false) },
             offerDisplay == "gift_column" && all.any { it.d("giftQty") > 0 }, notes)
+    }
+
+    /** سعر القطعة بعد «الخصم الطبيعي» (نوع discount) أو null إن لم يوجد. */
+    fun simpleDiscounted(productId: String, price: Double, promotions: JSONArray?): Double? {
+        if (promotions == null || !(price > 0)) return null
+        var d = 0.0; var any = false
+        for (i in 0 until promotions.length()) {
+            val p = promotions.optJSONObject(i) ?: continue
+            if (p.optString("kind") != "discount" || promoStatus(p) != "running" || !ids(p).contains(productId)) continue
+            val v = Math.max(0.0, p.d("discountValue")); any = true
+            d += if (p.optString("discountType") == "percent") Math.round(price * Math.min(100.0, v) / 100).toDouble() else v
+        }
+        val out = Math.max(0.0, price - d)
+        return if (any && out < price) out else null
+    }
+}
+
+/** السعر مع الخصم الطبيعي: القديم مشطوب والجديد بارز. */
+@androidx.compose.runtime.Composable
+fun DiscPrice(price: Double, disc: Double?, size: Int = 14) {
+    val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    val f = { v: Double -> java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v)) }
+    if (disc == null) { androidx.compose.material3.Text(f(price), fontSize = size.toFloat().let { androidx.compose.ui.unit.TextUnit(it, androidx.compose.ui.unit.TextUnitType.Sp) }, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = cs.onSurface); return }
+    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.Text(f(price), fontSize = androidx.compose.ui.unit.TextUnit((size - 3).toFloat(), androidx.compose.ui.unit.TextUnitType.Sp), color = cs.onSurfaceVariant,
+            style = androidx.compose.ui.text.TextStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough))
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.size(6.dp))
+        androidx.compose.material3.Text(f(disc), fontSize = androidx.compose.ui.unit.TextUnit(size.toFloat(), androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = cs.error)
     }
 }
