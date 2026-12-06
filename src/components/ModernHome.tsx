@@ -19,7 +19,7 @@ interface Tile {
 
 // الشاشة الرئيسية للوضع العصري: مربعات كبيرة بأيقونات ملوّنة (كلها مضمَّنة في البرنامج).
 export default function ModernHome({ onSelectTab, variant }: { onSelectTab: (tab: TabType) => void; variant?: 'desk' }) {
-  const { products, customers, settings, hasPermission, storeFeatures, activeShift } = useApp() as any;
+  const { products, customers, settings, hasPermission, storeFeatures, activeShift, featureOn } = useApp() as any;
   const [menu, setMenu] = useState<{ x: number; y: number; tile: Tile } | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
 
@@ -38,12 +38,12 @@ export default function ModernHome({ onSelectTab, variant }: { onSelectTab: (tab
   const tiles: Tile[] = [
     { id: 'pos', label: 'البيع السريع', sub: 'بدء قائمة جديدة', icon: <ShoppingCart />, grad: 'from-orange-400 to-rose-500', permitted: hasPermission('canSell') },
     { id: 'inventory', label: 'المخزن', sub: 'الجرد والمواد', icon: <Boxes />, grad: 'from-amber-400 to-orange-500', badge: lowStock > 0 ? `${lowStock} ناقص` : undefined, badgeTone: 'bg-rose-500', permitted: hasPermission('canAccessInventory') },
-    { id: 'suppliers', label: 'المشتريات', sub: 'الموردون والطلبات', icon: <Truck />, grad: 'from-emerald-400 to-teal-600', permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') },
+    { id: 'suppliers', label: 'المشتريات', sub: 'الموردون والطلبات', icon: <Truck />, grad: 'from-emerald-400 to-teal-600', permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && settings.showSuppliersTab !== false },
     { id: 'customers', label: 'الديون', sub: 'سجل العملاء', icon: <Users />, grad: 'from-yellow-400 to-amber-600', badge: debtors > 0 ? `${debtors} مدين` : undefined, badgeTone: 'bg-amber-600', permitted: hasPermission('canViewCustomers') },
     { id: 'reports', label: 'التقارير', sub: 'الأرباح والتحليل', icon: <BarChart3 />, grad: 'from-sky-400 to-indigo-600', permitted: hasPermission('canViewReports') },
     { id: 'invoices', label: 'الفواتير', sub: 'سجل القوائم', icon: <FileText />, grad: 'from-violet-400 to-purple-600', permitted: hasPermission('canViewInvoices') },
     { id: 'shifts', label: 'الشفتات', sub: activeShift ? 'شفت جارٍ الآن' : 'فتح وإنهاء الشفت', icon: <Clock />, grad: 'from-cyan-400 to-blue-600', badge: activeShift ? 'جارٍ' : undefined, badgeTone: 'bg-emerald-500', permitted: shiftsOk },
-    { id: 'accounting', label: 'المحاسبة', sub: 'قيود وميزان وقوائم', icon: <BookOpen />, grad: 'from-teal-400 to-emerald-600', permitted: hasPermission('canViewReports') },
+    { id: 'accounting', label: 'المحاسبة', sub: 'قيود وميزان وقوائم', icon: <BookOpen />, grad: 'from-teal-400 to-emerald-600', permitted: hasPermission('canViewReports') && settings.showAccountingTab !== false && featureOn('enableAccounting') },
     { id: 'expenses', label: 'المصروفات', sub: 'يدوية وثابتة', icon: <Wallet />, grad: 'from-rose-400 to-pink-600', permitted: hasPermission('canViewReports') && settings.showExpensesTab !== false },
     { id: 'offers', label: 'العروض', sub: 'الخصومات والعروض', icon: <Tag />, grad: 'from-fuchsia-400 to-pink-600', permitted: hasPermission('canAccessInventory') },
     { id: 'sales-reps', label: 'المندوبون', sub: 'المبيعات والأرباح', icon: <Briefcase />, grad: 'from-indigo-400 to-blue-700', permitted: repsOk },
