@@ -17,7 +17,25 @@ interface NavigationProps {
   onToggleCollapse?: () => void;
 }
 
-export function useNavItems() {
+/** الخانات التي يمكن إخفاؤها بخيار قديم (يبقى معمولاً به) */
+const LEGACY_HIDE: Record<string, string> = { suppliers: 'showSuppliersTab', expenses: 'showExpensesTab', accounting: 'showAccountingTab', employees: 'showStaffTab', 'staff-attendance': 'showStaffTab' };
+/** هل أخفى صاحب المتجر هذه الخانة من الإعدادات؟ (الإعدادات لا تُخفى أبداً) */
+export function navUserHidden(settings: any, id: string): boolean {
+  if (id === 'settings') return false;
+  const legacy = LEGACY_HIDE[id];
+  if (legacy && settings?.[legacy] === false) return true;
+  return Array.isArray(settings?.navHidden) && settings.navHidden.includes(id);
+}
+/** ترتيب الخانات حسب ما حدده صاحب المتجر في الإعدادات (الجديد يبقى في مكانه الافتراضي) */
+export function navSort<T extends { id: string }>(settings: any, list: T[]): T[] {
+  const order: string[] = Array.isArray(settings?.navOrder) ? settings.navOrder : [];
+  if (!order.length) return list;
+  const idx = (id: string) => { const i = order.indexOf(id); return i < 0 ? 1000 + list.findIndex((x) => x.id === id) : i; };
+  return [...list].sort((a, b) => idx(a.id) - idx(b.id));
+}
+
+/** عناصر التبويبات الظاهرة (بعد الصلاحيات وإعدادات الإخفاء) — تُستخدم في الشريط العلوي والجانبي وشريط التحكم العصري */
+export function useNavItems(opts?: { includeHidden?: boolean }) {
   const { 
     products, 
     invoices, 
@@ -92,7 +110,7 @@ export function useNavItems() {
       icon: <Truck className="w-4 h-4" />,
       badge: (settings.suppliers || []).length || undefined,
       badgeColor: 'text-indigo-700 bg-indigo-50 font-bold',
-      permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && settings.showSuppliersTab !== false,
+      permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers'),
     },
     {
       id: 'invoices',
@@ -108,25 +126,25 @@ export function useNavItems() {
       icon: <Wallet className="w-4 h-4" />,
       badge: (settings.expenses || []).length || undefined,
       badgeColor: 'text-rose-700 bg-rose-50 font-bold',
-      permitted: hasPermission('canViewReports') && settings.showExpensesTab !== false,
+      permitted: hasPermission('canViewReports'),
     },
     {
       id: 'accounting',
       label: 'المحاسبة',
       icon: <BookOpen className="w-4 h-4" />,
-      permitted: hasPermission('canViewReports') && settings.showAccountingTab !== false && accountingOn,
+      permitted: hasPermission('canViewReports') && accountingOn,
     },
     {
       id: 'employees',
       label: 'الموظفون',
       icon: <Users className="w-4 h-4" />,
-      permitted: hasPermission('canAccessSettings') && settings.showStaffTab !== false && featureOn('enableStaff'),
+      permitted: hasPermission('canAccessSettings') && featureOn('enableStaff'),
     },
     {
       id: 'staff-attendance',
       label: 'حضور الموظفين',
       icon: <Clock className="w-4 h-4" />,
-      permitted: settings.showStaffTab !== false && featureOn('enableStaff'),
+      permitted: featureOn('enableStaff'),
     },
     {
       id: 'offers',
@@ -174,7 +192,8 @@ export function useNavItems() {
     },
   ];
 
-  return allNavItems.filter((item) => item.permitted);
+  const list = navSort(settings, allNavItems.filter((item) => item.permitted)).map((item) => ({ ...item, hidden: navUserHidden(settings, item.id) }));
+  return opts?.includeHidden ? list : list.filter((item) => !item.hidden);
 }
 
 export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, variant = 'tabs', collapsed = false, onToggleCollapse }) => {

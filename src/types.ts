@@ -767,6 +767,10 @@ export interface StoreSettings {
   checkerPlus?: boolean;
   /** القارئ المتقدم: إظهار التصنيفات للزبون (المواد تظهر بعد اختيار تصنيف) */
   checkerShowCategories?: boolean;
+  /** ترتيب خانات التنقل (معرّفات) — يُطبَّق على كل الأوضاع */
+  navOrder?: string[];
+  /** خانات التنقل المخفية */
+  navHidden?: string[];
   /** خريطة معرّف المادة ← file_id صورتها على تليجرام */
   tgImageMap?: Record<string, string>;
   /** شركات التوصيل (للحجوزات) */
