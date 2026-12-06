@@ -131,6 +131,13 @@ export function deriveAutoEntries(inp: AccountingInput): JournalEntry[] {
       { accountId: e.toCash === false ? 'bank' : 'cash', debit: Number(e.amount) || 0, credit: 0 }, { accountId: 'inc:' + (e.category || 'عام'), debit: 0, credit: Number(e.amount) || 0 },
     ]);
   }
+  for (const r of ((st.accounting?.payrolls || []) as any[])) {
+    const net = Number(r.net) || 0, paid = Math.min(Number(r.paid) || 0, net);
+    push(r.date, `رواتب شهر ${r.month}`, 'payroll', String(r.id), [
+      { accountId: 'exp:رواتب', debit: net, credit: 0 }, { accountId: 'cash', debit: 0, credit: paid }, { accountId: 'sal', debit: 0, credit: net - paid }]);
+    (r.later || []).forEach((x: any, k: number) => push(x.date, `تسديد متبقي رواتب ${r.month}`, 'payrolllater', `${r.id}:${k}`, [
+      { accountId: 'sal', debit: Number(x.amount) || 0, credit: 0 }, { accountId: 'cash', debit: 0, credit: Number(x.amount) || 0 }]));
+  }
   // بضاعة أول المدة: يجعل رصيد المخزون في الدفاتر مطابقاً لقيمة المخزن الفعلية بسعر التكلفة (فرق مطابقة تلقائي)
   if (st.accounting?.autoOpeningStock !== false && (inp.products || []).length) {
     const physical = r3((inp.products || []).reduce((sum: number, pr: any) => sum + (Number(pr.costPrice) || 0) * (Number(pr.quantity) || 0), 0));

@@ -4,16 +4,18 @@ import { useApp } from '../context/AppContext';
 import type { Account, AccountType, JournalEntry, JournalLine } from '../types';
 import { ACCOUNT_TYPE_LABEL, buildAccounts, computeBalances, deriveAutoEntries, entryTotals, isDebitNature } from '../utils/accounting';
 
-type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements';
+type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements' | 'payroll' | 'installments' | 'currency';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'coa', label: 'دليل الحسابات' }, { id: 'journal', label: 'القيود اليومية' }, { id: 'vouchers', label: 'سندات القبض والصرف' },
   { id: 'ledger', label: 'كشف حساب' }, { id: 'trial', label: 'ميزان المراجعة' }, { id: 'statements', label: 'القوائم المالية' },
+  { id: 'payroll', label: 'الرواتب' }, { id: 'installments', label: 'الأقساط' }, { id: 'currency', label: 'العملات' },
 ];
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => 'je_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 export const AccountingView: React.FC = () => {
-  const { settings, updateSettings, invoices, payments, products, formatMoney } = useApp() as any;
+  const { settings, updateSettings, invoices, payments, products, customers, recordPayment, formatMoney: fm0 } = useApp() as any;
+  const [dispCur, setDispCur] = useState(false);
   const acc = settings.accounting || {};
   const [tab, setTab] = useState<Tab>('coa');
   const [from, setFrom] = useState('');
@@ -27,7 +29,8 @@ export const AccountingView: React.FC = () => {
   const accounts: Account[] = useMemo(() => buildAccounts(acc.accounts, all), [acc.accounts, all]);
   const byId = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
   const bal = useMemo(() => computeBalances(all, accounts, from, to), [all, accounts, from, to]);
-  const m = (n: number) => formatMoney(n);
+  const cur = acc.currency as { code: string; symbol: string; rate: number } | undefined;
+  const m = (n: number) => (dispCur && cur && cur.rate > 0) ? `${(n / cur.rate).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${cur.symbol}` : fm0(n);
   const save = (patch: any) => updateSettings({ accounting: { ...acc, ...patch } });
   const postable = accounts.filter(a => !a.isGroup);
   const nameOf = (id: string) => { const a = byId.get(id); return a ? `${a.code} ${a.name}` : id; };
@@ -106,13 +109,14 @@ export const AccountingView: React.FC = () => {
   );
 
   /* ===== السندات ===== */
-  const [vk, setVk] = useState<'receipt' | 'payment'>('receipt'); const [vd, setVd] = useState(today()); const [vacc, setVacc] = useState('inc:عام'); const [vbox, setVbox] = useState('cash'); const [vamt, setVamt] = useState(''); const [vdesc, setVdesc] = useState('');
+  const [vk, setVk] = useState<'receipt' | 'payment'>('receipt'); const [vd, setVd] = useState(today()); const [vacc, setVacc] = useState('inc:عام'); const [vbox, setVbox] = useState('cash'); const [vamt, setVamt] = useState(''); const [vdesc, setVdesc] = useState(''); const [vcur, setVcur] = useState(false);
   const vouchers = manual.filter(e => e.kind === 'receipt' || e.kind === 'payment');
   const addVoucher = () => {
-    const a = Number(vamt); if (!(a > 0)) return;
+    let a = Number(vamt); if (!(a > 0)) return;
+    const foreign = vcur && cur && cur.rate > 0; const orig = a; if (foreign) a = Math.round(a * cur!.rate * 1000) / 1000;
     const seq = (acc.seq || 0) + 1;
     const lines: JournalLine[] = vk === 'receipt' ? [{ accountId: vbox, debit: a, credit: 0 }, { accountId: vacc, debit: 0, credit: a }] : [{ accountId: vacc, debit: a, credit: 0 }, { accountId: vbox, debit: 0, credit: a }];
-    save({ seq, entries: [...manual, { id: uid(), date: vd, description: vdesc || (vk === 'receipt' ? 'سند قبض' : 'سند صرف'), kind: vk, number: (vk === 'receipt' ? 'قب-' : 'صر-') + seq, lines, createdAt: new Date().toISOString() }] });
+    save({ seq, entries: [...manual, { id: uid(), date: vd, description: (vdesc || (vk === 'receipt' ? 'سند قبض' : 'سند صرف')) + (foreign ? ` (${orig} ${cur!.symbol} × ${cur!.rate})` : ''), kind: vk, number: (vk === 'receipt' ? 'قب-' : 'صر-') + seq, lines, createdAt: new Date().toISOString() }] });
     setVamt(''); setVdesc('');
   };
   const Vouchers = (
@@ -120,7 +124,7 @@ export const AccountingView: React.FC = () => {
       <div className="bg-slate-50 p-3 rounded-xl border grid sm:grid-cols-2 gap-2">
         <div className="flex gap-2 sm:col-span-2">{(['receipt', 'payment'] as const).map(k => <button key={k} onClick={() => { setVk(k); setVacc(k === 'receipt' ? 'inc:عام' : 'exp:عام'); }} className={`px-4 py-1.5 rounded-lg text-sm font-bold ${vk === k ? 'bg-emerald-600 text-white' : 'bg-white border'}`}>{k === 'receipt' ? 'سند قبض' : 'سند صرف'}</button>)}</div>
         <input type="date" value={vd} onChange={e => setVd(e.target.value)} className="px-2 py-1.5 border rounded-lg text-sm" />
-        <input type="number" min="0" value={vamt} onChange={e => setVamt(e.target.value)} placeholder="المبلغ" className="px-2 py-1.5 border rounded-lg text-sm" />
+        <div className="flex gap-1"><input type="number" min="0" value={vamt} onChange={e => setVamt(e.target.value)} placeholder="المبلغ" className="flex-1 min-w-0 px-2 py-1.5 border rounded-lg text-sm" />{cur && cur.rate > 0 && <select value={vcur ? 'f' : 'd'} onChange={e => setVcur(e.target.value === 'f')} className="px-2 border rounded-lg text-sm"><option value="d">دينار</option><option value="f">{cur.symbol}</option></select>}</div>
         <label className="text-xs">{vk === 'receipt' ? 'يُقبض في' : 'يُصرف من'}<select value={vbox} onChange={e => setVbox(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm"><option value="cash">الصندوق</option><option value="bank">البنك</option></select></label>
         <label className="text-xs">{vk === 'receipt' ? 'من حساب (مصدر القبض)' : 'إلى حساب (وجهة الصرف)'}<select value={vacc} onChange={e => setVacc(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm">{postable.filter(a => a.id !== vbox).map(a => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
         <input value={vdesc} onChange={e => setVdesc(e.target.value)} placeholder="البيان" className="sm:col-span-2 px-2 py-1.5 border rounded-lg text-sm" />
@@ -189,6 +193,92 @@ export const AccountingView: React.FC = () => {
     </div>
   );
 
+
+  /* ===== الرواتب ===== */
+  const emps = (acc.employees || []) as any[]; const runs = (acc.payrolls || []) as any[];
+  const [ne, setNe] = useState({ name: '', salary: '' });
+  const [pm, setPm] = useState(today().slice(0, 7)); const [adj, setAdj] = useState<Record<string, { bonus: string; ded: string }>>({}); const [paidNow, setPaidNow] = useState(true);
+  const draft = emps.filter(e => e.active !== false).map(e => { const a = adj[e.id] || { bonus: '', ded: '' }; const bonus = Number(a.bonus) || 0, deduction = Number(a.ded) || 0; return { empId: e.id, name: e.name, base: Number(e.salary) || 0, bonus, deduction, net: Math.max(0, (Number(e.salary) || 0) + bonus - deduction) }; });
+  const draftNet = draft.reduce((x, l) => x + l.net, 0);
+  const Payroll = (
+    <div className="space-y-4">
+      <div className="bg-slate-50 p-3 rounded-xl border flex flex-wrap gap-2 items-end">
+        <input value={ne.name} onChange={e => setNe({ ...ne, name: e.target.value })} placeholder="اسم الموظف" className="flex-1 min-w-40 px-2 py-1.5 border rounded-lg text-sm" />
+        <input type="number" value={ne.salary} onChange={e => setNe({ ...ne, salary: e.target.value })} placeholder="الراتب الشهري" className="w-36 px-2 py-1.5 border rounded-lg text-sm" />
+        <button onClick={() => { if (!ne.name.trim()) return; save({ employees: [...emps, { id: 'emp_' + Date.now().toString(36), name: ne.name.trim(), salary: Number(ne.salary) || 0, active: true }] }); setNe({ name: '', salary: '' }); }} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-bold">إضافة موظف</button>
+      </div>
+      {emps.length > 0 && <div className="bg-white border rounded-xl p-3 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap"><b className="text-sm">صرف رواتب شهر</b><input type="month" value={pm} onChange={e => setPm(e.target.value)} className="px-2 py-1 border rounded-lg text-sm" />
+          <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={paidNow} onChange={e => setPaidNow(e.target.checked)} />تُدفع الآن من الصندوق</label></div>
+        <table className="w-full text-sm text-right"><thead className="text-xs bg-slate-100"><tr><th className="p-2">الموظف</th><th className="p-2">الراتب</th><th className="p-2">مكافأة</th><th className="p-2">خصم/سلفة</th><th className="p-2">الصافي</th><th /></tr></thead>
+          <tbody>{draft.map(l => <tr key={l.empId} className="border-t"><td className="p-2">{l.name}</td><td className="p-2">{m(l.base)}</td>
+            <td className="p-2"><input type="number" value={adj[l.empId]?.bonus || ''} onChange={e => setAdj({ ...adj, [l.empId]: { bonus: e.target.value, ded: adj[l.empId]?.ded || '' } })} className="w-24 px-1 py-1 border rounded" /></td>
+            <td className="p-2"><input type="number" value={adj[l.empId]?.ded || ''} onChange={e => setAdj({ ...adj, [l.empId]: { ded: e.target.value, bonus: adj[l.empId]?.bonus || '' } })} className="w-24 px-1 py-1 border rounded" /></td>
+            <td className="p-2 font-bold">{m(l.net)}</td>
+            <td className="p-2"><button onClick={() => { if (confirm('حذف الموظف؟')) save({ employees: emps.filter(e => e.id !== l.empId) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button></td></tr>)}</tbody></table>
+        <div className="flex items-center justify-between"><b>إجمالي الصافي: {m(draftNet)}</b>
+          <button onClick={() => { if (runs.some(r => r.month === pm) && !confirm('تم صرف رواتب هذا الشهر سابقاً. متابعة؟')) return; save({ payrolls: [...runs, { id: 'pr_' + Date.now().toString(36), month: pm, date: today(), lines: draft, net: draftNet, paid: paidNow ? draftNet : 0 }] }); setAdj({}); }} className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold text-sm">تسجيل رواتب الشهر</button></div>
+      </div>}
+      <table className="w-full text-sm text-right bg-white rounded-xl border overflow-hidden"><thead className="bg-slate-100 text-xs"><tr><th className="p-2">الشهر</th><th className="p-2">الصافي</th><th className="p-2">المدفوع</th><th className="p-2">المتبقي</th><th /></tr></thead>
+        <tbody>{[...runs].reverse().map(r => { const paid = (Number(r.paid) || 0) + (r.later || []).reduce((x: number, y: any) => x + y.amount, 0); const rest = r.net - paid; return (
+          <tr key={r.id} className="border-t"><td className="p-2 font-bold">{r.month}</td><td className="p-2">{m(r.net)}</td><td className="p-2">{m(paid)}</td><td className="p-2 text-rose-700 font-bold">{rest > 0 ? m(rest) : '—'}</td>
+            <td className="p-2 flex gap-2">{rest > 0 && <button onClick={() => { const v = Number(prompt('مبلغ التسديد', String(rest))); if (v > 0 && v <= rest + 0.001) save({ payrolls: runs.map(x => x.id === r.id ? { ...x, later: [...(x.later || []), { date: today(), amount: v }] } : x) }); }} className="text-xs font-bold text-emerald-700">تسديد</button>}
+              <button onClick={() => { if (confirm('حذف سجل الرواتب؟')) save({ payrolls: runs.filter(x => x.id !== r.id) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button></td></tr>); })}
+          {!runs.length && <tr><td colSpan={5} className="p-6 text-center text-slate-400">لا توجد رواتب مسجلة</td></tr>}</tbody></table>
+    </div>
+  );
+
+  /* ===== الأقساط ===== */
+  const plans = (acc.plans || []) as any[];
+  const [pc, setPc] = useState(''); const [ptotal, setPtotal] = useState(''); const [pcount, setPcount] = useState('6'); const [pstart, setPstart] = useState(today()); const [pdays, setPdays] = useState('30');
+  const custSel = (customers || []).find((c: any) => c.id === pc);
+  const addPlan = () => {
+    const total = Number(ptotal) || Number(custSel?.totalDebt) || 0, n = Math.max(1, Math.floor(Number(pcount) || 0)); if (!custSel || !(total > 0)) return;
+    const each = Math.floor((total / n) * 1000) / 1000; const items = Array.from({ length: n }, (_, i) => { const d = new Date(pstart); d.setDate(d.getDate() + i * (Number(pdays) || 30)); return { n: i + 1, due: d.toISOString().slice(0, 10), amount: i === n - 1 ? Math.round((total - each * (n - 1)) * 1000) / 1000 : each }; });
+    save({ plans: [...plans, { id: 'pl_' + Date.now().toString(36), customerId: custSel.id, customerName: custSel.name, total, count: n, startDate: pstart, everyDays: Number(pdays) || 30, items, createdAt: new Date().toISOString() }] }); setPtotal('');
+  };
+  const payInst = (pl: any, it: any) => {
+    if (!confirm(`استلام القسط ${it.n} بمبلغ ${m(it.amount)} من ${pl.customerName}؟ سيُخصم من دينه.`)) return;
+    recordPayment(pl.customerId, it.amount, `قسط ${it.n}/${pl.count}`);
+    save({ plans: plans.map(x => x.id === pl.id ? { ...x, items: x.items.map((y: any) => y.n === it.n ? { ...y, paidAt: today() } : y) } : x) });
+  };
+  const Installments = (
+    <div className="space-y-4">
+      <div className="bg-slate-50 p-3 rounded-xl border grid sm:grid-cols-3 gap-2 items-end">
+        <label className="text-xs sm:col-span-3">الزبون<select value={pc} onChange={e => { setPc(e.target.value); const c = (customers || []).find((x: any) => x.id === e.target.value); setPtotal(c?.totalDebt ? String(c.totalDebt) : ''); }} className="w-full px-2 py-1.5 border rounded-lg text-sm"><option value="">— اختر زبوناً مديناً —</option>{(customers || []).filter((c: any) => (c.totalDebt || 0) > 0).map((c: any) => <option key={c.id} value={c.id}>{c.name} — {fm0(c.totalDebt)}</option>)}</select></label>
+        <label className="text-xs">المبلغ المقسَّط<input type="number" value={ptotal} onChange={e => setPtotal(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
+        <label className="text-xs">عدد الأقساط<input type="number" min="1" value={pcount} onChange={e => setPcount(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
+        <label className="text-xs">كل (يوم)<input type="number" min="1" value={pdays} onChange={e => setPdays(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
+        <label className="text-xs">أول استحقاق<input type="date" value={pstart} onChange={e => setPstart(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
+        <button onClick={addPlan} className="sm:col-span-2 px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold text-sm">إنشاء خطة أقساط</button>
+      </div>
+      {plans.map(pl => { const paid = pl.items.filter((i: any) => i.paidAt).reduce((x: number, i: any) => x + i.amount, 0); return (
+        <div key={pl.id} className="bg-white border rounded-xl p-3 text-sm">
+          <div className="flex justify-between mb-2"><b>{pl.customerName} — {m(pl.total)} على {pl.count} قسط</b><span className="flex gap-3 items-center text-xs">المسدد {m(paid)}<button onClick={() => { if (confirm('حذف الخطة؟ (المبالغ المستلمة تبقى في سجل السداد)')) save({ plans: plans.filter(x => x.id !== pl.id) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button></span></div>
+          <div className="flex flex-wrap gap-2">{pl.items.map((it: any) => { const late = !it.paidAt && it.due < today(); return (
+            <button key={it.n} disabled={!!it.paidAt} onClick={() => payInst(pl, it)} className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold text-right ${it.paidAt ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : late ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-slate-50 border-slate-200'}`}>
+              <div>قسط {it.n} · {m(it.amount)}</div><div className="font-normal">{it.paidAt ? '✓ مسدد ' + it.paidAt : (late ? 'متأخر · ' : '') + it.due}</div></button>); })}</div>
+        </div>); })}
+      {!plans.length && <p className="text-center text-slate-400 text-sm p-6">لا توجد خطط أقساط</p>}
+    </div>
+  );
+
+  /* ===== العملات ===== */
+  const [cc, setCc] = useState({ code: cur?.code || 'USD', symbol: cur?.symbol || '$', rate: String(cur?.rate || 1500) });
+  const Currency = (
+    <div className="space-y-3 max-w-md">
+      <p className="text-sm text-slate-600">عملة البرنامج الأساسية هي الدينار. أضف عملة ثانية بسعر صرف (كم ديناراً يساوي 1 منها). تُستعمل في السندات، ويمكن عرض التقارير والقوائم المالية بها.</p>
+      <div className="bg-slate-50 p-3 rounded-xl border grid grid-cols-3 gap-2">
+        <input value={cc.code} onChange={e => setCc({ ...cc, code: e.target.value })} placeholder="الرمز USD" className="px-2 py-1.5 border rounded-lg text-sm" />
+        <input value={cc.symbol} onChange={e => setCc({ ...cc, symbol: e.target.value })} placeholder="العلامة $" className="px-2 py-1.5 border rounded-lg text-sm" />
+        <input type="number" value={cc.rate} onChange={e => setCc({ ...cc, rate: e.target.value })} placeholder="سعر الصرف" className="px-2 py-1.5 border rounded-lg text-sm" />
+        <button onClick={() => { if (Number(cc.rate) > 0) save({ currency: { code: cc.code.trim() || 'USD', symbol: cc.symbol.trim() || '$', rate: Number(cc.rate) } }); }} className="col-span-2 px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold text-sm">حفظ</button>
+        {cur && <button onClick={() => { save({ currency: undefined }); setDispCur(false); }} className="px-3 py-2 rounded-lg border text-rose-700 text-sm">حذف</button>}
+      </div>
+      {cur && <p className="text-sm">1 {cur.symbol} = {fm0(cur.rate)} · صافي الربح الحالي بهذه العملة: <b>{(profit / cur.rate).toLocaleString(undefined, { maximumFractionDigits: 2 })} {cur.symbol}</b></p>}
+    </div>
+  );
+
   return (
     <div className="space-y-4" dir="rtl">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -196,13 +286,14 @@ export const AccountingView: React.FC = () => {
         <div className="flex items-center gap-2 text-xs flex-wrap">
           <label className="flex items-center gap-1">من <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="px-2 py-1 border rounded-lg" /></label>
           <label className="flex items-center gap-1">إلى <input type="date" value={to} onChange={e => setTo(e.target.value)} className="px-2 py-1 border rounded-lg" /></label>
+          {cur && <label className="flex items-center gap-1"><input type="checkbox" checked={dispCur} onChange={e => setDispCur(e.target.checked)} />العرض بـ {cur.symbol}</label>}
           <label className="flex items-center gap-1" title="يجعل رصيد المخزون مطابقاً للمخزن"><input type="checkbox" checked={acc.autoOpeningStock !== false} onChange={e => save({ autoOpeningStock: e.target.checked })} />بضاعة أول المدة تلقائياً</label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={acc.autoPost !== false} onChange={e => save({ autoPost: e.target.checked })} />الترحيل التلقائي</label>
           <button onClick={() => window.print()} className="px-2 py-1 border rounded-lg flex items-center gap-1"><Printer className="w-3.5 h-3.5" />طباعة</button>
         </div>
       </div>
       <div className="flex gap-1.5 flex-wrap no-print">{TABS.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{t.label}</button>)}</div>
-      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}
+      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}{tab === 'payroll' && Payroll}{tab === 'installments' && Installments}{tab === 'currency' && Currency}
     </div>
   );
 };
