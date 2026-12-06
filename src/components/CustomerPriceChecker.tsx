@@ -19,6 +19,8 @@ interface ProductItem {
   offers?: string[];
   offerTag?: string;
   offerPrice?: number;
+  /** الأوفلاين: للمادة صورة على الكمبيوتر */
+  img?: boolean;
 }
 
 interface StockConfig {
@@ -60,6 +62,42 @@ const decodeStoreToken = (raw: string | null | undefined): string => {
 };
 
 const IS_LAN = typeof window !== 'undefined' && !!(window as any).__LAN_PRICE__;
+
+// صورة تقريبية للمادة: بحث في ويكيبيديا من جهاز الزبون مباشرة (لا يمر بسحابة المتجر ولا يُخزَّن منه شيء)؛ تُحفظ نتيجة كل اسم في جهاز الزبون فقط.
+const approxCache = new Map<string, string | null>();
+const cleanQuery = (name: string) => name.replace(/[()\[\]\d.,/×x*+-]+/g, ' ').replace(/(^|\s)(مل|لتر|ل|غم|غرام|جم|كغم|كيلو|كيلوغرام|سم|حبة|علبة|قطعة|كيس|باكيت|كارتون|درزن|عبوة|زجاجة|حجم|كبير|صغير|وسط)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
+async function approxImage(name: string): Promise<string | null> {
+  const q = cleanQuery(name); if (q.length < 2) return null;
+  if (approxCache.has(q)) return approxCache.get(q)!;
+  try { const c = localStorage.getItem('apx:' + q); if (c !== null) { const v = c || null; approxCache.set(q, v); return v; } } catch {}
+  let url: string | null = null;
+  try {
+    const r = await fetch(`https://ar.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=300`);
+    const j = await r.json(); const pages: any[] = Object.values(j?.query?.pages || {}).sort((a: any, b: any) => (a.index || 0) - (b.index || 0));
+    url = pages.find((p: any) => p?.thumbnail?.source)?.thumbnail?.source || null;
+  } catch { return null; } // خطأ شبكة: لا نخزّن الفشل
+  approxCache.set(q, url); try { localStorage.setItem('apx:' + q, url || ''); } catch {}
+  return url;
+}
+
+const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : null);
+  const approx = !lan && !!src;
+  useEffect(() => { if (lan) return; let dead = false; approxImage(item.name).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, lan]);
+  return (
+    <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
+      <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
+        {src ? <img src={src} loading="lazy" alt="" className="w-full h-full object-cover" onError={() => setSrc(null)} /> : <span className="text-2xl opacity-30">🛒</span>}
+        {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
+      </div>
+      <button type="button" onClick={onOpen} className="p-1.5 text-center space-y-0.5">
+        <div className="text-[10px] font-bold text-slate-100 leading-tight line-clamp-2 min-h-[2.2em]">{item.name}</div>
+        <div className="text-[10px] font-black text-emerald-400">{price}</div>
+      </button>
+      {onAdd && <button type="button" onClick={onAdd} className="text-[10px] font-bold bg-emerald-600/80 text-white py-1">+ أضف</button>}
+    </div>
+  );
+};
 
 export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ storeId: initialStoreId }) => {
   // تتبع الهاش المتغير في شريط العنوان
@@ -120,6 +158,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [cartMsg, setCartMsg] = useState<string | null>(null);
   // حجز للمتجر (قارئ الأسعار المتقدم، أونلاين فقط)
   const [plusStore, setPlusStore] = useState<string | null>(null);
+  const [gridOn, setGridOn] = useState(false);
+  const [gridLimit, setGridLimit] = useState(40);
+  const [zoomImg, setZoomImg] = useState<{ src: string; approx: boolean } | null>(null);
   const [rsvName, setRsvName] = useState(() => { try { return localStorage.getItem('rsv_name') || ''; } catch { return ''; } });
   const [rsvPhone, setRsvPhone] = useState(() => { try { return localStorage.getItem('rsv_phone') || ''; } catch { return ''; } });
   const [rsvAddr, setRsvAddr] = useState(() => { try { return localStorage.getItem('rsv_addr') || ''; } catch { return ''; } });
@@ -309,6 +350,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
         const st = foundData.settings || {};
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
+        setGridOn(st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false);
         setPlusStore(srcUrl === SUPABASE_URL && st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {
           mode: st.checkerStockMode === 'count' || st.checkerStockMode === 'colors' ? st.checkerStockMode : 'none',
@@ -404,13 +446,15 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     let stop = false;
     const apply = (j: any) => {
         const list: ProductItem[] = (Array.isArray(j.products) ? j.products : []).map((p: any, i: number) => ({
-          id: String(p.code || i),
+          id: String(p.pid || p.code || i),
+          img: !!p.img,
           name: String(p.name || 'مادة'),
           barcode: String(p.code || ''),
           price: Number(p.retailPrice) || 0,
           offers: Array.isArray(p.offers) ? p.offers : undefined, offerTag: p.offerTag, offerPrice: p.offerPrice,
         }));
         setProducts(list);
+        setGridOn(j.plus === true);
         setStoreName(String(j.storeName || 'المتجر'));
     };
     const load = async () => {
@@ -836,7 +880,22 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           )}
 
           {/* القائمة المنسدلة عند البحث بالاسم */}
-          {!scannedProduct && filteredProducts.length > 0 && (
+          {!scannedProduct && gridOn && (() => {
+            const src = searchTerm.trim() ? filteredProducts : products;
+            return (
+              <div data-testid="product-grid" className="space-y-2">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {src.slice(0, gridLimit).map((item, idx) => (
+                    <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => { setScannedProduct(item); playBeep(); }} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
+                  ))}
+                </div>
+                {src.length > gridLimit && <button type="button" onClick={() => setGridLimit(gridLimit + 40)} className="w-full py-2 text-xs font-bold rounded-xl bg-slate-800 text-slate-200">عرض المزيد ({src.length - gridLimit})</button>}
+                {!src.length && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
+              </div>
+            );
+          })()}
+
+          {!scannedProduct && !gridOn && filteredProducts.length > 0 && (
             <div className="divide-y divide-slate-800/80 max-h-72 overflow-y-auto rounded-xl border border-slate-800/60 bg-[#070d18]">
               {filteredProducts.map((item, idx) => (
                 <div 
@@ -893,6 +952,12 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         </div>
 
       </div>
+
+      {zoomImg && (
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4" onClick={() => setZoomImg(null)}>
+          <div className="relative max-w-full max-h-full"><img src={zoomImg.src} alt="" className="max-w-full max-h-[85vh] rounded-xl" />{zoomImg.approx && <span className="absolute bottom-2 inset-x-0 text-center text-[11px] text-white/80"><span className="bg-black/35 rounded-full px-3 py-1">صورة تقريبية</span></span>}</div>
+        </div>
+      )}
 
       {cartMsg && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-bold shadow-xl">{cartMsg}</div>

@@ -189,6 +189,15 @@ const MainContent: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  // أي المواد لها صورة محلية على الكمبيوتر (تُخدَّم عبر الراوتر للقارئ المتقدم)
+  const [imgIds, setImgIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const el = (window as any).electronAPI || (window as any).electron;
+    if (!plus.on || !el || typeof el.listProductImages !== 'function') { setImgIds(new Set()); return; }
+    let dead = false; const load = () => el.listProductImages().then((l: string[]) => { if (!dead) setImgIds(new Set(l || [])); }).catch(() => {});
+    load(); const t = setInterval(load, 60000); return () => { dead = true; clearInterval(t); };
+  }, [plus.on]);
+
   // مزامنة فورية تلقائية مع سيرفر Electron المحلي عند كل تغيير في المواد أو الإعدادات
   useEffect(() => {
     if (products && products.length > 0) {
@@ -196,7 +205,10 @@ const MainContent: React.FC = () => {
       if (electron && typeof electron.updateLocalCatalog === 'function') {
         electron.updateLocalCatalog({
           storeName: settings?.storeName || 'المتجر',
+          plus: plus.on,
           products: products.map((p: any) => ({
+            pid: p.id,
+            ...(plus.on && imgIds.has(p.id) ? { img: 1 } : {}),
             code: p.barcode || p.code || '',
             name: p.name || '',
             retailPrice: p.retailPrice || p.price || 0,
@@ -206,7 +218,7 @@ const MainContent: React.FC = () => {
         });
       }
     }
-  }, [products, settings?.storeName, settings?.currency, settings?.promotions, settings?.showOfferChips]);
+  }, [products, settings?.storeName, settings?.currency, settings?.promotions, settings?.showOfferChips, plus.on, imgIds]);
 
   // حظر المسارات: إذا كانت الميزة معطلة من السوبر أدمن، يُمنع فتحها ويتم التحويل للبيع فوراً
   useEffect(() => {
