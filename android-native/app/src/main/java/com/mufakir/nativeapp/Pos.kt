@@ -67,7 +67,7 @@ private fun priceFor(p: Prod, type: String): Double = when (type) {
 }
 
 @Composable
-fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, onSold: () -> Unit) {
+fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,6 +120,12 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, onSold: 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
         Text("نقطة البيع", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+        if (session.shiftsOn && activeShiftId == null) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(cs.tertiaryContainer).clickable { onOpenShifts() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("لا يوجد شفت مفتوح — القوائم لن تُربط بشفت", Modifier.weight(1f), fontSize = 12.sp, color = cs.onTertiaryContainer)
+                Text("فتح شفت", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onTertiaryContainer)
+            }
+        }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = q, onValueChange = { q = it; err = null }, singleLine = true,
@@ -196,7 +202,7 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, onSold: 
                     busy = true; err = null; msg = null
                     scope.launch {
                         try {
-                            val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum)
+                            val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId)
                             cart.clear(); discount = ""; paid = ""; customer = null
                             msg = "تم حفظ القائمة $no"
                             onSold()

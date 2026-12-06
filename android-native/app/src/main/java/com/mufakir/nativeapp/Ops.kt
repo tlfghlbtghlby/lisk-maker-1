@@ -12,6 +12,17 @@ import java.util.TimeZone
 internal fun isoNow(): String =
     SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
+/** يحوّل تاريخ ISO (UTC) إلى ميلي ثانية؛ 0 إن تعذّر. */
+internal fun isoMillis(iso: String): Long = try { java.time.Instant.parse(iso).toEpochMilli() } catch (e: Exception) {
+    try { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() } catch (e2: Exception) { 0L }
+}
+
+/** تاريخ ISO بالتوقيت المحلي للهاتف: yyyy-MM-dd HH:mm */
+internal fun localTime(iso: String): String {
+    val ms = isoMillis(iso)
+    return if (ms > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(ms)) else iso.take(16).replace('T', ' ')
+}
+
 private fun r3(v: Double) = Math.round(v * 1000) / 1000.0
 private fun fm(v: Double) = java.text.NumberFormat.getInstance(Locale.US).format(Math.round(v))
 private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

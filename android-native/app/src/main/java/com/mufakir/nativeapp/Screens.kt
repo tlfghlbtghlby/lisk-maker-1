@@ -85,6 +85,14 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     var loading by remember(session.uid) { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
     var sub by remember { mutableStateOf<String?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var activeShift by remember(session.uid) { mutableStateOf(ShiftPrefs.get(ctx, session.uid)) }
+    LaunchedEffect(summary) {
+        val sm = summary
+        val id = ShiftPrefs.get(ctx, session.uid)
+        if (sm != null && id != null && sm.shiftsList.none { it.id == id && it.active }) ShiftPrefs.set(ctx, session.uid, null)
+        activeShift = ShiftPrefs.get(ctx, session.uid)
+    }
     androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
     LaunchedEffect(session.uid, reload) {
         loading = true; loadErr = null
@@ -109,10 +117,10 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { tab = it })
-                1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), onSold = { reload++ })
+                1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ })
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                else -> if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }
@@ -262,7 +270,7 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Section("الحجوزات", Icons.Filled.Inbox),
         Section("المحاسبة", Icons.Filled.Calculate),
         Section("الأرباح والتقارير", Icons.Filled.BarChart),
-        Section("الشفتات", Icons.Filled.Schedule),
+        Section("الشفتات", Icons.Filled.Schedule, "shifts"),
         Section("الموظفون والحضور", Icons.Filled.Badge),
         Section("المندوبون", Icons.Filled.Groups),
         Section("العروض والخصومات", Icons.Filled.LocalOffer),
