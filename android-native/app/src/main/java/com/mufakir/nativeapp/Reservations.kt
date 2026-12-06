@@ -100,7 +100,7 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
     var preview by remember { mutableStateOf<Rsv?>(null) }
     LaunchedEffect(tick) {
         while (true) {
-            try { list = RsvRepo.list(session); err = null } catch (e: Exception) { err = "تعذر جلب الحجوزات: " + (e.message ?: "") }
+            try { list = RsvRepo.list(session); err = null } catch (e: Exception) { err = e.msg }
             delay(30_000)
         }
     }
@@ -120,7 +120,7 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
     fun stock(r: Rsv, sign: Double) = r.items.filter { i -> products.any { it.id == i.id } }.map { it.id to sign * it.qty }
     fun act(r: Rsv, block: suspend () -> Unit) {
         busy = r.id; msg = null
-        scope.launch { try { block() } catch (e: Exception) { msg = "تعذر الاتصال بالسحابة: " + (e.message ?: "") }; busy = ""; tick++ }
+        scope.launch { try { block() } catch (e: Exception) { msg = e.msg }; busy = ""; tick++ }
     }
     suspend fun status(r: Rsv, from: List<String>, to: String): Boolean {
         val ok = RsvRepo.setStatus(session, r.id, from, to)
@@ -340,7 +340,7 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(newComp, { newComp = it }, label = { Text("شركة جديدة") }, singleLine = true, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { val n = newComp.trim(); if (n.isNotEmpty()) scope.launch { try { val c = Ops.addDeliveryCompany(session, n); companies = companies + c; comp = c; newComp = "" } catch (e: Exception) { msg = e.message } } }) { Text("إضافة") }
+                            TextButton(onClick = { val n = newComp.trim(); if (n.isNotEmpty()) scope.launch { try { val c = Ops.addDeliveryCompany(session, n); companies = companies + c; comp = c; newComp = "" } catch (e: Exception) { msg = e.msg } } }) { Text("إضافة") }
                         }
                         OutlinedTextField(emp, { emp = it }, label = { Text("اسم موظف التوصيل") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         if (pastEmps.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

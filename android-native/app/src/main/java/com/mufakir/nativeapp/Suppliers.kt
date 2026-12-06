@@ -182,7 +182,7 @@ fun SuppliersScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
                     Column(horizontalAlignment = Alignment.End) {
                         Text((if (type == "purchase") "" else "−") + sf(if (type == "purchase") t.optDouble("total") else t.optDouble("total")), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text("الرصيد " + sf(bal), fontSize = 11.sp, color = cs.onSurfaceVariant)
-                        if (type == "payment") IconButton(onClick = { scope.launch { try { SupplierRepo.deletePayment(session, t.optString("id")); onChanged() } catch (e: Exception) { err = e.message } } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.error) }
+                        if (type == "payment") IconButton(onClick = { scope.launch { try { SupplierRepo.deletePayment(session, t.optString("id")); onChanged() } catch (e: Exception) { err = e.msg } } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.error) }
                     }
                 }
             }
@@ -214,7 +214,7 @@ fun SuppliersScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
-                    scope.launch { try { SupplierRepo.saveSupplier(session, e?.optString("id"), company, name, phone, address, opening.replace(",", "").toDoubleOrNull() ?: 0.0); close(); onChanged() } catch (x: Exception) { err = x.message }; busy = false }
+                    scope.launch { try { SupplierRepo.saveSupplier(session, e?.optString("id"), company, name, phone, address, opening.replace(",", "").toDoubleOrNull() ?: 0.0); close(); onChanged() } catch (x: Exception) { err = x.msg }; busy = false }
                 }) { Text("حفظ") }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("إلغاء") } },
@@ -279,7 +279,7 @@ fun SuppliersScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
                                 lines.map { Triple(it.first, it.second.toDoubleOrNull() ?: 0.0, it.third.toDoubleOrNull() ?: 0.0) }, updateCost)
                             else SupplierRepo.payment(session, cur.optString("id"), date.trim(), t, notes)
                             mode = ""; onChanged()
-                        } catch (x: Exception) { e2 = x.message ?: "تعذر الحفظ." }
+                        } catch (x: Exception) { e2 = x.msg }
                         busy = false
                     }
                 }) { Text(if (busy) "جارٍ الحفظ…" else "حفظ") }

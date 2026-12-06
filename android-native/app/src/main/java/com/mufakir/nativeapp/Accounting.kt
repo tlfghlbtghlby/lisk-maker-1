@@ -324,7 +324,7 @@ fun AccountingScreen(session: Session, onBack: () -> Unit, onChanged: () -> Unit
     var reload by remember { mutableIntStateOf(0) }
     var tab by remember { mutableStateOf("statements") }
     var period by remember { mutableStateOf("all") }
-    LaunchedEffect(reload) { err = null; try { data = BackupRepo.export(session) } catch (e: Exception) { err = "تعذر قراءة البيانات: " + (e.message ?: "") } }
+    LaunchedEffect(reload) { err = null; try { data = BackupRepo.export(session) } catch (e: Exception) { err = e.msg } }
     val today = todayStr()
     val (from, to) = when (period) { "month" -> today.take(7) + "-01" to today; "year" -> today.take(4) + "-01-01" to today; else -> "" to "" }
 
@@ -336,7 +336,7 @@ fun AccountingScreen(session: Session, onBack: () -> Unit, onChanged: () -> Unit
             Triple(entries, AccEngine.accounts(st, entries), st)
         }
     }
-    fun mutate(block: suspend () -> Unit) { scope.launch { try { block(); reload++; onChanged() } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." } } }
+    fun mutate(block: suspend () -> Unit) { scope.launch { try { block(); reload++; onChanged() } catch (e: Exception) { err = e.msg } } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))

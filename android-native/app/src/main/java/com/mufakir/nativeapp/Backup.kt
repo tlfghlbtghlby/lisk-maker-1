@@ -131,7 +131,7 @@ fun BackupScreen(session: Session, onBack: () -> Unit, onChanged: () -> Unit) {
 
     fun task(label: String, block: suspend () -> String) {
         busy = true; msg = label + "…"
-        scope.launch { msg = try { block() } catch (e: Exception) { "تعذر التنفيذ: " + (e.message ?: "") }; busy = false }
+        scope.launch { msg = try { block() } catch (e: Exception) { e.msg }; busy = false }
     }
 
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u: Uri? ->

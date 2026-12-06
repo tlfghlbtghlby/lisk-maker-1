@@ -134,7 +134,7 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
 
     fun run(block: suspend () -> Unit) {
         busy = true; err = null
-        scope.launch { try { block(); onDone() } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }; busy = false }
+        scope.launch { try { block(); onDone() } catch (e: Exception) { err = e.msg }; busy = false }
     }
     fun send(text: String, wa: Boolean) {
         try {
@@ -264,7 +264,7 @@ private fun AddCustomerDialog(session: Session, onDone: () -> Unit, onClose: () 
             TextButton(enabled = !busy, onClick = {
                 busy = true; err = null
                 scope.launch {
-                    try { StoreRepo.addCustomer(session, name, phone); onDone() } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
+                    try { StoreRepo.addCustomer(session, name, phone); onDone() } catch (e: Exception) { err = e.msg }
                     busy = false
                 }
             }) { Text("حفظ") }
@@ -364,7 +364,7 @@ private fun ReturnDialog(session: Session, iv: Inv, onDone: () -> Unit, onClose:
                     try {
                         val map = qs.mapNotNull { (k, v) -> v.replace(",", "").toDoubleOrNull()?.let { k to it } }.toMap()
                         Ops.returnItems(session, iv.id, map, reason); onDone()
-                    } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
+                    } catch (e: Exception) { err = e.msg }
                     busy = false
                 }
             }) { Text(if (busy) "جارٍ الحفظ…" else "تأكيد الإرجاع") }

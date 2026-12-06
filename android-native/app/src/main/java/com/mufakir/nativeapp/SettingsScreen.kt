@@ -158,7 +158,7 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
     var msg by remember { mutableStateOf<String?>(null) }
     var tgMsg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    fun run(block: suspend () -> Unit) { busy = true; msg = null; scope.launch { try { block(); onChanged() } catch (e: Exception) { msg = e.message ?: "تعذر الحفظ." }; busy = false } }
+    fun run(block: suspend () -> Unit) { busy = true; msg = null; scope.launch { try { block(); onChanged() } catch (e: Exception) { msg = e.msg }; busy = false } }
     val tg = st.optJSONObject("telegram")
     val mapped = st.optJSONObject("tgImageMap")?.length() ?: 0
 
@@ -195,12 +195,12 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(enabled = !busy, onClick = { busy = true; scope.launch {
                     try { val u = TgImages.linkUrl(session, st); ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); tgMsg = "اختر المجموعة في تليجرام ثم ارجع واضغط «تحقق»." ; onChanged() }
-                    catch (e: Exception) { tgMsg = e.message }; busy = false } }) { Text("ربط مجموعة") }
+                    catch (e: Exception) { tgMsg = e.msg }; busy = false } }) { Text("ربط مجموعة") }
                 OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch {
-                    tgMsg = try { if (TgImages.check(session, st)) "المجموعة مرتبطة ✅" else "لم تُربط بعد." } catch (e: Exception) { e.message }; onChanged(); busy = false } }) { Text("تحقق") }
+                    tgMsg = try { if (TgImages.check(session, st)) "المجموعة مرتبطة ✅" else "لم تُربط بعد." } catch (e: Exception) { e.msg }; onChanged(); busy = false } }) { Text("تحقق") }
             }
             Button(enabled = !busy, onClick = { busy = true; scope.launch {
-                tgMsg = try { TgImages.upload(ctx, session, st, sm?.items ?: emptyList()) { tgMsg = it } } catch (e: Exception) { e.message }; onChanged(); busy = false } }, shape = RoundedCornerShape(14.dp)) { Text("رفع الصور") }
+                tgMsg = try { TgImages.upload(ctx, session, st, sm?.items ?: emptyList()) { tgMsg = it } } catch (e: Exception) { e.msg }; onChanged(); busy = false } }, shape = RoundedCornerShape(14.dp)) { Text("رفع الصور") }
             if (tgMsg != null) Text(tgMsg!!, fontSize = 12.sp, color = cs.primary)
         }
         Card3("الحساب") {

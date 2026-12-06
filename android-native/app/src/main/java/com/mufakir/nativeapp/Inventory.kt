@@ -294,7 +294,7 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
                             ),
                         )
                         onDone()
-                    } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
+                    } catch (e: Exception) { err = e.msg }
                     busy = false
                 }
             }) { Text(if (busy) "جارٍ الحفظ…" else "حفظ") }

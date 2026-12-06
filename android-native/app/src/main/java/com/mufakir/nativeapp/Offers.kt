@@ -89,7 +89,7 @@ fun OffersScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChan
                             val a = s2.optJSONArray("promotions") ?: JSONArray()
                             for (i in 0 until a.length()) { val x = a.optJSONObject(i); if (x?.optString("id") == p.optString("id")) x.put("active", on).put("updatedAt", isoNow()) }
                             tx.settingsChanged(); tx.commit(); onChanged()
-                        } catch (e: Exception) { err = e.message }
+                        } catch (e: Exception) { err = e.msg }
                     }
                 })
             }

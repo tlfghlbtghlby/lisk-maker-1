@@ -213,7 +213,7 @@ fun RepsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChange
                     OutlinedTextField(rate, { rate = it }, label = { Text(if (type.startsWith("fixed")) "المبلغ" else "النسبة %") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = show, onCheckedChange = { show = it }); Text("يظهر اسمه على القائمة", fontSize = 13.sp) }
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = active, onCheckedChange = { active = it }); Text("فعّال", fontSize = 13.sp) }
-                    if (r != null) TextButton(onClick = { busy = true; scope.launch { try { StaffRepo.deleteRep(session, r.optString("id")); close(); onChanged() } catch (x: Exception) { err = x.message }; busy = false } }) { Text("حذف المندوب", color = cs.error) }
+                    if (r != null) TextButton(onClick = { busy = true; scope.launch { try { StaffRepo.deleteRep(session, r.optString("id")); close(); onChanged() } catch (x: Exception) { err = x.msg }; busy = false } }) { Text("حذف المندوب", color = cs.error) }
                 }
             },
             confirmButton = {
@@ -221,7 +221,7 @@ fun RepsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChange
                     busy = true
                     scope.launch {
                         try { StaffRepo.saveRep(session, r?.optString("id"), name, phone, type, rate.replace(",", "").toDoubleOrNull() ?: 0.0, show, active); close(); onChanged() }
-                        catch (x: Exception) { err = x.message }
+                        catch (x: Exception) { err = x.msg }
                         busy = false
                     }
                 }) { Text("حفظ") }
@@ -238,7 +238,7 @@ fun RepsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChange
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
-                    scope.launch { try { StaffRepo.settleRep(session, r.optString("id"), e); settle = null; onChanged() } catch (x: Exception) { err = x.message; settle = null }; busy = false }
+                    scope.launch { try { StaffRepo.settleRep(session, r.optString("id"), e); settle = null; onChanged() } catch (x: Exception) { err = x.msg; settle = null }; busy = false }
                 }) { Text("تأكيد الدفع") }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = { settle = null }) { Text("إلغاء") } },
@@ -272,7 +272,7 @@ fun EmployeesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.weight(1f))
                 Button(onClick = {
                     val c = code; code = ""
-                    scope.launch { msg = try { true to StaffRepo.punch(session, c).also { onChanged() } } catch (x: Exception) { false to (x.message ?: "تعذر التسجيل") } }
+                    scope.launch { msg = try { true to StaffRepo.punch(session, c).also { onChanged() } } catch (x: Exception) { false to (x.msg) } }
                 }, shape = RoundedCornerShape(14.dp)) { Text("تسجيل") }
             }
             msg?.let { Text(it.second, color = if (it.first) cs.primary else cs.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
@@ -327,7 +327,7 @@ fun EmployeesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = active, onCheckedChange = { active = it }); Text("فعّال", fontSize = 13.sp) }
                     if (er != null) Text(er!!, color = cs.error, fontSize = 12.sp)
-                    if (e != null) TextButton(onClick = { busy = true; scope.launch { try { StaffRepo.deleteEmp(session, e.optString("id")); close(); onChanged() } catch (x: Exception) { er = x.message }; busy = false } }) { Text("حذف الموظف", color = cs.error) }
+                    if (e != null) TextButton(onClick = { busy = true; scope.launch { try { StaffRepo.deleteEmp(session, e.optString("id")); close(); onChanged() } catch (x: Exception) { er = x.msg }; busy = false } }) { Text("حذف الموظف", color = cs.error) }
                 }
             },
             confirmButton = {
@@ -339,7 +339,7 @@ fun EmployeesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
                             StaffRepo.saveEmp(session, e?.optString("id"), mapOf("name" to name.trim(), "role" to role.trim(), "salary" to (salary.replace(",", "").toDoubleOrNull() ?: 0.0),
                                 "phone" to phone.trim(), "code" to ecode.trim(), "shiftStart" to start.trim(), "graceMin" to (grace.toIntOrNull() ?: 0), "active" to active))
                             close(); onChanged()
-                        } catch (x: Exception) { er = x.message }
+                        } catch (x: Exception) { er = x.msg }
                         busy = false
                     }
                 }) { Text("حفظ") }

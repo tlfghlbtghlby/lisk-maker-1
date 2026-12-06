@@ -310,3 +310,18 @@ object Ops {
         return refundTotal
     }
 }
+
+/** رسالة خطأ مفهومة للمستخدم، بلا تفاصيل تقنية (عناوين السحابة أو رموز داخلية). */
+val Throwable.msg: String
+    get() = when (this) {
+        is CloudException -> message?.let { m ->
+            when {
+                m.startsWith("HTTP ") -> "تعذّر تنفيذ الطلب على السحابة (رمز ${m.removePrefix("HTTP ")}). حاول مرة أخرى."
+                Regex("^[a-z0-9_]+$").matches(m) -> "حدث خطأ أثناء الاتصال بالخدمة. حاول مرة أخرى."
+                else -> m
+            }
+        } ?: "حدث خطأ. حاول مرة أخرى."
+        is java.io.IOException -> "تعذّر الاتصال بالسحابة. تحقق من الإنترنت ثم أعد المحاولة."
+        is SecurityException -> "لا يوجد إذن لتنفيذ هذا الإجراء."
+        else -> "حدث خطأ غير متوقع. حاول مرة أخرى."
+    }

@@ -58,7 +58,7 @@ fun LoginScreen(onLoggedIn: (Session) -> Unit) {
             try {
                 onLoggedIn(Auth.login(user, pass))
             } catch (e: Exception) {
-                err = e.message ?: "تعذر تسجيل الدخول."
+                err = e.msg
             } finally { busy = false }
         }
     }
@@ -106,6 +106,5 @@ fun LoginScreen(onLoggedIn: (Session) -> Unit) {
             else Text("دخول", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
-        Text("حساب المدير العام يبقى في تطبيق الويب", fontSize = 11.sp, color = cs.onSurfaceVariant)
     }
 }

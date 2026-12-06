@@ -332,7 +332,7 @@ fun ShiftsScreen(session: Session, sm: StoreSummary?, activeId: String?, onBack:
                     busy = true; err = null
                     scope.launch {
                         try { ShiftRepo.start(ctx, session, p, code, cash.replace(",", "").toDoubleOrNull() ?: 0.0, notes); opening = false; onChanged() }
-                        catch (e: Exception) { err = e.message ?: "تعذر فتح الشفت." }
+                        catch (e: Exception) { err = e.msg }
                         busy = false
                     }
                 }) { Text(if (busy) "جارٍ الفتح…" else "فتح") }
@@ -357,7 +357,7 @@ fun ShiftsScreen(session: Session, sm: StoreSummary?, activeId: String?, onBack:
                     busy = true; err = null
                     scope.launch {
                         try { ShiftRepo.end(ctx, session, active.id, notes); closing = false; onChanged() }
-                        catch (e: Exception) { err = e.message ?: "تعذر إغلاق الشفت."; onChanged() }
+                        catch (e: Exception) { err = e.msg; onChanged() }
                         busy = false
                     }
                 }) { Text(if (busy) "جارٍ الإغلاق…" else "إغلاق") }

@@ -46,7 +46,7 @@ object PendingSales {
             } catch (e: java.io.IOException) {
                 break
             } catch (e: Exception) {
-                errors.add("تعذر إرسال قائمة محفوظة (${localTime(o.optString("at"))}): " + (e.message ?: ""))
+                errors.add("تعذر إرسال قائمة محفوظة (${localTime(o.optString("at"))}): " + e.msg)
             }
             // إزالة الأولى (سواء أُرسلت أو رُفضت نهائياً)
             val b = all(ctx, s.uid); val na = JSONArray()

@@ -240,7 +240,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                                 onSold()
                             }
                         } catch (e: java.io.IOException) { queue() }
-                        catch (e: Exception) { err = e.message ?: "تعذر حفظ القائمة." }
+                        catch (e: Exception) { err = e.msg }
                         busy = false
                     }
                 },

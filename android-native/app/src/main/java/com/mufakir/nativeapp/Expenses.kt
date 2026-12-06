@@ -137,7 +137,7 @@ fun ExpensesScreen(session: Session, sm: StoreSummary?, activeShiftId: String?, 
                         Text(e.date + (if (e.desc.isNotEmpty()) " · " + e.desc else "") + (if (e.shiftNo > 0) " · شفت ${e.shiftNo}" else ""), fontSize = 11.sp, color = cs.onSurfaceVariant)
                     }
                     Text(em(e.amount), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.error)
-                    if (e.id.isNotEmpty()) IconButton(onClick = { scope.launch { try { ExpenseRepo.delete(session, false, e.id); onChanged() } catch (x: Exception) { err = x.message } } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.onSurfaceVariant) }
+                    if (e.id.isNotEmpty()) IconButton(onClick = { scope.launch { try { ExpenseRepo.delete(session, false, e.id); onChanged() } catch (x: Exception) { err = x.msg } } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.onSurfaceVariant) }
                 }
             }
             if (income) items(incs, key = { "i" + it.id + it.date }) { e ->
@@ -147,7 +147,7 @@ fun ExpensesScreen(session: Session, sm: StoreSummary?, activeShiftId: String?, 
                         Text(e.date + (if (e.desc.isNotEmpty()) " · " + e.desc else "") + (if (e.profit > 0) " · ربح " + em(e.profit) else ""), fontSize = 11.sp, color = cs.onSurfaceVariant)
                     }
                     Text(em(e.amount), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.primary)
-                    if (e.id.isNotEmpty()) IconButton(onClick = { scope.launch { try { ExpenseRepo.delete(session, true, e.id); onChanged() } catch (x: Exception) { err = x.message } } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.onSurfaceVariant) }
+                    if (e.id.isNotEmpty()) IconButton(onClick = { scope.launch { try { ExpenseRepo.delete(session, true, e.id); onChanged() } catch (x: Exception) { err = x.msg } } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.onSurfaceVariant) }
                 }
             }
             if ((if (income) incs.isEmpty() else exps.isEmpty())) item { Text("لا يوجد شيء في هذه الفترة", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
@@ -199,7 +199,7 @@ fun ExpensesScreen(session: Session, sm: StoreSummary?, activeShiftId: String?, 
                         try {
                             ExpenseRepo.add(session, income, date.trim(), cat, desc, amount.replace(",", "").toDoubleOrNull() ?: 0.0, shift, drawer, mode, pAmt.replace(",", "").toDoubleOrNull() ?: -1.0)
                             adding = false; onChanged()
-                        } catch (x: Exception) { e2 = x.message ?: "تعذر الحفظ." }
+                        } catch (x: Exception) { e2 = x.msg }
                         busy = false
                     }
                 }) { Text(if (busy) "جارٍ الحفظ…" else "حفظ") }

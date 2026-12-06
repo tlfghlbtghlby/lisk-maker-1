@@ -199,7 +199,7 @@ fun ReceiptDialog(inv: Inv, store: String, footer: String, onClose: () -> Unit) 
 
     fun btPrint(addr: String) {
         msg = "جارٍ الطباعة…"
-        scope.launch { msg = try { BtPrinter.print(ctx, addr, bmp); PrintPrefs.setPrinter(ctx, addr); "تمت الطباعة ✓" } catch (e: Exception) { "تعذرت الطباعة: تأكد أن الطابعة مشغّلة ومقترنة. (${e.message ?: ""})" } }
+        scope.launch { msg = try { BtPrinter.print(ctx, addr, bmp); PrintPrefs.setPrinter(ctx, addr); "تمت الطباعة ✓" } catch (e: Exception) { "تعذرت الطباعة: تأكد أن الطابعة مشغّلة ومقترنة وقريبة." } }
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) picking = true else msg = "لا يمكن الطباعة بالبلوتوث بدون إذن." }
     fun startBt() {
@@ -221,9 +221,9 @@ fun ReceiptDialog(inv: Inv, store: String, footer: String, onClose: () -> Unit) 
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilledTonalButton(onClick = { val a = PrintPrefs.printer(ctx); if (a != null) btPrint(a) else startBt() }) { Text("طابعة بلوتوث") }
-                    FilledTonalButton(onClick = { try { androidx.print.PrintHelper(ctx).apply { scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT }.printBitmap(name, bmp) } catch (e: Exception) { msg = e.message } }) { Text("طباعة") }
-                    FilledTonalButton(onClick = { try { Share.image(ctx, bmp, name) } catch (e: Exception) { msg = e.message } }) { Text("صورة") }
-                    FilledTonalButton(onClick = { try { Share.pdf(ctx, bmp, name) } catch (e: Exception) { msg = e.message } }) { Text("PDF") }
+                    FilledTonalButton(onClick = { try { androidx.print.PrintHelper(ctx).apply { scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT }.printBitmap(name, bmp) } catch (e: Exception) { msg = e.msg } }) { Text("طباعة") }
+                    FilledTonalButton(onClick = { try { Share.image(ctx, bmp, name) } catch (e: Exception) { msg = e.msg } }) { Text("صورة") }
+                    FilledTonalButton(onClick = { try { Share.pdf(ctx, bmp, name) } catch (e: Exception) { msg = e.msg } }) { Text("PDF") }
                 }
                 if (PrintPrefs.printer(ctx) != null) TextButton(onClick = { startBt() }) { Text("تغيير طابعة البلوتوث", fontSize = 12.sp) }
                 if (msg != null) Text(msg!!, fontSize = 12.sp, color = cs.primary)
