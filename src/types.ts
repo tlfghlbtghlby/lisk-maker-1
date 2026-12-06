@@ -469,6 +469,8 @@ export interface StoreSupervisor {
   canConfigureShifts?: boolean;
   permissions?: Partial<RolePermissions>;
   /** بصمات مسجلة للمشرف (WebAuthn) */
+  /** بصمة وجه المشرف (128 رقماً) */
+  faceDesc?: number[];
   biometrics?: { id: string; publicKey?: string; alg?: number; label?: string; createdAt: string }[];
   createdAt: string;
 }
@@ -755,8 +757,13 @@ export interface StoreSettings {
   showAccountingTab?: boolean;
   showSuppliersTab?: boolean;
   showStaffTab?: boolean;
+  /** طرق الحضور الإضافية (الافتراضي مفعّلة) */
+  staffFaceOn?: boolean;
+  staffFingerOn?: boolean;
   /** صفحة قارئ الأسعار للزبائن المتقدمة (حجوزات وصور وتصفح)، تتطلب تفعيل المدير */
   checkerPlus?: boolean;
+  /** تشغيل/إيقاف طرق الحضور والدخول (الافتراضي مفعّل) */
+  supFaceOn?: boolean; supFingerOn?: boolean;
   enableCheckerPlus?: boolean;
   /** داخل الخانة: المصروفات اليدوية / الثابتة */
   expensesShowManual?: boolean;

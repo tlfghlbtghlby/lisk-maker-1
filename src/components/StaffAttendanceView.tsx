@@ -43,7 +43,7 @@ export default function StaffAttendanceView() {
     void doPunch(e, 'code');
   };
 
-  const fingerSupported = typeof window !== 'undefined' && !!(window as any).PublicKeyCredential && !!navigator.credentials;
+  const fingerSupported = typeof window !== 'undefined' && !!(window as any).PublicKeyCredential && !!navigator.credentials && settings.staffFingerOn !== false;
   const fingerLogin = async () => {
     const ids = emps.filter(e => e.credId);
     if (!ids.length) { setMsg({ ok: false, text: 'لم تُسجَّل بصمة لأي موظف بعد (من «إدارة البصمة والوجه»)' }); return; }
@@ -87,7 +87,7 @@ export default function StaffAttendanceView() {
     } catch { setMsg({ ok: false, text: 'تعذّر تشغيل الكاميرا أو نموذج الوجه' }); }
     stream?.getTracks().forEach(t => t.stop()); setFaceMode(null);
   };
-  const faceSupported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+  const faceSupported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && settings.staffFaceOn !== false;
 
   const today = todayStr();
   return (
@@ -121,6 +121,11 @@ export default function StaffAttendanceView() {
             {manage && fingerSupported && <button onClick={() => enrollFinger(e)} className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold">{e.credId ? '✓ بصمة — إعادة' : 'تسجيل بصمة'}</button>}
           </div>); })}
         {!emps.length && <p className="text-center text-slate-400 text-sm p-4">أضف موظفين من تبويب «الموظفون» وحدّد لكل منهم رمز حضور.</p>}
+        {manage && (
+          <div className="flex flex-wrap gap-4 mt-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-700/40 text-xs font-bold" data-testid="att-method-switches">
+            <label className="flex items-center gap-1.5"><input data-testid="sw-face" type="checkbox" checked={settings.staffFaceOn !== false} onChange={e => updateSettings({ staffFaceOn: e.target.checked })} />🙂 التعرف على الوجه</label>
+            <label className="flex items-center gap-1.5"><input data-testid="sw-finger" type="checkbox" checked={settings.staffFingerOn !== false} onChange={e => updateSettings({ staffFingerOn: e.target.checked })} />🖐️ البصمة</label>
+          </div>)}
         {manage && <p className="text-[11px] text-slate-500 mt-2">البصمة تُخزَّن داخل الجهاز نفسه (مستشعر الهاتف/الحاسبة) ولا تغادره؛ يلزم تسجيلها على كل جهاز يُستخدم للحضور.</p>}
       </div>
     </div>

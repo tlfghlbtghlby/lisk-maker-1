@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { SessionRole } from '../types';
 import { useSupervisorBiometric } from './useSupervisorBiometric';
 import { registerBiometric, biometricSupported } from '../utils/biometric';
+import SupervisorFace from './SupervisorFace';
 import { 
   ShieldCheck, 
   UserCheck, 
@@ -54,7 +55,7 @@ export const SessionSwitchModal: React.FC = () => {
 
   // البصمة والرمز يعملان معاً: يكفي وضع الإصبع أو كتابة الرمز
   const bio = useSupervisorBiometric(
-    isSessionModalOpen && selectedRole === 'supervisor' && isSupervisorEnabled,
+    isSessionModalOpen && selectedRole === 'supervisor' && isSupervisorEnabled && settings.supFingerOn !== false,
     (supId) => {
       completeSupervisorLogin(supId);
       setIsSessionModalOpen(false);
@@ -357,7 +358,21 @@ export const SessionSwitchModal: React.FC = () => {
             )}
           </div>
 
-          {selectedRole === 'supervisor' && isSupervisorEnabled && biometricSupported() && (
+          {selectedRole === 'supervisor' && isSupervisorEnabled && (
+            <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5">
+              <SupervisorFace
+                enrollSupId={(supervisors.find(x => x.id === selectedSupervisorId) || supervisors[0])?.id}
+                beforeEnroll={async () => {
+                  const sup = supervisors.find(x => x.id === selectedSupervisorId) || supervisors[0];
+                  if (sup && (await checkSupervisorCode(passwordOrPin, sup.id))) return true;
+                  setErrorMsg('أدخل رمز هذا المشرف (أو كلمة مرور الحساب) أولاً ثم اضغط تسجيل الوجه.'); return false;
+                }}
+                onMatch={(supId) => { completeSupervisorLogin(supId); setIsSessionModalOpen(false); setTargetSessionForModal(null); setTargetSupervisorIdForModal(null); setPasswordOrPin(''); }}
+              />
+            </div>
+          )}
+
+          {selectedRole === 'supervisor' && isSupervisorEnabled && settings.supFingerOn !== false && biometricSupported() && (
             <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 space-y-1.5">
               {bio.hasCreds ? (
                 <button
