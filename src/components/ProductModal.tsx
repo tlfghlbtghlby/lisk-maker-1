@@ -54,6 +54,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [code, setCode] = useState('');
   const [extraCodes, setExtraCodes] = useState<string[]>([]);
   const [extraInput, setExtraInput] = useState('');
+  const [extraFocus, setExtraFocus] = useState(false);
+  const [simHits, setSimHits] = useState<CatalogHit[]>([]);
   const [allowDupCode, setAllowDupCode] = useState(false);
   const [catPick, setCatPick] = useState<string | null>(null);
   useEffect(() => { setAllowDupCode(false); }, [code, extraCodes]);
@@ -72,6 +74,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   useEffect(() => { if (!isOpen) setPendingImage(null); }, [isOpen]);
   const [name, setName] = useState('');
   // الكتالوج المشترك: اقتراحات الاسم + العروض المقترحة
+  useEffect(() => {
+    if (!extraFocus) { setSimHits([]); return; }
+    const q = (/^\d*$/.test(extraInput.trim()) ? name : extraInput).trim();
+    if (q.length < 2) { setSimHits([]); return; }
+    let dead = false;
+    const t = setTimeout(async () => {
+      const r = await catalogSearch(q, 12);
+      if (!dead) setSimHits(r.filter(h => /^\d{6,15}$/.test(String(h.barcode || ''))));
+    }, 250);
+    return () => { dead = true; clearTimeout(t); };
+  }, [extraFocus, extraInput, name]);
   const [nameHits, setNameHits] = useState<CatalogHit[]>([]);
   const [nameFocus, setNameFocus] = useState(false);
   const suppressNameSearch = React.useRef(false);
@@ -246,7 +259,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     let cancelled = false;
     const t = setTimeout(async () => {
       const r = await catalogSearch(q, 8);
-      if (!cancelled) setNameHits(r);
+      if (!cancelled) setNameHits([...r].sort((a, b) => (/^\d{6,15}$/.test(String(b.barcode || '')) ? 1 : 0) - (/^\d{6,15}$/.test(String(a.barcode || '')) ? 1 : 0)));
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
   }, [name, isOpen, productToEdit]);
@@ -891,6 +904,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     data-testid="extra-code-input"
                     value={extraInput}
                     onChange={(e) => setExtraInput(e.target.value)}
+                    onFocus={() => setExtraFocus(true)}
+                    onBlur={() => setTimeout(() => setExtraFocus(false), 200)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -905,6 +920,22 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     onClick={() => { const t = extraInput.trim(); if (t) { setExtraCodes(allCodes({ code, extraCodes: [...extraCodes, t] }).slice(1)); setExtraInput(''); } }}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white cursor-pointer">+ إضافة</button>
                 </div>
+                {extraFocus && (() => {
+                  const taken = new Set(allCodes({ code, extraCodes }));
+                  const list = simHits.filter(h => !taken.has(h.barcode));
+                  return list.length ? (
+                    <div data-testid="extra-sim" className="max-h-44 overflow-y-auto rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#0b1728]">
+                      <div className="px-3 py-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40">مواد مشابهة — اضغط لإضافة باركودها</div>
+                      {list.map(h => (
+                        <button type="button" key={h.barcode} onMouseDown={(e) => { e.preventDefault(); setExtraCodes(allCodes({ code, extraCodes: [...extraCodes, h.barcode] }).slice(1)); setExtraInput(''); }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-right border-t border-slate-100 dark:border-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer">
+                          <span className="text-xs font-bold truncate">{h.name}</span>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">{h.barcode}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null;
+                })()}
               </div>
 
               <div className="sm:col-span-6 space-y-1">
@@ -929,57 +960,39 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     <div data-testid="name-hits" className="absolute z-30 right-0 left-0 top-full mt-1 max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#0b1728] shadow-xl">
                       <div className="px-3 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40">من قاعدة المتاجر المشتركة — اختر لملء كل الحقول تلقائياً</div>
                       {(() => {
+                        const isStd = (x: CatalogHit) => /^\d{6,15}$/.test(String(x.barcode || ''));
                         const groups = new Map<string, CatalogHit[]>();
                         nameHits.forEach((h) => {
                           const k = (h.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
                           groups.set(k, [...(groups.get(k) || []), h]);
                         });
-                        return Array.from(groups.entries()).map(([k, hits]) => {
+                        const rows = Array.from(groups.entries()).sort((x, y) => (y[1].some(isStd) ? 1 : 0) - (x[1].some(isStd) ? 1 : 0));
+                        return rows.map(([k, hits]) => {
                           const h = hits[0];
-                          if (hits.length === 1) {
-                            const exists = (/^\d{6,15}$/.test(String(h.barcode || '')) && products.some((p: any) => allCodes(p).includes(h.barcode)));
-                            return (
-                              <button type="button" key={k} disabled={exists}
-                                onMouseDown={(e) => { e.preventDefault(); applyCatalog(h); }}
-                                className="w-full text-right px-3 py-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
-                                <span className="text-sm font-bold text-slate-900 dark:text-white truncate">{h.name}</span>
-                                <span className="text-[10px] font-mono text-slate-500 shrink-0">{exists ? 'مضافة عندك' : (/^\d{6,15}$/.test(String(h.barcode || '')) ? h.barcode : 'بدون باركود')}</span>
-                              </button>
-                            );
-                          }
+                          const have = (x: CatalogHit) => isStd(x) && products.some((p: any) => allCodes(p).includes(x.barcode));
+                          const std = hits.filter(isStd);
+                          const free = std.filter(x => !have(x));
+                          const pickAll = () => {
+                            if (std.length === 0) { applyCatalog(h); return; }
+                            if (!free.length) return;
+                            applyCatalog(free[0]);
+                            setExtraCodes(free.slice(1).map((x) => x.barcode));
+                          };
                           return (
-                            <div key={k} className="border-t border-slate-100 dark:border-slate-800" data-testid="name-hit-multi">
-                              <button type="button"
-                                onMouseDown={(e) => { e.preventDefault(); setCatPick(catPick === k ? null : k); }}
-                                className="w-full text-right px-3 py-2 flex items-center justify-between gap-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer">
-                                <span className="text-sm font-bold text-slate-900 dark:text-white truncate">{h.name}</span>
-                                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">{hits.length} باركودات ▾</span>
-                              </button>
-                              {catPick === k && (
-                                <button type="button" data-testid="catalog-add-all"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    const free = hits.filter((x) => !(/^\d{6,15}$/.test(String(x.barcode || '')) && products.some((p: any) => allCodes(p).includes(x.barcode))));
-                                    if (!free.length) return;
-                                    applyCatalog(free[0]);
-                                    setExtraCodes(free.slice(1).map((x) => x.barcode).filter((c) => /^\d{6,15}$/.test(String(c || ''))));
-                                    setCatPick(null);
-                                  }}
-                                  className="w-full text-right pr-6 pl-3 py-1.5 text-xs font-black text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 cursor-pointer">
-                                  ✚ إضافة كل الباركودات ({hits.length}) لهذه المادة
-                                </button>
-                              )}
-                              {catPick === k && hits.map((x) => {
-                                const exists = (/^\d{6,15}$/.test(String(x.barcode || '')) && products.some((p: any) => allCodes(p).includes(x.barcode)));
-                                return (
-                                  <button type="button" key={x.barcode} disabled={exists}
-                                    onMouseDown={(e) => { e.preventDefault(); applyCatalog(x); setCatPick(null); }}
-                                    className="w-full text-right pr-6 pl-3 py-1.5 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/60 hover:bg-emerald-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
-                                    <span className="text-xs font-mono text-slate-700 dark:text-slate-300">{x.barcode}</span>
-                                    <span className="text-[10px] text-slate-500">{exists ? 'مضافة عندك' : (x.retail_price ? `${x.retail_price} · ` : '') + (x.stores_count ? `${x.stores_count} متجر` : '')}</span>
+                            <div key={k} className="border-t border-slate-100 dark:border-slate-800 flex items-start justify-between gap-2 px-3 py-2" data-testid={hits.length > 1 ? 'name-hit-multi' : undefined}>
+                              <button type="button" disabled={std.length > 0 && !free.length}
+                                onMouseDown={(e) => { e.preventDefault(); pickAll(); }}
+                                className="text-right text-sm font-bold text-slate-900 dark:text-white flex-1 min-w-0 disabled:opacity-50 cursor-pointer">{h.name}</button>
+                              <div className="flex flex-col items-end gap-0.5 shrink-0">
+                                {std.length === 0 && <span className="text-[10px] font-mono text-slate-500">بدون باركود</span>}
+                                {std.map((x) => (
+                                  <button type="button" key={x.barcode} disabled={have(x)}
+                                    onMouseDown={(e) => { e.preventDefault(); applyCatalog(x); }}
+                                    className="text-[10px] font-mono text-slate-600 dark:text-slate-300 hover:text-emerald-700 disabled:opacity-50 cursor-pointer">
+                                    {x.barcode}{have(x) ? ' (مضافة عندك)' : ''}
                                   </button>
-                                );
-                              })}
+                                ))}
+                              </div>
                             </div>
                           );
                         });
