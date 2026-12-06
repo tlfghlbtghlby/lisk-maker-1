@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GripVertical, Home, ShoppingCart, Boxes, Users, BarChart3, Settings, Moon, Sun, Maximize } from 'lucide-react';
+import { GripVertical, Moon, Sun, Maximize } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { TabType } from './Navigation';
+import { useNavItems, type TabType } from './Navigation';
 
 // الموضع يُحفظ كمسافة من الحافة اليمنى والسفلى (فيبقى في الركن ويتمدد محتواه للأعلى)
 const POS_KEY = 'mufakir_dock_pos2';
@@ -42,14 +42,7 @@ export default function ModernDock({ activeTab, onSelectTab }: { activeTab: TabT
   const start = (e: React.PointerEvent) => { drag.current = { sx: e.clientX, sy: e.clientY, or: pos.r, ob: pos.b, moved: false }; };
   const go = (t: TabType) => { setOpen(false); onSelectTab(t); };
 
-  const items: { id: TabType; label: string; icon: React.ReactNode; ok: boolean }[] = [
-    { id: 'home', label: 'الرئيسية', icon: <Home className="w-4 h-4" />, ok: true },
-    { id: 'pos', label: 'البيع', icon: <ShoppingCart className="w-4 h-4" />, ok: hasPermission('canSell') },
-    { id: 'inventory', label: 'المخزن', icon: <Boxes className="w-4 h-4" />, ok: hasPermission('canAccessInventory') },
-    { id: 'customers', label: 'الديون', icon: <Users className="w-4 h-4" />, ok: hasPermission('canViewCustomers') },
-    { id: 'reports', label: 'التقارير', icon: <BarChart3 className="w-4 h-4" />, ok: hasPermission('canViewReports') },
-    { id: 'settings', label: 'الضبط', icon: <Settings className="w-4 h-4" />, ok: hasPermission('canAccessSettings') },
-  ];
+  const items = useNavItems().map((i) => ({ id: i.id as TabType, label: i.label, icon: i.icon, ok: true }));
   const dark = settings?.theme === 'dark' || document.documentElement.classList.contains('dark');
 
   return (
