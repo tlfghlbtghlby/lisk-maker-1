@@ -152,7 +152,7 @@ export default function ReservationsPanel({ owner }: { owner: string }) {
         </div>)}
       {toast && <div className="fixed bottom-20 left-4 z-[200] bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xl">{toast}</div>}
       {confirmR && <ConfirmModal r={confirmR} customers={customers} settings={settings} tgOn={featureOn('enableTelegram') && !!settings.telegram?.secret} onClose={() => setConfirmR(null)} onOk={(f: any) => accept(confirmR, f)} m={m} />}
-      {prepR && <PrepareModal r={prepR} reps={reps} companies={companies} addCompany={(name: string) => { const c = { id: 'dc_' + Date.now().toString(36), name }; updateSettings({ deliveryCompanies: [...companies, c] }); return c; }} onClose={() => setPrepR(null)}
+      {prepR && <PrepareModal r={prepR} list={list} reps={reps} companies={companies} addCompany={(name: string) => { const c = { id: 'dc_' + Date.now().toString(36), name }; updateSettings({ deliveryCompanies: [...companies, c] }); return c; }} onClose={() => setPrepR(null)}
         onOk={async (f: any) => { const r = prepR; setPrepR(null); const ok = await setStatus(r, ['accepted'], 'ready'); if (ok) await setMeta(r, { ...f, readyAt: new Date().toISOString() }); }} />}
       {preview && <InvoicePrintModal invoice={toInvoice(preview.r)} reservationMode autoWhatsApp={preview.auto} whatsappText={preview.text} onClose={() => setPreview(null)} />}
     </>
@@ -196,7 +196,7 @@ function ConfirmModal({ r, customers, settings, tgOn, onClose, onOk, m }: any) {
   );
 }
 
-function PrepareModal({ r, reps, companies, addCompany, onClose, onOk }: any) {
+function PrepareModal({ r, list, reps, companies, addCompany, onClose, onOk }: any) {
   const mt = r.meta || {};
   const [by, setBy] = useState(() => { try { return localStorage.getItem('rsv_preparer') || ''; } catch { return ''; } });
   const [method, setMethod] = useState<'hand' | 'rep' | 'company' | 'other'>(mt.repId ? 'rep' : 'hand');
@@ -207,6 +207,14 @@ function PrepareModal({ r, reps, companies, addCompany, onClose, onOk }: any) {
   const [custom, setCustom] = useState('');
   const [saleType, setSaleType] = useState<'cash' | 'credit'>(mt.saleType || 'cash');
   const co = companies.find((c: any) => c.id === companyId);
+  const simCo = !companyId ? similarCustomers(newCo, companies, 4) : [];
+  // موظفو التوصيل السابقون (من الحجوزات الجاهزة) — للشركة المختارة أو كلها
+  const pastEmps: { name: string; phone: string }[] = (() => {
+    const seen = new Map<string, { name: string; phone: string }>();
+    (list || []).forEach((x: any) => { const d = x.meta?.delivery; if (d?.method === 'company' && d.empName && (!companyId || d.companyId === companyId) && !seen.has(d.empName)) seen.set(d.empName, { name: d.empName, phone: d.empPhone || '' }); });
+    return Array.from(seen.values());
+  })();
+  const simEmp = empName.trim().length >= 2 ? similarCustomers(empName, pastEmps, 4).filter(e => e.name !== empName.trim()) : [];
   const valid = by.trim() && (method !== 'rep' || repId) && (method !== 'company' || (co || newCo.trim())) && (method !== 'other' || custom.trim());
   const go = () => {
     let company = co; if (method === 'company' && !company && newCo.trim()) company = addCompany(newCo.trim());
@@ -228,7 +236,9 @@ function PrepareModal({ r, reps, companies, addCompany, onClose, onOk }: any) {
         {method === 'company' && <div className="space-y-2 rounded-xl bg-slate-50 p-2.5">
           <select data-testid="pp-co" className={inp} value={companyId} onChange={e => setCompanyId(e.target.value)}><option value="">— اختر شركة —</option>{companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           {!companyId && <input data-testid="pp-newco" className={inp} placeholder="أو أضف شركة توصيل جديدة (تُحفظ في القائمة)" value={newCo} onChange={e => setNewCo(e.target.value)} />}
-          <div className="grid grid-cols-2 gap-2"><input data-testid="pp-emp" className={inp} placeholder="اسم الموظف الذي أخذها" value={empName} onChange={e => setEmpName(e.target.value)} /><input className={inp} placeholder="رقمه" dir="ltr" value={empPhone} onChange={e => setEmpPhone(e.target.value)} /></div></div>}
+          {simCo.length > 0 && <div data-testid="pp-sim-co" className="text-[11px] bg-amber-50 border border-amber-300 rounded-lg p-1.5">💡 هل تقصد شركة موجودة؟ {simCo.map((c: any) => <button key={c.id} type="button" onClick={() => { setCompanyId(c.id); setNewCo(''); }} className="mx-0.5 px-2 py-0.5 rounded-full bg-white border border-amber-400 font-bold">{c.name}</button>)}</div>}
+          <div className="grid grid-cols-2 gap-2"><input data-testid="pp-emp" className={inp} placeholder="اسم الموظف الذي أخذها" value={empName} onChange={e => setEmpName(e.target.value)} /><input className={inp} placeholder="رقمه" dir="ltr" value={empPhone} onChange={e => setEmpPhone(e.target.value)} /></div>
+          {simEmp.length > 0 && <div data-testid="pp-sim-emp" className="text-[11px] bg-amber-50 border border-amber-300 rounded-lg p-1.5">💡 موظفون سابقون: {simEmp.map(e => <button key={e.name} type="button" onClick={() => { setEmpName(e.name); setEmpPhone(e.phone); }} className="mx-0.5 px-2 py-0.5 rounded-full bg-white border border-amber-400 font-bold">{e.name}{e.phone ? ` · ${e.phone}` : ''}</button>)}</div>}</div>}
         {method === 'other' && <input className={inp} placeholder="اكتب طريقة الوصول" value={custom} onChange={e => setCustom(e.target.value)} />}
         <div className="flex gap-2"><button data-testid="pp-ok" disabled={!valid} onClick={go} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-sm disabled:opacity-40">تأكيد التجهيز</button><button onClick={onClose} className="px-4 rounded-xl bg-slate-100 font-bold text-sm">رجوع</button></div>
       </div>
