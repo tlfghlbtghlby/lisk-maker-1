@@ -304,6 +304,7 @@ data class StoreSummary(
     val reps: List<Pair<String, String>> = emptyList(),
     val companies: List<Pair<String, String>> = emptyList(),
     val storeTitle: String = "",
+    val settingsRaw: JSONObject = JSONObject(),
 )
 
 data class Inv(
@@ -311,6 +312,7 @@ data class Inv(
     val credit: Boolean, val total: Double, val paid: Double, val remaining: Double, val discount: Double, val lines: List<String>,
     val status: String = "", val items: List<InvItem> = emptyList(), val returned: Double = 0.0, val debtBefore: Double = 0.0, val debtAfter: Double = 0.0,
     val profit: Double = 0.0, val shiftId: String = "", val iso: String = "",
+    val repId: String = "", val repCommission: Double = 0.0,
 )
 
 data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0)
@@ -447,7 +449,7 @@ object StoreRepo {
      */
     suspend fun checkout(
         s: Session, lines: List<CartLine>, credit: Boolean, customer: Cust?, customerName: String,
-        discount: Double, paid: Double, shiftId: String? = null,
+        discount: Double, paid: Double, shiftId: String? = null, repId: String? = null,
     ): String {
         if (lines.isEmpty()) throw CloudException("السلة فارغة.")
         val cfg = s.cloud ?: CloudCfg.MAIN
@@ -533,6 +535,28 @@ object StoreRepo {
             prevDebt = custObj?.optDouble("totalDebt", 0.0) ?: 0.0
         }
         val newDebt = prevDebt + remaining
+        // عمولة المندوب (نفس createInvoice في تطبيق الويب)
+        val raw = total - totalCost
+        var repName = ""; var comm = 0.0; var storeNet = raw; var showRep = true; var repOk = false
+        if (repId != null) {
+            val ra = settings.optJSONArray("salesReps")
+            var rep: JSONObject? = null
+            if (ra != null) for (i in 0 until ra.length()) { val x = ra.optJSONObject(i); if (x != null && x.optString("id") == repId) { rep = x; break } }
+            if (rep != null) {
+                repOk = true; repName = rep.optString("name")
+                showRep = if (rep.has("showOnInvoice")) rep.optBoolean("showOnInvoice", true) else settings.optBoolean("defaultShowRepOnInvoice", true)
+                val type = rep.optString("commissionType").ifEmpty { settings.optString("repCommissionDefaultType").ifEmpty { "percentage_profit" } }
+                val rate = rep.optDouble("commissionRate", 0.0)
+                val pieces = lines.sumOf { it.qty }
+                comm = when (type) {
+                    "percentage_sales" -> Math.round(total * rate / 100).toDouble()
+                    "fixed_per_invoice" -> Math.round(Math.max(0.0, rate)).toDouble()
+                    "fixed_per_piece" -> Math.round(Math.max(0.0, pieces * rate)).toDouble()
+                    else -> Math.round(Math.max(0.0, raw * rate / 100)).toDouble()
+                }
+                storeNet = Math.max(0.0, raw - comm)
+            }
+        }
         val invId = "inv_" + System.currentTimeMillis() + "_" + (1000..9999).random().toString(36)
         val inv = JSONObject().put("id", invId).put("storeCode", code).put("seal", seal).put("ownerUid", s.uid)
             .put("invoiceNumber", number).put("date", iso).put("createdAt", iso).put("updatedAt", iso)
@@ -544,7 +568,8 @@ object StoreRepo {
             .put("remainingAmount", remaining).put("previousDebt", prevDebt).put("currentTotalDebt", newDebt)
             .put("debtApplied", custObj != null && remaining > 0).put("paymentDueDate", "").put("status", status)
             .put("notes", "").put("totalCost", totalCost).put("netProfit", total - totalCost)
-            .put("salesRepCommission", 0).put("storeNetProfit", total - totalCost).put("showRepOnInvoice", true)
+            .put("salesRepCommission", comm).put("storeNetProfit", storeNet).put("showRepOnInvoice", showRep)
+        if (repOk) inv.put("salesRepId", repId).put("salesRepName", repName)
         // ربط القائمة بالشفت المفتوح على هذا الجهاز وتحديث عدّاداته (كما في تطبيق الويب)
         var shiftObj: JSONObject? = null
         if (shiftId != null) {
@@ -678,7 +703,7 @@ object StoreRepo {
                 status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
                     InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0)) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
-                v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d))
+                v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0)))
         }
         recent.sortByDescending { it.first }
         allInv.sortByDescending { it.first }
@@ -706,6 +731,6 @@ object StoreRepo {
             settingsObj.optBoolean("checkerPlus", false) && settingsObj.optBoolean("enableCheckerPlus", true),
             (settingsObj.optJSONArray("salesReps") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optBoolean("isActive", true) }.map { it.optString("id") to it.optString("name") } },
             (settingsObj.optJSONArray("deliveryCompanies") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("id") to it.optString("name") } },
-            settingsObj.optString("storeName"))
+            settingsObj.optString("storeName"), settingsObj)
     }
 }

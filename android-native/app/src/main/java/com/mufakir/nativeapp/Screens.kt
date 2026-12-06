@@ -119,10 +119,10 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
-                1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null })
+                1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), summary?.reps ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ })
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                else -> if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }
@@ -274,8 +274,8 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Section("المصاريف والواردات", Icons.Filled.Payments, "expenses"),
         Section("الأرباح والتقارير", Icons.Filled.BarChart, "reports"),
         Section("الشفتات", Icons.Filled.Schedule, "shifts"),
-        Section("الموظفون والحضور", Icons.Filled.Badge),
-        Section("المندوبون", Icons.Filled.Groups),
+        Section("الموظفون والحضور", Icons.Filled.Badge, "staff"),
+        Section("المندوبون", Icons.Filled.Groups, "reps"),
         Section("العروض والخصومات", Icons.Filled.LocalOffer),
         Section("الموردون", Icons.Filled.LocalShipping),
         Section("النسخ الاحتياطي والاستعادة", Icons.Filled.Backup, "backup"),

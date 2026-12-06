@@ -2,6 +2,7 @@ package com.mufakir.nativeapp
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +68,7 @@ private fun priceFor(p: Prod, type: String): Double = when (type) {
 }
 
 @Composable
-fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}) {
+fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, reps: List<Pair<String, String>>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -76,6 +77,7 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeSh
     var ptype by remember { mutableStateOf("retail") }
     var credit by remember { mutableStateOf(false) }
     var customer by remember { mutableStateOf<Cust?>(null) }
+    var repId by remember { mutableStateOf<String?>(null) }
     var pickCust by remember { mutableStateOf(false) }
     var discount by remember { mutableStateOf("") }
     var paid by remember { mutableStateOf("") }
@@ -199,6 +201,10 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeSh
                 }
                 OutlinedTextField(paid, { paid = it }, label = { Text("المدفوع الآن") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             }
+            if (reps.isNotEmpty()) Row(Modifier.padding(top = 6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = repId == null, onClick = { repId = null }, label = { Text("بدون مندوب", fontSize = 11.sp) })
+                reps.forEach { (id, n) -> FilterChip(selected = repId == id, onClick = { repId = id }, label = { Text(n, fontSize = 11.sp) }) }
+            }
             OutlinedTextField(discount, { discount = it }, label = { Text("خصم على القائمة") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("الإجمالي", fontSize = 14.sp, color = cs.onSurfaceVariant)
@@ -210,7 +216,7 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, activeSh
                     busy = true; err = null; msg = null
                     scope.launch {
                         try {
-                            val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId)
+                            val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId)
                             cart.clear(); discount = ""; paid = ""; customer = null
                             msg = "تم حفظ القائمة $no"
                             onSold()
