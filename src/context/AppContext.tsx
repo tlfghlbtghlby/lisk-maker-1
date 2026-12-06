@@ -126,7 +126,7 @@ interface AppContextType {
   activeDraft: POSDraftOrder;
   updateActiveDraft: (updates: Partial<POSDraftOrder>) => void;
   /** يفتح حجزاً كقائمة جديدة في الكاشير (دون المساس بالقائمة الحالية) */
-  openReservationInDraft: (cartItems: InvoiceItem[], customerName: string, phone: string, notes?: string) => string;
+  openReservationInDraft: (cartItems: InvoiceItem[], customerName: string, phone: string, notes?: string, extra?: Partial<POSDraftOrder>) => string;
   addNewDraft: () => string;
   switchToDraft: (id: string) => void;
   clearCurrentDraft: () => void;
@@ -931,11 +931,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const openReservationInDraft = (cartItems: InvoiceItem[], customerName: string, phone: string, notes?: string): string => {
+  const openReservationInDraft = (cartItems: InvoiceItem[], customerName: string, phone: string, notes?: string, extra?: Partial<POSDraftOrder>): string => {
     const usedNumbers = new Set(draftOrders.map(d => d.orderNumber));
     let nextNum = 1;
     while (usedNumbers.has(nextNum)) nextNum++;
-    const o = { ...createDefaultDraftOrder(nextNum), cartItems, customCustomerName: customerName, customerPhone: phone, ...(notes ? { notes } : {}) } as POSDraftOrder;
+    const o = { ...createDefaultDraftOrder(nextNum), cartItems, customCustomerName: customerName, customerPhone: phone, ...(notes ? { notes } : {}), ...(extra || {}) } as POSDraftOrder;
     setDraftOrders(prev => [...prev, o]);
     setActiveDraftId(o.id);
     return o.id;

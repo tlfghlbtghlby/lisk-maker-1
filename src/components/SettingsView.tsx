@@ -299,6 +299,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [waAutoOpen, setWaAutoOpen] = useState<boolean>(settings.waAutoOpen !== false);
   const [waAutoPaste, setWaAutoPaste] = useState<boolean>(settings.waAutoPaste !== false);
   const [permSupId, setPermSupId] = useState<string | null>(null);
+  const [rsvMsgTelegram, setRsvMsgTelegram] = useState<boolean>(settings.rsvMsgTelegram !== false);
+  const [rsvMsgWhatsApp, setRsvMsgWhatsApp] = useState<boolean>(settings.rsvMsgWhatsApp !== false);
   const [waAttachPdf, setWaAttachPdf] = useState<boolean>(settings.waAttachPdf !== false);
   const [posClassicCart, setPosClassicCart] = useState<boolean>(settings.posClassicCart === true && settings.posListMode !== true);
   const [posListMode, setPosListMode] = useState<boolean>(settings.posListMode === true);
@@ -512,6 +514,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setWaAutoOpen(settings.waAutoOpen !== false);
       setWaAutoPaste(settings.waAutoPaste !== false);
       setWaAttachPdf(settings.waAttachPdf !== false);
+      setRsvMsgTelegram(settings.rsvMsgTelegram !== false);
+      setRsvMsgWhatsApp(settings.rsvMsgWhatsApp !== false);
       setPosClassicCart(settings.posClassicCart === true && settings.posListMode !== true);
       setPosListMode(settings.posListMode === true);
       setSeparateCartonPieces(settings.separateCartonPieces === true);
@@ -638,6 +642,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       waAutoOpen,
       waAutoPaste,
       waAttachPdf,
+      rsvMsgTelegram,
+      rsvMsgWhatsApp,
       posClassicCart,
       posListMode,
       separateCartonPieces,
@@ -2189,6 +2195,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               <label className="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" checked={waAutoOpen} onChange={(e) => setWaAutoOpen(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
                 <span className="text-[11px] text-slate-600 dark:text-slate-300">عند تسجيل أي حركة دين لزبون فُعّل له «رسالة تلقائية»، افتح محادثته في واتساب مباشرة والرسالة جاهزة (وإلا يظهر إشعار صغير للاختيار).</span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" checked={rsvMsgWhatsApp} onChange={(e) => setRsvMsgWhatsApp(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
+                <span className="text-[11px] text-slate-600 dark:text-slate-300">عند قبول حجز زبون ولديه رقم واتساب: افتح نافذة قائمة الحجز (PDF بتنسيق قائمة البيع A4) لأرسلها له</span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" checked={rsvMsgTelegram} onChange={(e) => setRsvMsgTelegram(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
+                <span className="text-[11px] text-slate-600 dark:text-slate-300">عند قبول حجز زبون مربوط بتليجرام: أرسل له رسالة تأكيد الحجز تلقائياً</span>
               </label>
               <label className="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" checked={waAttachPdf} onChange={(e) => setWaAttachPdf(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />

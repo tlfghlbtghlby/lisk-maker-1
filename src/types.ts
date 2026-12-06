@@ -762,6 +762,10 @@ export interface StoreSettings {
   staffFingerOn?: boolean;
   /** صفحة قارئ الأسعار للزبائن المتقدمة (حجوزات وصور وتصفح)، تتطلب تفعيل المدير */
   checkerPlus?: boolean;
+  /** شركات التوصيل (للحجوزات) */
+  deliveryCompanies?: { id: string; name: string }[];
+  /** رسالة تأكيد الحجز: تليجرام تلقائي / واتساب بنافذة (الافتراضي مفعّلان) */
+  rsvMsgTelegram?: boolean; rsvMsgWhatsApp?: boolean;
   /** تشغيل/إيقاف طرق الحضور والدخول (الافتراضي مفعّل) */
   supFaceOn?: boolean; supFingerOn?: boolean;
   enableCheckerPlus?: boolean;

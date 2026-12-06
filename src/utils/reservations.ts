@@ -2,9 +2,17 @@ import { useSyncExternalStore } from 'react';
 import { supabaseUrl, supabaseAnonKey } from '../supabaseConfig';
 
 export interface ReservationItem { id: string; name: string; barcode?: string; price: number; qty: number }
+export interface ReservationMeta {
+  saleType?: 'cash' | 'credit';
+  repId?: string; repName?: string;
+  preparedBy?: string; readyAt?: string; acceptedAt?: string;
+  delivery?: { method: 'hand' | 'rep' | 'company' | 'other'; companyId?: string; companyName?: string; empName?: string; empPhone?: string; custom?: string };
+  customerId?: string; cust?: { name?: string; phone?: string; address?: string };
+  note2?: string; inPos?: boolean; sentTg?: boolean;
+}
 export interface Reservation {
   id: string; store_uid: string; code: string | null; cust_name: string; cust_phone: string; cust_address: string; note: string;
-  items: ReservationItem[]; total: number; status: 'new' | 'accepted' | 'ready' | 'invoiced' | 'rejected' | 'cancelled' | 'archived'; created_at: string;
+  meta?: ReservationMeta; items: ReservationItem[]; total: number; status: 'new' | 'accepted' | 'ready' | 'invoiced' | 'rejected' | 'cancelled' | 'archived'; created_at: string;
 }
 
 async function rpc<T = any>(fn: string, body: any): Promise<T> {
@@ -19,6 +27,7 @@ export const submitReservation = (store: string, v: { name: string; phone: strin
 export const lookupCustomerCode = async (store: string, code: string) => { const r = await rpc<any[]>('lookup_customer_code', { p_store: store, p_code: code }); return r?.[0] ? { name: r[0].cust_name as string, phone: r[0].cust_phone as string, address: r[0].cust_address as string } : null; };
 export const syncCustomerCodes = (store: string, list: { code: string; name: string; phone: string; address: string }[]) => rpc('sync_customer_codes', { p_store: store, p_list: list });
 export const fetchReservations = (store: string) => rpc<Reservation[]>('list_reservations', { p_store: store });
+export const updateReservationMeta = (store: string, id: string, meta: ReservationMeta) => rpc<boolean>('update_reservation_meta', { p_store: store, p_id: id, p_meta: meta });
 export const changeReservationStatus = (store: string, id: string, from: string[], to: string) => rpc<boolean>('set_reservation_status', { p_store: store, p_id: id, p_from: from, p_to: to });
 
 // ===== مخزن حالة مشترك (استعلام دوري واحد لكل البرنامج) =====
@@ -44,7 +53,7 @@ export function useReservations(): S {
 export function reservedByProduct(list: Reservation[]) {
   const m = new Map<string, { name: string; accepted: number; pending: number }>();
   for (const r of list) {
-    const k = r.status === 'accepted' || r.status === 'ready' ? 'accepted' : r.status === 'new' ? 'pending' : null; if (!k) continue;
+    const k = (r.status === 'accepted' || r.status === 'ready') && !r.meta?.inPos ? 'accepted' : r.status === 'new' ? 'pending' : null; if (!k) continue;
     for (const it of r.items || []) { const x = m.get(it.id) || { name: it.name, accepted: 0, pending: 0 }; x[k] += Number(it.qty) || 0; m.set(it.id, x); }
   }
   return m;
