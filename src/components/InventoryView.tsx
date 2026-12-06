@@ -103,6 +103,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   });
   const unitOptions = useMemo(() => Array.from(new Set(['قطعة', 'كغم', 'غرام', 'لتر', 'علبة', 'باكيت', 'شدة', 'درزن', ...products.map((p) => p.unit).filter(Boolean)])), [products]);
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  // التعديل المباشر: إضافة باركود (الأول إن لم يوجد، وإلا باركود إضافي)
+  const [bcAdd, setBcAdd] = useState<string | null>(null);
+  const addBarcode = (p: any, raw: string) => {
+    const v = String(raw || '').trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    setBcAdd(null);
+    if (!v) return;
+    const mine = [p.code, ...(p.extraCodes || [])].filter(Boolean);
+    if (mine.includes(v)) return;
+    const other = products.find((x: any) => x.id !== p.id && (x.code === v || (x.extraCodes || []).includes(v)));
+    if (other && !window.confirm(`هذا الباركود مستخدم للمادة «${other.name}». هل تضيفه رغم ذلك؟`)) return;
+    if (!p.code) setField(p.id, { code: v });
+    else setField(p.id, { extraCodes: [...(p.extraCodes || []), v] });
+  };
   const basisOf = (p: any): 'carton' | 'piece' => (basisMap[p.id] === 'carton' && (p.piecesPerCarton || 0) > 1 ? 'carton' : 'piece');
   /** خلية سعر في التعديل المباشر: بسعر القطعة أو الكرتون، وتحتها السعر الآخر */
   const priceEdit = (p: any, field: string, testId: string) => {
@@ -567,7 +580,28 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       onContextMenu={(e) => { e.preventDefault(); setBcMenu({ x: e.clientX, y: e.clientY, product: prod }); }}
                     >
                       <td className="py-3 px-4 font-mono text-xs text-slate-500">
-                        #{prod.code}
+                        {prod.code ? <>#{prod.code}</> : editOn && canEditFields ? <span className="text-slate-300 font-sans">بدون باركود</span> : <>#{prod.code}</>}
+                        {editOn && canEditFields && (
+                          <div className="mt-1 flex flex-col items-start gap-1" data-testid="inl-barcodes">
+                            {(prod.extraCodes || []).map((c) => <div key={c} data-testid="inl-extra-code">#{c}</div>)}
+                            {bcAdd === prod.id ? (
+                              <input
+                                autoFocus data-testid="inl-new-barcode" dir="ltr" placeholder="امسح أو اكتب الباركود"
+                                className="w-36 px-1.5 py-1 rounded-md border border-sky-400 bg-white text-slate-900 font-mono text-xs outline-none"
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); addBarcode(prod, (e.target as HTMLInputElement).value); }
+                                  else if (e.key === 'Escape') setBcAdd(null);
+                                }}
+                                onBlur={(e) => addBarcode(prod, e.target.value)}
+                              />
+                            ) : (
+                              <button type="button" data-testid="inl-add-barcode" onClick={() => setBcAdd(prod.id)}
+                                className="text-[10px] font-sans font-bold text-sky-700 hover:text-sky-900 bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5">
+                                {prod.code ? '+ باركود آخر' : '+ إضافة باركود'}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-4 font-bold text-slate-900">
