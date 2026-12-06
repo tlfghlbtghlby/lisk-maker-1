@@ -176,7 +176,7 @@ interface AppContextType {
   /** إضافة/إنقاص مخصص (واحد أو عدة مواد دفعة واحدة) مع ملاحظة وتواريخ صلاحية وسعر تكلفة اختياري */
   applyStockChanges: (changes: StockChangeInput[], newProducts?: Product[]) => void;
   priceTypeOn: (t: PriceType) => boolean;
-  featureOn: (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting') => boolean;
+  featureOn: (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff') => boolean;
   sendDebtReminder: (customerId: string) => Promise<{ ok: boolean; sent: number; error?: string }>;
   sendDebtRemindersToAll: (onProgress?: (done: number, total: number) => void) => Promise<{ total: number; sent: number; notLinked: number; failed: number; error?: string }>;
   addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'totalDebt'> & { initialDebt?: number }) => Customer;
@@ -1510,7 +1510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // ميزة مفعّلة لهذا المتجر؟ (يُلغيها مالك البرنامج من لوحة التحكم: في إعدادات المتجر أو في حساب العميل)
-  const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting'): boolean =>
+  const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff'): boolean =>
     (stateRef.current.settings as any)?.[key] !== false && (currentUser as any)?.[key] !== false;
 
   // مستويات الأسعار التي يسمح بها مالك البرنامج لهذا المتجر (المفرد دائماً متاح؛ جملة الجملة تتبع الجملة)
