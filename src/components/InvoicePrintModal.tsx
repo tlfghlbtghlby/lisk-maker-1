@@ -1,5 +1,6 @@
 import { resolveTotalsLayout } from '../utils/invoiceTotalsLayout';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { Invoice } from '../types';
 import { 
@@ -486,10 +487,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       // 2.5) برنامج ويندوز: نسخ ملف PDF للحافظة وفتح واتساب، فيكفي الضغط على Ctrl+V ثم إرسال
       const eApi = (window as any).electronAPI;
       if (eApi?.whatsappSendPdf) {
-        const res = await eApi.whatsappSendPdf({ base64: pdfData.base64, fileName: pdfData.fileName, phone: targetPhone });
+        const res = await eApi.whatsappSendPdf({ base64: pdfData.base64, fileName: pdfData.fileName, phone: targetPhone, text: shortText, target: (settings as any).waTarget, autoPaste: (settings as any).waAutoPaste !== false });
         if (res?.success) {
-          setPdfNotice(res.copied
-            ? 'تم نسخ ملف PDF وفتح واتساب: الصق الملف في المحادثة (Ctrl+V) ثم اضغط إرسال'
+          setPdfNotice(res.pasted
+            ? 'فُتحت المحادثة والنص جاهز، وأُلصق ملف PDF: راجع واضغط «إرسال»'
+            : res.copied
+            ? 'فُتحت المحادثة والنص جاهز، وملف PDF منسوخ: الصق الملف (Ctrl+V) ثم اضغط إرسال'
             : 'تم حفظ ملف PDF وفتح واتساب: أرفق الملف من مجلد الملفات المفتوح');
           setTimeout(() => setPdfNotice(null), 10000);
           setIsCopied(true);
@@ -527,8 +530,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
   waRef.current = handleShareWhatsApp;
 
-  return (
-    <div className="print-modal-overlay fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+  // النافذة تُعرض دائماً على مستوى التطبيق (خارج الصفحة المخفية عند الطباعة)،
+  // حتى لا تطبع/تصدّر PDF فارغاً عند فتحها من داخل صفحة (مثل الحجوزات أو أرشيف القوائم)، وتظهر فوق النوافذ الأخرى
+  const portalTarget = typeof document !== 'undefined' ? ((document.getElementById('root')?.firstElementChild as HTMLElement) || document.body) : null;
+  const ui = (
+    <div className={`print-modal-overlay fixed inset-0 ${reservationMode ? 'z-[140]' : 'z-[70]'} bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}>
       <div className="print-modal-card bg-white rounded-2xl border border-slate-300 shadow-2xl max-w-4xl w-full max-h-[96vh] flex flex-col overflow-hidden">
         
         {/* شريط التحكم العلوي */}
@@ -1050,6 +1056,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
     </div>
   );
+  return portalTarget ? createPortal(ui, portalTarget) : ui;
 };
 
 export default InvoicePrintModal;
