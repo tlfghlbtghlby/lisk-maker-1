@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Plus, Trash2, Printer } from 'lucide-react';
+import { BookOpen, Plus, Trash2, Printer, Pencil, Eye, EyeOff, ChevronRight, ChevronLeft, Move } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Account, AccountType, JournalEntry, JournalLine } from '../types';
 import { OrdersTab, AttendanceTab, VarCostTab, LinkTab } from './AccountingExtras2';
@@ -22,6 +22,8 @@ export const AccountingView: React.FC = () => {
   const [dispCur, setDispCur] = useState(false);
   const acc = settings.accounting || {};
   const [tab, setTab] = useState<Tab>('coa');
+  const [editTabs, setEditTabs] = useState(false);
+  const [dragId, setDragId] = useState<Tab | null>(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [ledgerAcc, setLedgerAcc] = useState('cash');
@@ -300,7 +302,39 @@ export const AccountingView: React.FC = () => {
           <button onClick={() => window.print()} className="px-2 py-1 border rounded-lg flex items-center gap-1"><Printer className="w-3.5 h-3.5" />طباعة</button>
         </div>
       </div>
-      <div className="flex gap-1.5 flex-wrap no-print">{TABS.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{t.label}</button>)}</div>
+      {(() => {
+        const saved: Tab[] = Array.isArray(acc.tabOrder) ? acc.tabOrder : [];
+        const hidden: Tab[] = Array.isArray(acc.tabHidden) ? acc.tabHidden : [];
+        const ordered = [...saved.map(id => TABS.find(t => t.id === id)).filter(Boolean) as typeof TABS, ...TABS.filter(t => !saved.includes(t.id))];
+        const visible = ordered.filter(t => !hidden.includes(t.id));
+        const shown = editTabs ? ordered : visible;
+        const ids = ordered.map(t => t.id);
+        const move = (id: Tab, dir: -1 | 1) => { const i = ids.indexOf(id), j = i + dir; if (j < 0 || j >= ids.length) return; const n = [...ids]; [n[i], n[j]] = [n[j], n[i]]; save({ tabOrder: n }); };
+        const dropOn = (target: Tab) => { if (!dragId || dragId === target) return; const n = ids.filter(x => x !== dragId); n.splice(n.indexOf(target), 0, dragId); save({ tabOrder: n }); setDragId(null); };
+        const toggleHide = (id: Tab) => { const h = hidden.includes(id) ? hidden.filter(x => x !== id) : [...hidden, id]; if (h.length >= TABS.length) return; save({ tabHidden: h }); if (!hidden.includes(id) && tab === id) { const nx = ordered.find(t => t.id !== id && !hidden.includes(t.id)); if (nx) setTab(nx.id); } };
+        return (
+          <div className="no-print space-y-1.5" data-testid="acc-tabs">
+            <div className="flex gap-1.5 flex-wrap items-center">
+              {shown.map(t => {
+                const off = hidden.includes(t.id);
+                if (!editTabs) return <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{t.label}</button>;
+                return (
+                  <div key={t.id} data-testid={`acc-edit-${t.id}`} draggable onDragStart={() => setDragId(t.id)} onDragOver={e => e.preventDefault()} onDrop={() => dropOn(t.id)}
+                    className={`flex items-center gap-0.5 pr-1 pl-0.5 py-1 rounded-lg border text-sm font-bold ${off ? 'bg-slate-50 text-slate-400 border-dashed border-slate-300' : 'bg-white text-slate-800 border-emerald-300'}`}>
+                    <Move className="w-3.5 h-3.5 text-slate-400 cursor-grab" />
+                    <button type="button" title="تحريك لليمين" onClick={() => move(t.id, -1)} className="p-0.5 hover:bg-slate-100 rounded"><ChevronRight className="w-3.5 h-3.5" /></button>
+                    <span className={off ? 'line-through' : ''}>{t.label}</span>
+                    <button type="button" title="تحريك لليسار" onClick={() => move(t.id, 1)} className="p-0.5 hover:bg-slate-100 rounded"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                    <button type="button" data-testid={`acc-vis-${t.id}`} title={off ? 'إظهار' : 'إخفاء'} onClick={() => toggleHide(t.id)} className="p-0.5 hover:bg-slate-100 rounded">{off ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5 text-emerald-600" />}</button>
+                  </div>
+                );
+              })}
+              <button type="button" data-testid="acc-edit-toggle" onClick={() => setEditTabs(v => !v)} title="تعديل التبويبات: إخفاء/إظهار وإعادة ترتيب" className={`px-2.5 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1 ${editTabs ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}><Pencil className="w-3.5 h-3.5" />{editTabs ? 'تم' : ''}</button>
+            </div>
+            {editTabs && <div className="text-[11px] text-slate-500">اضغط 👁 لإخفاء التبويب أو إظهاره، واستخدم الأسهم (أو اسحب ✥) لإعادة الترتيب. يُحفظ لكل متجر.</div>}
+          </div>
+        );
+      })()}
       {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}{tab === 'payroll' && Payroll}{tab === 'installments' && Installments}{tab === 'currency' && Currency}{tab === 'checks' && <ChecksTab acc={acc} save={save} m={m} today={today} />}{tab === 'assets' && <AssetsTab acc={acc} save={save} m={m} today={today} />}{tab === 'orders' && <OrdersTab acc={acc} save={save} m={m} today={today} />}{tab === 'attendance' && <AttendanceTab acc={acc} save={save} m={m} today={today} />}{tab === 'varcost' && <VarCostTab acc={acc} save={save} m={m} today={today} settings={settings} />}{tab === 'link' && <LinkTab acc={acc} save={save} m={m} today={today} autoCount={autoCount} />}{tab === 'centers' && <CentersTab acc={acc} save={save} m={m} today={today} all={all} expenseCats={expCats} />}
     </div>
   );
