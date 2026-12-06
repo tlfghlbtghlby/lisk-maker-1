@@ -11,7 +11,7 @@ import { allCodes, productsByCode } from '../utils/productCodes';
 import { Product, SaleType, PriceType, InvoiceItem, Invoice, EPayMethod } from '../types';
 import { DEFAULT_EPAY } from '../utils/ePay';
 import { getPiecePrice as getPiecePriceBase, resolvePiecePrice, hasOwnPrice, PRICE_TYPE_LABELS } from '../utils/pricing';
-import { applyPromotions, offerInfoFor } from '../utils/promotions';
+import { applyPromotions, offerInfoFor, simpleDiscountedPrice } from '../utils/promotions';
 import { 
   Search, 
   ShoppingCart, 
@@ -798,6 +798,10 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     if (settings.showOfferChips === false) return null;
     const info = offerInfoFor(prod.id, Number(prod.retailPrice) || 0, settings.promotions);
     if (!info) return null;
+    // الخصم الطبيعي على المادة يظهر في السعر نفسه (السعر القديم مشطوب)، والإشارة للعروض الأخرى فقط
+    const otherIdx = (info.kinds || []).findIndex((k) => k !== 'discount');
+    if (otherIdx < 0) return null;
+    info.short = [info.short[otherIdx]];
     return (
       <span
         role="button" tabIndex={0} data-testid="offer-chip"
@@ -805,6 +809,17 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         title="عليها عرض — اضغط للتفاصيل"
         className="inline-flex items-center gap-0.5 mr-1 px-1.5 py-0 rounded-full bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-300 text-[9px] font-black cursor-pointer align-middle shrink-0 whitespace-nowrap"
       >🏷️ {info.short[0]}</span>
+    );
+  };
+  /** السعر مع الخصم الطبيعي: الجديد بارز والقديم مشطوب بجانبه */
+  const priceWithDiscount = (prod: any, price: number) => {
+    const d = simpleDiscountedPrice(prod.id, Number(price) || 0, settings.promotions);
+    if (d === undefined) return formatMoney(price);
+    return (
+      <span className="inline-flex items-baseline gap-1.5 flex-wrap" data-testid="disc-price">
+        <span className="line-through decoration-rose-500 decoration-2 text-slate-400 font-bold text-[0.8em]">{formatMoney(price)}</span>
+        <span className="text-rose-600">{formatMoney(d)}</span>
+      </span>
     );
   };
   // ترتيب عناصر الشريط العلوي (كليك يمين ← تغيير ← سحب). يُحفظ على هذا الجهاز فقط.
@@ -2822,7 +2837,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                           </div>
                         )}
                         <div className="shrink-0 text-xs sm:text-sm font-black text-emerald-700 font-mono min-w-[64px] text-left" title="سعر البيع">
-                          {formatMoney(stripPrice)}
+                          {priceWithDiscount(prod, stripPrice)}
                         </div>
                       </div>
                     );
@@ -2882,7 +2897,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
                         <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-baseline justify-between gap-1">
                           <span className="text-xs sm:text-sm font-black text-emerald-700 font-mono desk-price">
-                            {effectivePriceN === null ? 'غير متاح' : formatMoney(effectivePrice)}
+                            {effectivePriceN === null ? 'غير متاح' : priceWithDiscount(prod, effectivePrice)}
                           </span>
                           {prod.isWeighted && (
                             <span className="text-[10px] text-slate-400 font-medium">
@@ -3029,7 +3044,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                                   سعر بيع الجملة:
                                 </div>
                                 <div className="text-xs sm:text-sm font-black text-amber-950 font-mono">
-                                  {formatMoney(getPiecePrice(prod, 'wholesale'))}
+                                  {priceWithDiscount(prod, getPiecePrice(prod, 'wholesale'))}
                                 </div>
                               </div>
                               <button
@@ -3058,7 +3073,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                                   جملة الجملة:
                                 </div>
                                 <div className="text-xs sm:text-sm font-black text-orange-950 font-mono">
-                                  {formatMoney(prod.superWholesalePrice || 0)}
+                                  {priceWithDiscount(prod, prod.superWholesalePrice || 0)}
                                 </div>
                               </div>
                               <button
@@ -3083,7 +3098,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                                   السعر الخاص:
                                 </div>
                                 <div className="text-xs sm:text-sm font-black text-violet-950 font-mono">
-                                  {formatMoney(prod.specialPrice || 0)}
+                                  {priceWithDiscount(prod, prod.specialPrice || 0)}
                                 </div>
                               </div>
                               <button
@@ -3113,7 +3128,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                                 {tieredMode ? 'سعر بيع المفرد:' : 'سعر البيع:'}
                               </div>
                               <div className="text-xs sm:text-sm font-black text-emerald-950 font-mono">
-                                {formatMoney(prod.retailPrice)}
+                                {priceWithDiscount(prod, prod.retailPrice)}
                               </div>
                             </div>
                             <button
