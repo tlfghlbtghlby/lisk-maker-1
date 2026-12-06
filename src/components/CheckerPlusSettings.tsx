@@ -22,6 +22,12 @@ export default function CheckerPlusSettings() {
           <span className="text-[11px] text-slate-400">تعرض المواد كمربعات بصور (4 في الصف) وتتيح للزبون إرسال حجز إليك (في الرابط الأونلاين فقط).</span></span>
       </label>
       {on && (
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input data-testid="checker-cats-toggle" type="checkbox" checked={settings.checkerShowCategories === true} onChange={e => updateSettings({ checkerShowCategories: e.target.checked })} className="mt-1 w-4 h-4" />
+          <span><span className="text-sm font-bold text-white block">إظهار التصنيفات للزبون</span>
+            <span className="text-[11px] text-slate-400">تظهر التصنيفات (مثل المنظفات والمواد الغذائية) أعلى الصفحة، ولا تُعرض المواد إلا بعد أن يختار الزبون تصنيفاً.</span></span>
+        </label>)}
+      {on && (
         <div className="space-y-2">
           <div className="text-xs font-bold text-slate-200">رموز الزبائن الخاصة</div>
           <p className="text-[11px] text-slate-400">يكتب الزبون رمزه فتظهر بياناته تلقائياً عند الحجز. الرمز فريد داخل متجرك (يجوز تكراره في متجر آخر). التغييرات تُرفع للسحابة تلقائياً.</p>

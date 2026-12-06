@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 /** خلية تعديل مباشر داخل الجدول: تُحدَّد كل القيمة عند الضغط، وتُحفظ عند Enter أو مغادرة الخلية، وEsc يتراجع. */
 export function InlineCell({
-  value, onCommit, type = 'number', step = 'any', min, disabled, className = '', testId, title, placeholder,
+  value, onCommit, type = 'number', step = 'any', min, disabled, className = '', testId, title, placeholder, list,
 }: {
   value: string | number;
   onCommit: (v: string | number) => void;
@@ -14,6 +14,8 @@ export function InlineCell({
   testId?: string;
   title?: string;
   placeholder?: string;
+  /** معرّف datalist لاقتراحات النص (مثل التصنيفات) */
+  list?: string;
 }) {
   const fmt = (v: string | number) => (v === undefined || v === null ? '' : String(v));
   const [txt, setTxt] = useState(fmt(value));
@@ -40,6 +42,7 @@ export function InlineCell({
       data-testid={testId}
       title={title}
       placeholder={placeholder}
+      list={list}
       disabled={disabled}
       value={txt}
       dir={type === 'number' ? 'ltr' : 'rtl'}
