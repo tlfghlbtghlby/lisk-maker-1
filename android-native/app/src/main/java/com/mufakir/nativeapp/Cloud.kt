@@ -88,6 +88,18 @@ object Cloud {
         } finally { c.disconnect() }
     }
 
+    /** POST يرجع (رمز الحالة، نص الرد). */
+    suspend fun postJsonText(url: String, apikey: String, body: JSONObject): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"; c.connectTimeout = 15000; c.readTimeout = 60000; c.doOutput = true
+            c.setRequestProperty("apikey", apikey); c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            code to ((if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: "")
+        } finally { c.disconnect() }
+    }
+
     suspend fun postJson(url: String, apikey: String, body: JSONObject) = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
