@@ -107,7 +107,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { tab = it })
                 1 -> Placeholder("نقطة البيع", Icons.Filled.ShoppingCart)
-                2 -> Placeholder("المواد والمخزن", Icons.Filled.Inventory2)
+                2 -> InventoryScreen(summary?.items ?: emptyList(), loading)
                 3 -> Placeholder("الديون والعملاء", Icons.Filled.People)
                 else -> MoreScreen(theme, onTheme, onLogout)
             }

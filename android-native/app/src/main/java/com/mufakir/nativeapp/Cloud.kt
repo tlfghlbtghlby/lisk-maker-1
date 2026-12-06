@@ -212,7 +212,10 @@ data class StoreSummary(
     val todayTotal: Double,
     val todayCount: Int,
     val recent: List<RecentInvoice>,
+    val items: List<Prod> = emptyList(),
 )
+
+data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double)
 
 data class RecentInvoice(val title: String, val date: String, val total: Double, val cash: Boolean)
 
@@ -223,11 +226,16 @@ object StoreRepo {
         val prods = doc.optJSONArray("products") ?: JSONArray()
         val custs = doc.optJSONArray("customers") ?: JSONArray()
         val invs = doc.optJSONArray("invoices") ?: JSONArray()
+        val items = ArrayList<Prod>()
         var low = 0
         for (i in 0 until prods.length()) {
             val p = prods.optJSONObject(i) ?: continue
             val st = p.optDouble("stock", 0.0)
             if (st <= 0.0) low++
+            val ex = p.optJSONArray("extraCodes")
+            val extra = ArrayList<String>()
+            if (ex != null) for (k in 0 until ex.length()) ex.optString(k).takeIf { it.isNotEmpty() }?.let { extra.add(it) }
+            items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st))
         }
         var debtors = 0
         var debt = 0.0
@@ -258,6 +266,6 @@ object StoreRepo {
             recent.add(key to RecentInvoice(title, d.take(16).replace('T', ' '), total, cash))
         }
         recent.sortByDescending { it.first }
-        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second })
+        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items)
     }
 }
