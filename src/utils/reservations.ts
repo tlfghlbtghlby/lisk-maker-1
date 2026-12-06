@@ -15,8 +15,12 @@ export interface Reservation {
   meta?: ReservationMeta; items: ReservationItem[]; total: number; status: 'new' | 'accepted' | 'ready' | 'invoiced' | 'rejected' | 'cancelled' | 'archived'; created_at: string;
 }
 
+/** وجهة الحجوزات: السحابة الرئيسية افتراضياً، أو سحابة المحل الخاصة إن وُجدت */
+let target = { url: supabaseUrl, key: supabaseAnonKey };
+export const setReservationsCloud = (t: { url: string; key: string } | null) => { target = t && t.url && t.key ? { url: t.url.replace(/\/+$/, ''), key: t.key } : { url: supabaseUrl, key: supabaseAnonKey }; };
+
 async function rpc<T = any>(fn: string, body: any): Promise<T> {
-  const r = await fetch(`${supabaseUrl}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(`${target.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: target.key, Authorization: `Bearer ${target.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const t = await r.text();
   if (!r.ok) throw new Error(t.slice(0, 200));
   return (t ? JSON.parse(t) : null) as T;

@@ -3,7 +3,7 @@ import type { Html5Qrcode } from 'html5-qrcode';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
-import { submitReservation, lookupCustomerCode } from '../utils/reservations';
+import { submitReservation, lookupCustomerCode, setReservationsCloud } from '../utils/reservations';
 import { offerInfoFor } from '../utils/promotions';
 import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
@@ -351,7 +351,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         const st = foundData.settings || {};
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false);
-        setPlusStore(srcUrl === SUPABASE_URL && st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
+        setReservationsCloud(srcUrl === SUPABASE_URL ? null : { url: srcUrl, key: srcKey });
+        setPlusStore(st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {
           mode: st.checkerStockMode === 'count' || st.checkerStockMode === 'colors' ? st.checkerStockMode : 'none',
           redMax: Number(st.checkerRedMax) > 0 ? Number(st.checkerRedMax) : STOCK_COLOR_DEFAULTS.redMax,
