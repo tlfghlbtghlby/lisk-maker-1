@@ -77,24 +77,43 @@ const titleMatches = (title: string, q: string) => {
   const need = toks.slice(0, 2);
   return need.every(w => tw.includes(w));
 };
-async function approxImage(name: string): Promise<string | null> {
-  const q = cleanQuery(name); if (q.length < 3) return null;
-  if (approxCache.has(q)) return approxCache.get(q)!;
-  try { const c = localStorage.getItem('apx2:' + q); if (c !== null) { const v = c || null; approxCache.set(q, v); return v; } } catch {}
+/** صورة المنتج بالباركود من قواعد مفتوحة مجانية (طعام ثم تجميل ثم منتجات عامة) — مطابقة تامة بالباركود */
+async function barcodeImage(code: string): Promise<string | null> {
+  const c = (code || '').replace(/\D/g, ''); if (c.length < 8 || c.length > 14) return null;
+  for (const host of ['world.openfoodfacts.org', 'world.openbeautyfacts.org', 'world.openproductsfacts.org']) {
+    try {
+      const r = await fetch(`https://${host}/api/v2/product/${c}.json?fields=image_front_small_url,image_front_url`);
+      if (!r.ok) continue;
+      const j = await r.json();
+      const u = j?.status === 1 ? (j.product?.image_front_small_url || j.product?.image_front_url) : null;
+      if (u) return String(u);
+    } catch { return undefined as any; } // خطأ شبكة: لا نخزّن الفشل
+  }
+  return null;
+}
+async function approxImage(name: string, barcode?: string): Promise<string | null> {
+  const bc = (barcode || '').replace(/\D/g, '');
+  const q = cleanQuery(name); if (q.length < 3 && bc.length < 8) return null;
+  const key = bc.length >= 8 ? 'bc:' + bc : q;
+  if (approxCache.has(key)) return approxCache.get(key)!;
+  try { const c = localStorage.getItem('apx3:' + key); if (c !== null) { const v = c || null; approxCache.set(key, v); return v; } } catch {}
   let url: string | null = null;
-  try {
-    const r = await fetch(`https://ar.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=300`);
-    const j = await r.json(); const pages: any[] = Object.values(j?.query?.pages || {}).sort((a: any, b: any) => (a.index || 0) - (b.index || 0));
-    url = pages.find((p: any) => p?.thumbnail?.source && titleMatches(String(p.title || ''), q))?.thumbnail?.source || null;
-  } catch { return null; } // خطأ شبكة: لا نخزّن الفشل
-  approxCache.set(q, url); try { localStorage.setItem('apx2:' + q, url || ''); } catch {}
+  if (bc.length >= 8) { const bi = await barcodeImage(bc); if (bi === undefined) return null; url = bi; }
+  if (!url && q.length >= 3) {
+    try {
+      const r = await fetch(`https://ar.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(name.trim())}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=300`);
+      const j = await r.json(); const pages: any[] = Object.values(j?.query?.pages || {}).sort((a: any, b: any) => (a.index || 0) - (b.index || 0));
+      url = pages.find((p: any) => p?.thumbnail?.source && titleMatches(String(p.title || ''), q))?.thumbnail?.source || null;
+    } catch { return null; }
+  }
+  approxCache.set(key, url); try { localStorage.setItem('apx3:' + key, url || ''); } catch {}
   return url;
 }
 
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
   const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : null);
   const approx = !lan && !!src;
-  useEffect(() => { if (lan) return; let dead = false; approxImage(item.name).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, lan]);
+  useEffect(() => { if (lan) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
