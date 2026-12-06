@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Image as ImageIcon, Copy, Link2, Upload } from 'lucide-react';
+import { Image as ImageIcon, Link2, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload } from '../utils/telegram';
+import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload, tgInfo } from '../utils/telegram';
 import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -26,10 +26,16 @@ export const TelegramImagesSection: React.FC = () => {
     if (!tg.imgCode) saveTg({ imgCode: code });
     return code;
   };
-  const makeCode = async () => {
+  const addGroup = async () => {
     setBusy(true); setMsg(null);
-    try { await ensureCode(); setMsg({ ok: true, text: 'أنشئ مجموعة تليجرام خاصة، أضف البوت إليها كمشرف، ثم أرسل الرمز داخلها (أو /link الرمز)، وبعدها اضغط «تحقق من الربط».' }); }
-    catch (e) { setMsg({ ok: false, text: describeTelegramError(e) }); }
+    try {
+      const code = await ensureCode();
+      let bot = tg.botUsername;
+      if (!bot) { const r = await tgInfo().catch(() => null); bot = r?.username; if (bot) saveTg({ botUsername: bot }); }
+      if (!bot) throw new Error('bot_token_not_configured');
+      window.open(`https://t.me/${bot}?startgroup=${code}&admin=post_messages`, '_blank');
+      setMsg({ ok: true, text: 'في تليجرام اختر مجموعتك الخاصة ووافق على إضافة البوت كمشرف، ثم ارجع هنا واضغط «رفع الصور».' });
+    } catch (e) { setMsg({ ok: false, text: describeTelegramError(e) }); }
     finally { setBusy(false); }
   };
   const check = async () => {
@@ -46,6 +52,11 @@ export const TelegramImagesSection: React.FC = () => {
   const upload = async () => {
     setBusy(true); stop.current = false; setMsg(null);
     try {
+      if (!tg.imgLinked) {
+        const r0 = await tgStatus({ storeUid, secret: tg.secret, kind: 'images' });
+        if (!(r0?.linked > 0)) { setMsg({ ok: false, text: 'المجموعة غير مرتبطة بعد. اضغط «ربط مجموعة» أولاً وأضف البوت لمجموعتك.' }); return; }
+        saveTg({ imgLinked: true });
+      }
       const ids = await listProductImageIds();
       const nameOf = new Map<string, string>((products || []).map((p: any) => [p.id, p.name]));
       mapRef.current = { ...(settings.tgImageMap || {}) };
@@ -90,16 +101,14 @@ export const TelegramImagesSection: React.FC = () => {
         ترفع صور المواد المحفوظة على هذا الكمبيوتر إلى مجموعة تليجرام خاصة بك (بلا استهلاك من مساحة السحابة)، فتظهر لزبائنك في صفحة قارئ الأسعار. الرفع بطيء (~19 صورة بالدقيقة) ويمكن إيقافه واستئنافه.
       </p>
       <ol className="text-[11px] text-slate-700 dark:text-slate-300 list-decimal pr-5 space-y-0.5">
-        <li>أنشئ مجموعة تليجرام خاصة وأضف البوت إليها كمشرف.</li>
-        <li>اضغط «إنشاء رمز» وأرسل الرمز داخل المجموعة.</li>
-        <li>اضغط «تحقق من الربط» ثم «رفع الصور».</li>
+        <li>أنشئ مجموعة تليجرام خاصة (فارغة).</li>
+        <li>اضغط «ربط مجموعة» واختر مجموعتك في تليجرام: يُضاف البوت ويرتبط تلقائياً بلا رموز.</li>
+        <li>اضغط «رفع الصور»: يرفع البرنامج كل الصور ويربط كل صورة بمادتها تلقائياً.</li>
       </ol>
       <div className="flex flex-wrap items-center gap-2">
-        {tg.imgCode && <code dir="ltr" className="font-mono font-black tracking-widest px-3 py-2 rounded-xl bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 select-all">{tg.imgCode}</code>}
-        {tg.imgCode && <button type="button" onClick={() => navigator.clipboard?.writeText(tg.imgCode!)} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer"><Copy className="w-4 h-4" />نسخ</button>}
-        <button type="button" disabled={busy || !tg.secret} onClick={makeCode} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">{tg.imgCode ? 'إعادة تسجيل الرمز' : 'إنشاء رمز'}</button>
-        <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />تحقق من الربط</button>
-        <button type="button" disabled={busy || !tg.imgLinked} onClick={upload} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
+        <button type="button" disabled={busy || !tg.secret} onClick={addGroup} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />ربط مجموعة</button>
+        <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">تحقق من الربط</button>
+        <button type="button" disabled={busy || !tg.imgCode} onClick={upload} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
         {busy && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">إيقاف</button>}
       </div>
       <div className="text-[11px] text-slate-600 dark:text-slate-400">{tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
