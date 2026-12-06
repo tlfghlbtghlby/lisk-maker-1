@@ -293,8 +293,8 @@ data class Inv(
 )
 
 data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0)
-data class Exp(val date: String, val category: String, val amount: Double)
-data class Income(val date: String, val amount: Double, val profit: Double)
+data class Exp(val date: String, val category: String, val amount: Double, val id: String = "", val desc: String = "", val shiftNo: Int = 0)
+data class Income(val date: String, val amount: Double, val profit: Double, val id: String = "", val category: String = "", val desc: String = "")
 data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
 data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String)
 
@@ -674,12 +674,12 @@ object StoreRepo {
             ShiftRepo.parseShifts(shiftsArr, settingsObj),
             ShiftRepo.parsePresets(settingsObj),
             (settingsObj.optJSONArray("expenses") ?: JSONArray()).let { a ->
-                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Exp(it.optString("date").take(10), it.optString("category"), it.optDouble("amount", 0.0)) }
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Exp(it.optString("date").take(10), it.optString("category"), it.optDouble("amount", 0.0), it.optString("id"), it.optString("description"), it.optInt("shiftNumber", 0)) }
             },
             (settingsObj.optJSONArray("incomes") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                     val amt = Math.max(0.0, it.optDouble("amount", 0.0))
-                    Income(it.optString("date").take(10), amt, when (it.optString("profitMode")) { "full" -> amt; "partial" -> Math.max(0.0, Math.min(amt, it.optDouble("profitAmount", 0.0))); else -> 0.0 })
+                    Income(it.optString("date").take(10), amt, when (it.optString("profitMode")) { "full" -> amt; "partial" -> Math.max(0.0, Math.min(amt, it.optDouble("profitAmount", 0.0))); else -> 0.0 }, it.optString("id"), it.optString("category"), it.optString("description"))
                 }
             })
     }
