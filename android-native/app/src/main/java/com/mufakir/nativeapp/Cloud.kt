@@ -73,6 +73,16 @@ object Cloud {
         out
     }
 
+    suspend fun hasAny(cfg: CloudCfg, collection: String): Boolean = withContext(Dispatchers.IO) {
+        JSONArray(get(cfg, "documents?collection=eq.${enc(collection)}&select=id&limit=1")).length() > 0
+    }
+
+    /** أرقام القوائم التي تبدأ ببادئة معينة (لحساب التسلسل التالي في نظام التغييرات). */
+    suspend fun invoiceNumbers(cfg: CloudCfg, prefix: String): List<String> = withContext(Dispatchers.IO) {
+        val arr = JSONArray(get(cfg, "documents?collection=eq.r_invoices&data->>invoiceNumber=like.${enc(prefix + "*")}&select=n:data->>invoiceNumber&limit=5000"))
+        (0 until arr.length()).map { arr.getJSONObject(it).optString("n") }
+    }
+
     /** كتابة وثيقة (إنشاء أو استبدال) في جدول documents. */
     suspend fun upsertDoc(cfg: CloudCfg, collection: String, id: String, data: JSONObject) = withContext(Dispatchers.IO) {
         val c = URL(cfg.url + "/rest/v1/documents?on_conflict=collection,id").openConnection() as HttpURLConnection
@@ -251,7 +261,12 @@ data class StoreSummary(
     val todayCount: Int,
     val recent: List<RecentInvoice>,
     val items: List<Prod> = emptyList(),
+    val customersList: List<Cust> = emptyList(),
 )
+
+data class Cust(val id: String, val name: String, val phone: String, val debt: Double)
+
+data class CartLine(val p: Prod, val qty: Double, val priceType: String, val unitPrice: Double)
 
 data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double, val cost: Double = 0.0,
     val wholesale: Double = 0.0, val superW: Double = 0.0, val special: Double = 0.0,
@@ -306,6 +321,139 @@ object StoreRepo {
         return newId
     }
 
+    private fun sha256Hex(x: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(x.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    private fun round3(v: Double) = Math.round(v * 1000) / 1000.0
+
+    /**
+     * إتمام بيع: ينشئ القائمة بنفس حقول تطبيق الويب (رقم المتجر والبصمة)، ويخصم المخزون، ويحدّث دين الزبون.
+     * نقرأ البيانات الحالية قبل الكتابة، ونكتب العناصر المتأثرة فقط في نظام التغييرات.
+     * لا يربط القائمة بشفت (الشفتات في مرحلة لاحقة) ولا يرسل إشعارات تليجرام.
+     */
+    suspend fun checkout(
+        s: Session, lines: List<CartLine>, credit: Boolean, customer: Cust?, customerName: String,
+        discount: Double, paid: Double,
+    ): String {
+        if (lines.isEmpty()) throw CloudException("السلة فارغة.")
+        val cfg = s.cloud ?: CloudCfg.MAIN
+        val delta = cfg.delta
+        if (delta && !Cloud.hasAny(cfg, "r_products") && !Cloud.hasAny(cfg, "r_meta"))
+            throw CloudException("هذا المتجر لم يُرحَّل بعد لنظام التغييرات. افتح تطبيق الويب مرة واحدة ثم أعد المحاولة.")
+        val docId = "store_${s.uid}"
+        var doc = JSONObject()
+        var prodsArr = JSONArray()
+        var custArr = JSONArray()
+        var invArr = JSONArray()
+        var settings: JSONObject
+        if (!delta) {
+            doc = Cloud.getDoc(cfg, "stores", docId) ?: JSONObject()
+            prodsArr = doc.optJSONArray("products") ?: JSONArray().also { doc.put("products", it) }
+            custArr = doc.optJSONArray("customers") ?: JSONArray().also { doc.put("customers", it) }
+            invArr = doc.optJSONArray("invoices") ?: JSONArray().also { doc.put("invoices", it) }
+            settings = doc.optJSONObject("settings") ?: JSONObject().also { doc.put("settings", it) }
+        } else {
+            settings = Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: JSONObject()
+        }
+        var secret = settings.optString("invoiceSecret", "")
+        var secretNew = false
+        if (secret.isEmpty()) {
+            val b = ByteArray(24); java.security.SecureRandom().nextBytes(b)
+            secret = b.joinToString("") { "%02x".format(it) }
+            settings.put("invoiceSecret", secret); secretNew = true
+        }
+        val now = Date()
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(now)
+        // المنتجات الحالية (طازجة) للخصم من المخزون
+        val prodObjs = HashMap<String, JSONObject>()
+        for (l in lines) {
+            val id = l.p.id
+            if (prodObjs.containsKey(id)) continue
+            val o: JSONObject? = if (delta) Cloud.getDoc(cfg, "r_products", id) else {
+                var f: JSONObject? = null
+                for (i in 0 until prodsArr.length()) { val x = prodsArr.optJSONObject(i); if (x != null && x.optString("id") == id) { f = x; break } }
+                f
+            }
+            if (o == null) throw CloudException("المادة «${l.p.name}» لم تعد موجودة. حدّث القائمة.")
+            prodObjs[id] = o
+        }
+        val items = JSONArray()
+        var subtotal = 0.0
+        var totalCost = 0.0
+        for (l in lines) {
+            val o = prodObjs[l.p.id]!!
+            val cost = o.optDouble("costPrice", 0.0)
+            val line = Math.max(0.0, l.unitPrice * l.qty)
+            subtotal += line
+            totalCost += cost * l.qty
+            items.put(JSONObject().put("productId", l.p.id).put("productName", l.p.name).put("name", l.p.name)
+                .put("code", o.optString("code", "")).put("unit", o.optString("unit", "قطعة")).put("priceType", l.priceType)
+                .put("unitType", "piece").put("costPrice", cost).put("unitPrice", l.unitPrice).put("quantity", l.qty)
+                .put("total", line).put("subtotal", line).put("discount", 0))
+        }
+        val disc = Math.max(0.0, discount)
+        val total = Math.max(0.0, subtotal - disc)
+        val paidAmt = if (!credit) total else Math.min(Math.max(0.0, paid), total)
+        val remaining = Math.max(0.0, total - paidAmt)
+        val status = if (remaining == 0.0) "paid" else if (paidAmt > 0) "partial" else "unpaid"
+        // رقم القائمة: INV-<رمز المتجر>-<السنة>-<تسلسل>
+        val code = sha256Hex("store|$secret").substring(0, 6).uppercase()
+        val year = SimpleDateFormat("yyyy", Locale.US).format(now)
+        val prefix = "INV-$code-$year-"
+        val nums: List<String> = if (delta) Cloud.invoiceNumbers(cfg, prefix)
+            else (0 until invArr.length()).map { invArr.optJSONObject(it)?.optString("invoiceNumber", "") ?: "" }
+        val lastSeq = nums.filter { it.startsWith(prefix) }.mapNotNull { it.substring(prefix.length).toIntOrNull() }.maxOrNull() ?: 0
+        val number = prefix + (lastSeq + 1).toString().padStart(4, '0')
+        val name = customerName.ifBlank { customer?.name ?: (if (credit) "عميل غير مسجل" else "زبون نقدي مباشر") }
+        val h = sha256Hex(listOf(secret, number, Math.round(total * 100), iso, name, lines.size).joinToString("|")).substring(0, 12).uppercase()
+        val seal = h.substring(0, 4) + "-" + h.substring(4, 8) + "-" + h.substring(8, 12)
+        // الزبون المسجل: الدين السابق ثم إضافة الباقي
+        var custObj: JSONObject? = null
+        var prevDebt = 0.0
+        if (customer != null) {
+            custObj = if (delta) Cloud.getDoc(cfg, "r_customers", customer.id) else {
+                var f: JSONObject? = null
+                for (i in 0 until custArr.length()) { val x = custArr.optJSONObject(i); if (x != null && x.optString("id") == customer.id) { f = x; break } }
+                f
+            }
+            prevDebt = custObj?.optDouble("totalDebt", 0.0) ?: 0.0
+        }
+        val newDebt = prevDebt + remaining
+        val invId = "inv_" + System.currentTimeMillis() + "_" + (1000..9999).random().toString(36)
+        val inv = JSONObject().put("id", invId).put("storeCode", code).put("seal", seal).put("ownerUid", s.uid)
+            .put("invoiceNumber", number).put("date", iso).put("createdAt", iso).put("updatedAt", iso)
+            .put("type", if (credit) "credit" else "direct")
+            .put("customerId", if (custObj != null) customer!!.id else "").put("customerName", name)
+            .put("customerPhone", customer?.phone ?: "").put("items", items)
+            .put("showDiscountColumn", false).put("showGiftColumn", false)
+            .put("subtotal", subtotal).put("discount", disc).put("total", total).put("paidAmount", paidAmt)
+            .put("remainingAmount", remaining).put("previousDebt", prevDebt).put("currentTotalDebt", newDebt)
+            .put("debtApplied", custObj != null && remaining > 0).put("paymentDueDate", "").put("status", status)
+            .put("notes", "").put("totalCost", totalCost).put("netProfit", total - totalCost)
+            .put("salesRepCommission", 0).put("storeNetProfit", total - totalCost).put("showRepOnInvoice", true)
+        // خصم المخزون
+        val deduct = HashMap<String, Double>()
+        for (l in lines) deduct[l.p.id] = (deduct[l.p.id] ?: 0.0) + l.qty
+        for ((id, d) in deduct) {
+            val o = prodObjs[id]!!
+            o.put("stock", Math.max(0.0, round3(o.optDouble("stock", 0.0) - d))).put("updatedAt", iso)
+        }
+        if (custObj != null && remaining > 0) custObj.put("totalDebt", newDebt).put("updatedAt", iso)
+        // الكتابة
+        if (delta) {
+            Cloud.upsertDoc(cfg, "r_invoices", invId, inv)
+            for ((id, o) in prodObjs) Cloud.upsertDoc(cfg, "r_products", id, o)
+            if (custObj != null && remaining > 0) Cloud.upsertDoc(cfg, "r_customers", customer!!.id, custObj)
+            if (secretNew) Cloud.upsertDoc(cfg, "r_meta", "settings", JSONObject().put("v", settings))
+        } else {
+            val na = JSONArray(); na.put(inv)
+            for (i in 0 until invArr.length()) na.put(invArr.get(i))
+            doc.put("invoices", na)
+            Cloud.upsertDoc(cfg, "stores", docId, doc)
+        }
+        return number
+    }
+
     suspend fun load(s: Session): StoreSummary {
         val cfg = s.cloud ?: CloudCfg.MAIN
         var prods = JSONArray()
@@ -339,9 +487,11 @@ object StoreRepo {
         }
         var debtors = 0
         var debt = 0.0
+        val custList = ArrayList<Cust>()
         for (i in 0 until custs.length()) {
             val c = custs.optJSONObject(i) ?: continue
             val d = c.optDouble("totalDebt", 0.0)
+            custList.add(Cust(c.optString("id"), c.optString("name"), c.optString("phone"), d))
             if (d > 0) { debtors++; debt += d }
         }
         val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -366,6 +516,6 @@ object StoreRepo {
             recent.add(key to RecentInvoice(title, d.take(16).replace('T', ' '), total, cash))
         }
         recent.sortByDescending { it.first }
-        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items)
+        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items, custList.sortedBy { it.name })
     }
 }

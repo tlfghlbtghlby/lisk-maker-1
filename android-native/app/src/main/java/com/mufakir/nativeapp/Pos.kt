@@ -1,0 +1,240 @@
+package com.mufakir.nativeapp
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import kotlinx.coroutines.launch
+
+private fun money(v: Double): String = java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v))
+
+private val PRICE_TYPES = listOf("retail" to "مفرد", "wholesale" to "جملة", "superWholesale" to "جملة الجملة", "special" to "خاص")
+
+private fun priceFor(p: Prod, type: String): Double = when (type) {
+    "wholesale" -> if (p.wholesale > 0) p.wholesale else p.price
+    "superWholesale" -> if (p.superW > 0) p.superW else if (p.wholesale > 0) p.wholesale else p.price
+    "special" -> if (p.special > 0) p.special else p.price
+    else -> p.price
+}
+
+@Composable
+fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, onSold: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cart = remember { mutableStateListOf<CartLine>() }
+    var q by remember { mutableStateOf("") }
+    var ptype by remember { mutableStateOf("retail") }
+    var credit by remember { mutableStateOf(false) }
+    var customer by remember { mutableStateOf<Cust?>(null) }
+    var pickCust by remember { mutableStateOf(false) }
+    var discount by remember { mutableStateOf("") }
+    var paid by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    fun add(p: Prod) {
+        val i = cart.indexOfFirst { it.p.id == p.id }
+        if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + 1)
+        else cart.add(CartLine(p, 1.0, ptype, priceFor(p, ptype)))
+        q = ""; msg = null
+    }
+
+    fun setType(t: String) {
+        ptype = t
+        for (i in cart.indices) cart[i] = cart[i].copy(priceType = t, unitPrice = priceFor(cart[i].p, t))
+    }
+
+    fun scan() {
+        try {
+            GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { b: Barcode ->
+                val v = b.rawValue ?: return@addOnSuccessListener
+                val hit = all.firstOrNull { it.code == v || it.extra.contains(v) }
+                if (hit != null) add(hit) else { q = v; err = "لا توجد مادة بهذا الباركود." }
+            }.addOnFailureListener { err = "تعذر تشغيل الماسح." }
+        } catch (e: Exception) { err = "تعذر تشغيل الماسح." }
+    }
+
+    val results = remember(q, all) {
+        val t = q.trim().lowercase()
+        if (t.isEmpty()) emptyList() else all.filter {
+            it.name.lowercase().contains(t) || it.code.lowercase().contains(t) || it.extra.any { c -> c.lowercase().contains(t) }
+        }.take(8)
+    }
+    val subtotal = cart.sumOf { it.unitPrice * it.qty }
+    val disc = discount.replace(",", "").toDoubleOrNull() ?: 0.0
+    val total = Math.max(0.0, subtotal - disc)
+    val paidNum = paid.replace(",", "").toDoubleOrNull() ?: 0.0
+    val kb = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Text("نقطة البيع", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = q, onValueChange = { q = it; err = null }, singleLine = true,
+            placeholder = { Text("ابحث أو امسح باركود") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = {
+                Row {
+                    if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Close, "مسح") }
+                    IconButton(onClick = { scan() }) { Icon(Icons.Filled.QrCodeScanner, "مسح باركود") }
+                }
+            },
+            shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PRICE_TYPES.forEach { (k, label) -> FilterChip(selected = ptype == k, onClick = { setType(k) }, label = { Text(label, fontSize = 12.sp) }) }
+        }
+        if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
+        if (msg != null) Text(msg!!, color = cs.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+        if (results.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface)) {
+                results.forEach { p ->
+                    Row(Modifier.fillMaxWidth().clickable { add(p) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.name, Modifier.weight(1f), fontSize = 13.sp, color = cs.onSurface, maxLines = 1)
+                        Text(money(priceFor(p, ptype)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (cart.isEmpty()) item {
+                Text("السلة فارغة — أضف مواد بالبحث أو الماسح", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+            }
+            items(cart.toList(), key = { it.p.id }) { l ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(l.p.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface, maxLines = 2)
+                        Text(money(l.unitPrice) + " × " + (if (l.qty % 1.0 == 0.0) l.qty.toLong().toString() else l.qty.toString()) + " = " + money(l.unitPrice * l.qty),
+                            fontSize = 11.sp, color = cs.onSurfaceVariant)
+                        if (l.qty > l.p.stock) Text("الكمية أكبر من المخزون (${money(l.p.stock)})", fontSize = 10.sp, color = cs.error)
+                    }
+                    IconButton(onClick = {
+                        val i = cart.indexOfFirst { it.p.id == l.p.id }
+                        if (i >= 0) { if (cart[i].qty > 1) cart[i] = cart[i].copy(qty = cart[i].qty - 1) else cart.removeAt(i) }
+                    }) { Icon(Icons.Filled.Remove, "إنقاص") }
+                    IconButton(onClick = { add(l.p) }) { Icon(Icons.Filled.Add, "زيادة") }
+                    IconButton(onClick = { cart.removeAll { it.p.id == l.p.id } }) { Icon(Icons.Filled.Delete, "حذف", tint = cs.error) }
+                }
+            }
+        }
+
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(22.dp)).background(cs.surface).padding(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !credit, onClick = { credit = false }, label = { Text("نقدي") })
+                FilterChip(selected = credit, onClick = { credit = true }, label = { Text("آجل") })
+            }
+            if (credit) {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer).clickable { pickCust = true }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(customer?.name ?: "اختر الزبون (اختياري)", Modifier.weight(1f), fontSize = 13.sp, color = cs.onSecondaryContainer)
+                    if (customer != null) Text("دينه " + money(customer!!.debt), fontSize = 11.sp, color = cs.onSecondaryContainer)
+                }
+                OutlinedTextField(paid, { paid = it }, label = { Text("المدفوع الآن") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            }
+            OutlinedTextField(discount, { discount = it }, label = { Text("خصم على القائمة") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("الإجمالي", fontSize = 14.sp, color = cs.onSurfaceVariant)
+                Text(money(total) + " د.ع", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+            }
+            if (credit && total > 0) Text("الباقي دين: " + money(Math.max(0.0, total - Math.min(paidNum, total))) + " د.ع", fontSize = 12.sp, color = cs.onSurfaceVariant)
+            Button(
+                onClick = {
+                    busy = true; err = null; msg = null
+                    scope.launch {
+                        try {
+                            val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum)
+                            cart.clear(); discount = ""; paid = ""; customer = null
+                            msg = "تم حفظ القائمة $no"
+                            onSold()
+                        } catch (e: Exception) { err = e.message ?: "تعذر حفظ القائمة." }
+                        busy = false
+                    }
+                },
+                enabled = !busy && cart.isNotEmpty(),
+                shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(52.dp),
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = cs.onPrimary)
+                else Text("إتمام البيع", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (pickCust) {
+        var cq by remember { mutableStateOf("") }
+        val list = customers.filter { cq.isBlank() || it.name.contains(cq, true) || it.phone.contains(cq) }.take(40)
+        AlertDialog(
+            onDismissRequest = { pickCust = false },
+            title = { Text("اختر الزبون", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    OutlinedTextField(cq, { cq = it }, singleLine = true, placeholder = { Text("بحث بالاسم أو الهاتف") }, modifier = Modifier.fillMaxWidth())
+                    Column(Modifier.height(280.dp).verticalScroll(rememberScrollState())) {
+                        list.forEach { c ->
+                            Row(Modifier.fillMaxWidth().clickable { customer = c; pickCust = false }.padding(vertical = 10.dp)) {
+                                Text(c.name, Modifier.weight(1f), fontSize = 14.sp)
+                                if (c.debt > 0) Text(money(c.debt), fontSize = 12.sp, color = cs.error)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { customer = null; pickCust = false }) { Text("بدون زبون") } },
+            dismissButton = { TextButton(onClick = { pickCust = false }) { Text("إغلاق") } },
+        )
+    }
+}
