@@ -274,11 +274,12 @@ private fun AddCustomerDialog(session: Session, onDone: () -> Unit, onClose: () 
 }
 
 @Composable
-fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, onChanged: () -> Unit) {
+fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, onChanged: () -> Unit, store: String = "", footer: String = "") {
     val cs = MaterialTheme.colorScheme
     var q by remember { mutableStateOf("") }
     var sel by remember { mutableStateOf<Inv?>(null) }
     var returning by remember { mutableStateOf<Inv?>(null) }
+    var printing by remember { mutableStateOf<Inv?>(null) }
     val shown = remember(invoices, q) {
         val t = q.trim().lowercase()
         (if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }).take(400)
@@ -320,10 +321,11 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
                     if (i.remaining > 0) Text("الباقي: " + m(i.remaining), fontSize = 12.sp, color = cs.error)
                 }
             },
-            confirmButton = { TextButton(onClick = { sel = null }) { Text("إغلاق") } },
-            dismissButton = { if (i.status != "returned") TextButton(onClick = { returning = i; sel = null }) { Text("إرجاع مواد") } },
+            confirmButton = { TextButton(onClick = { printing = i; sel = null }) { Text("طباعة / مشاركة") } },
+            dismissButton = { Row { if (i.status != "returned") TextButton(onClick = { returning = i; sel = null }) { Text("إرجاع") }; TextButton(onClick = { sel = null }) { Text("إغلاق") } } },
         )
     }
+    printing?.let { iv -> ReceiptDialog(iv, store.ifEmpty { session.storeName }, footer, onClose = { printing = null }) }
     returning?.let { iv -> ReturnDialog(session, iv, onDone = { returning = null; onChanged() }, onClose = { returning = null }) }
 }
 

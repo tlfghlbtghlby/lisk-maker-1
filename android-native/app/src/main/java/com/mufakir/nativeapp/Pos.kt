@@ -68,7 +68,7 @@ private fun priceFor(p: Prod, type: String): Double = when (type) {
 }
 
 @Composable
-fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, reps: List<Pair<String, String>>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}) {
+fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: List<Cust>, reps: List<Pair<String, String>>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -78,6 +78,8 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, reps: Li
     var credit by remember { mutableStateOf(false) }
     var customer by remember { mutableStateOf<Cust?>(null) }
     var repId by remember { mutableStateOf<String?>(null) }
+    var lastNo by remember { mutableStateOf<String?>(null) }
+    var showReceipt by remember { mutableStateOf<Inv?>(null) }
     var pickCust by remember { mutableStateOf(false) }
     var discount by remember { mutableStateOf("") }
     var paid by remember { mutableStateOf("") }
@@ -154,6 +156,8 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, reps: Li
         }
         if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
         if (msg != null) Text(msg!!, color = cs.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val lastInv = lastNo?.let { n -> sm?.invoicesList?.firstOrNull { it.number == n } }
+        if (lastInv != null) TextButton(onClick = { showReceipt = lastInv }) { Text("🖨 طباعة / مشاركة الوصل") }
 
         if (results.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface)) {
@@ -215,12 +219,21 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, reps: Li
                 onClick = {
                     busy = true; err = null; msg = null
                     scope.launch {
-                        try {
-                            val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId)
-                            cart.clear(); discount = ""; paid = ""; customer = null
-                            msg = "تم حفظ القائمة $no"
+                        val queue = {
+                            PendingSales.add(ctx, session.uid, cart.toList(), credit, if (credit) customer?.id else null, disc, paidNum, activeShiftId, repId)
+                            cart.clear(); discount = ""; paid = ""; customer = null; lastNo = null
+                            msg = "لا يوجد إنترنت: حُفظت القائمة على الجهاز وستُرسل تلقائياً عند عودة الاتصال"
                             onSold()
-                        } catch (e: Exception) { err = e.message ?: "تعذر حفظ القائمة." }
+                        }
+                        try {
+                            if (sm?.offline == true) queue() else {
+                                val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId)
+                                cart.clear(); discount = ""; paid = ""; customer = null
+                                msg = "تم حفظ القائمة $no"; lastNo = no
+                                onSold()
+                            }
+                        } catch (e: java.io.IOException) { queue() }
+                        catch (e: Exception) { err = e.message ?: "تعذر حفظ القائمة." }
                         busy = false
                     }
                 },
@@ -233,6 +246,8 @@ fun PosScreen(session: Session, all: List<Prod>, customers: List<Cust>, reps: Li
         }
         Spacer(Modifier.height(8.dp))
     }
+
+    showReceipt?.let { inv -> ReceiptDialog(inv, sm?.storeTitle?.ifEmpty { null } ?: session.storeName, sm?.settingsRaw?.optString("invoiceFooterNote") ?: "", onClose = { showReceipt = null }) }
 
     if (pickCust) {
         var cq by remember { mutableStateOf("") }

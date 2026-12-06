@@ -305,6 +305,8 @@ data class StoreSummary(
     val companies: List<Pair<String, String>> = emptyList(),
     val storeTitle: String = "",
     val settingsRaw: JSONObject = JSONObject(),
+    val offline: Boolean = false,
+    val cachedAt: String = "",
 )
 
 data class Inv(
@@ -312,7 +314,7 @@ data class Inv(
     val credit: Boolean, val total: Double, val paid: Double, val remaining: Double, val discount: Double, val lines: List<String>,
     val status: String = "", val items: List<InvItem> = emptyList(), val returned: Double = 0.0, val debtBefore: Double = 0.0, val debtAfter: Double = 0.0,
     val profit: Double = 0.0, val shiftId: String = "", val iso: String = "",
-    val repId: String = "", val repCommission: Double = 0.0,
+    val repId: String = "", val repCommission: Double = 0.0, val seal: String = "", val repName: String = "",
 )
 
 data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0)
@@ -621,7 +623,8 @@ object StoreRepo {
         return number
     }
 
-    suspend fun load(s: Session): StoreSummary {
+    /** قراءة بيانات المتجر الخام من السحابة. */
+    suspend fun fetchRaw(s: Session): JSONObject {
         val cfg = s.cloud ?: CloudCfg.MAIN
         var prods = JSONArray()
         var custs = JSONArray()
@@ -650,6 +653,24 @@ object StoreRepo {
             shiftsArr = doc.optJSONArray("shifts") ?: JSONArray()
             settingsObj = doc.optJSONObject("settings") ?: JSONObject()
         }
+        return JSONObject().put("products", prods).put("customers", custs).put("invoices", invs).put("payments", paysArr)
+            .put("shifts", shiftsArr).put("settings", settingsObj).put("cachedAt", isoNow())
+    }
+
+    /** يقرأ من السحابة ويحفظ نسخة على الجهاز؛ وعند انقطاع الإنترنت يستعمل آخر نسخة محفوظة. */
+    suspend fun load(s: Session, cacheFile: java.io.File? = null): StoreSummary {
+        var offline = false
+        val raw: JSONObject = try {
+            fetchRaw(s).also { r -> if (cacheFile != null) try { cacheFile.writeText(r.toString()) } catch (e: Exception) { } }
+        } catch (e: Exception) {
+            if (cacheFile != null && cacheFile.exists()) { offline = true; JSONObject(cacheFile.readText()) } else throw e
+        }
+        val prods = raw.optJSONArray("products") ?: JSONArray()
+        val custs = raw.optJSONArray("customers") ?: JSONArray()
+        val invs = raw.optJSONArray("invoices") ?: JSONArray()
+        val paysArr = raw.optJSONArray("payments") ?: JSONArray()
+        val shiftsArr = raw.optJSONArray("shifts") ?: JSONArray()
+        val settingsObj = raw.optJSONObject("settings") ?: JSONObject()
         val items = ArrayList<Prod>()
         var low = 0
         for (i in 0 until prods.length()) {
@@ -703,7 +724,8 @@ object StoreRepo {
                 status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
                     InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0)) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
-                v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0)))
+                v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0), v.optString("seal"),
+                if (v.optBoolean("showRepOnInvoice", true)) v.optString("salesRepName") else ""))
         }
         recent.sortByDescending { it.first }
         allInv.sortByDescending { it.first }
@@ -731,6 +753,6 @@ object StoreRepo {
             settingsObj.optBoolean("checkerPlus", false) && settingsObj.optBoolean("enableCheckerPlus", true),
             (settingsObj.optJSONArray("salesReps") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optBoolean("isActive", true) }.map { it.optString("id") to it.optString("name") } },
             (settingsObj.optJSONArray("deliveryCompanies") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("id") to it.optString("name") } },
-            settingsObj.optString("storeName"), settingsObj)
+            settingsObj.optString("storeName"), settingsObj, offline, raw.optString("cachedAt"))
     }
 }
