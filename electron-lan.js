@@ -170,13 +170,26 @@ export function sendCached(req, res, key, rawBuf, headers) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.webp': 'image/webp' };
 
 /** يقدّم صفحة «فاحص أسعار الزبائن» من مجلد dist عبر الشبكة المحلية (بلا إنترنت). يرجع true إن عالج الطلب. */
-export function createPriceHost({ distDir, isEnabled, getCatalog }) {
+export function createPriceHost({ distDir, isEnabled, getCatalog, getImagesDir }) {
   const rootDir = nodePath.resolve(distDir);
   const fileCache = new Map();
   return function handlePrice(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
     const raw = String(req.url || '').split('?')[0];
     let rel;
+    // صور المواد من الكمبيوتر نفسه (لا سحابة): /img/<id>.jpg أو /img/<id>_t.jpg، فقط عند تفعيل القارئ المتقدم
+    const im = /^\/img\/([A-Za-z0-9_\-]{1,80}(?:_t)?)\.jpg$/.exec(raw);
+    if (im) {
+      const cat0 = getCatalog ? getCatalog() : null;
+      if (!isEnabled() || !cat0 || !cat0.plus || !getImagesDir) { res.writeHead(403); res.end(); return true; }
+      try {
+        const f = nodePath.join(getImagesDir(), im[1] + '.jpg');
+        const data = fs.readFileSync(f);
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=300', 'Content-Length': data.length });
+        res.end(req.method === 'HEAD' ? undefined : data);
+      } catch { res.writeHead(404); res.end(); }
+      return true;
+    }
     if (raw === '/price' || raw === '/price/') rel = fs.existsSync(nodePath.join(rootDir, 'price.html')) ? 'price.html' : 'index.html';
     else if (/^\/(assets\/|icon\.png$|logo\.png$|favicon)/.test(raw)) { try { rel = decodeURIComponent(raw).replace(/^\/+/, ''); } catch { return false; } }
     else return false;
@@ -195,7 +208,7 @@ export function createPriceHost({ distDir, isEnabled, getCatalog }) {
         // الكتالوج يُضمَّن في الصفحة نفسها فيظهر السعر فوراً بلا طلب إضافي (نُهرّب < كي لا يُغلق وسم script)
         let pre = '';
         if (cat) {
-          const slim = { storeName: cat.storeName, products: (cat.products || []).map((p) => ({ code: p.code, name: p.name, retailPrice: p.retailPrice })) };
+          const slim = { storeName: cat.storeName, plus: !!cat.plus, products: (cat.products || []).map((p) => ({ code: p.code, name: p.name, retailPrice: p.retailPrice, ...(p.offers ? { offers: p.offers, offerTag: p.offerTag, offerPrice: p.offerPrice } : {}), ...(p.pid ? { pid: p.pid } : {}), ...(p.img ? { img: 1 } : {}) })) };
           pre = ';window.__LAN_DATA__=' + JSON.stringify(slim).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
         }
         const inject = "<head><script>window.__LAN_PRICE__=1;try{history.replaceState(null,'','/price')}catch(e){}" + pre + '</script>';
