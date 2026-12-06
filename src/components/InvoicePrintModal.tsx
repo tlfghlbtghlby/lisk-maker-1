@@ -164,6 +164,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const getQtyBreakdown = (item: any) => {
     if (item.isWeighted) return { cartons: null as number | null, pieces: null as number | null };
     const net = Math.max(0, item.quantity - (item.returnedQuantity || 0));
+    // التقسيم يُحسب دائماً من التعبئة، بغضّ النظر عن إعداد «الفصل بين الكراتين والقطع»
+    const n = Number(item.piecesPerCarton) || 0;
+    if (n > 1) {
+      const totalPieces = item.unitType === 'carton' ? net * n : net;
+      const cartons = Math.floor(Math.round(totalPieces * 1000) / 1000 / n);
+      const pieces = Math.round((totalPieces - cartons * n) * 1000) / 1000;
+      return { cartons, pieces };
+    }
     return item.unitType === 'carton'
       ? { cartons: net, pieces: 0 }
       : { cartons: 0, pieces: net };
