@@ -67,6 +67,9 @@ class Tx(val s: Session) {
         return o
     }
 
+    /** إضافة عنصر في آخر المصفوفة (للاستعادة بالدمج في الوثيقة الكاملة). */
+    fun addRaw(coll: String, o: JSONObject) { arr(coll).put(o) }
+
     fun settingsChanged() { settingsDirty = true }
 
     suspend fun commit() {
