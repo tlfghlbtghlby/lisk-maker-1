@@ -62,7 +62,7 @@ fun OffersScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChan
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "رجوع") }
             Text("العروض والخصومات", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
         }
-        Text("يمكنك هنا تشغيل العروض أو إيقافها. إنشاء العروض وتطبيقها على السلة يتمّان حالياً في تطبيق الويب؛ نقطة البيع في هذا التطبيق لا تطبّقها بعد.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+        Text("يمكنك هنا تشغيل العروض أو إيقافها. العروض الفعّالة تُطبَّق تلقائياً على السلة في نقطة البيع بنفس طريقة تطبيق الويب. إنشاء العروض الجديدة يتم حالياً من تطبيق الويب.", fontSize = 12.sp, color = cs.onSurfaceVariant)
         if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
         if (list.isEmpty()) Text("لا توجد عروض.", color = cs.onSurfaceVariant, fontSize = 13.sp)
         list.forEach { p ->

@@ -507,19 +507,39 @@ object StoreRepo {
             if (o == null) throw CloudException("المادة «${l.p.name}» لم تعد موجودة. حدّث القائمة.")
             prodObjs[id] = o
         }
+        // سطور السلة ثم العروض الفعّالة (نفس applyPromotions في الويب)
+        val rawLines = lines.map { l ->
+            val o = prodObjs[l.p.id]!!
+            JSONObject().put("productId", l.p.id).put("productName", l.p.name).put("name", l.p.name)
+                .put("code", o.optString("code", "")).put("unit", o.optString("unit", "قطعة")).put("priceType", l.priceType)
+                .put("unitType", "piece").put("costPrice", o.optDouble("costPrice", 0.0)).put("unitPrice", l.unitPrice).put("quantity", l.qty)
+                .put("total", l.unitPrice * l.qty)
+        }
+        val promos = settings.optJSONArray("promotions")
+        // مواد الهدايا (عرض من مادة أخرى) تُقرأ أيضاً لخصمها من المخزن
+        if (promos != null) for (i in 0 until promos.length()) {
+            val p = promos.optJSONObject(i) ?: continue
+            val rid = p.optString("rewardProductId")
+            if (p.optString("kind") != "bonus_other" || rid.isEmpty() || prodObjs.containsKey(rid) || promoStatus(p) != "running") continue
+            val o: JSONObject? = if (delta) Cloud.getDoc(cfg, "r_products", rid) else {
+                var f: JSONObject? = null
+                for (k in 0 until prodsArr.length()) { val x = prodsArr.optJSONObject(k); if (x != null && x.optString("id") == rid) { f = x; break } }
+                f
+            }
+            if (o != null) prodObjs[rid] = o
+        }
+        val pr = Promo.apply(rawLines, promos, { id -> prodObjs[id] }, settings)
+        val giftCostCounted = settings.optBoolean("giftCostCounted", true)
         val items = JSONArray()
         var subtotal = 0.0
         var totalCost = 0.0
-        for (l in lines) {
-            val o = prodObjs[l.p.id]!!
-            val cost = o.optDouble("costPrice", 0.0)
-            val line = Math.max(0.0, l.unitPrice * l.qty)
-            subtotal += line
-            totalCost += cost * l.qty
-            items.put(JSONObject().put("productId", l.p.id).put("productName", l.p.name).put("name", l.p.name)
-                .put("code", o.optString("code", "")).put("unit", o.optString("unit", "قطعة")).put("priceType", l.priceType)
-                .put("unitType", "piece").put("costPrice", cost).put("unitPrice", l.unitPrice).put("quantity", l.qty)
-                .put("total", line).put("subtotal", line).put("discount", 0))
+        for (it in pr.items) {
+            val cost = if (it.optBoolean("isGift", false) && !giftCostCounted) 0.0 else it.optDouble("costPrice", 0.0)
+            val lineNet = Math.max(0.0, it.optDouble("unitPrice", 0.0) * it.optDouble("quantity", 0.0) - it.optDouble("discount", 0.0))
+            subtotal += lineNet
+            totalCost += cost * it.optDouble("quantity", 0.0)
+            it.put("costPrice", cost).put("subtotal", lineNet)
+            items.put(it)
         }
         val disc = Math.max(0.0, discount)
         val total = Math.max(0.0, subtotal - disc)
@@ -561,7 +581,7 @@ object StoreRepo {
                 showRep = if (rep.has("showOnInvoice")) rep.optBoolean("showOnInvoice", true) else settings.optBoolean("defaultShowRepOnInvoice", true)
                 val type = rep.optString("commissionType").ifEmpty { settings.optString("repCommissionDefaultType").ifEmpty { "percentage_profit" } }
                 val rate = rep.optDouble("commissionRate", 0.0)
-                val pieces = lines.sumOf { it.qty }
+                val pieces = (0 until items.length()).map { items.getJSONObject(it) }.filter { !it.optBoolean("isGift", false) }.sumOf { if (it.has("deductedPieces")) it.optDouble("deductedPieces") else it.optDouble("quantity") }
                 comm = when (type) {
                     "percentage_sales" -> Math.round(total * rate / 100).toDouble()
                     "fixed_per_invoice" -> Math.round(Math.max(0.0, rate)).toDouble()
@@ -577,7 +597,7 @@ object StoreRepo {
             .put("type", if (credit) "credit" else "direct")
             .put("customerId", if (custObj != null) customer!!.id else "").put("customerName", name)
             .put("customerPhone", customer?.phone ?: "").put("items", items)
-            .put("showDiscountColumn", false).put("showGiftColumn", false)
+            .put("showDiscountColumn", pr.showDiscountColumn).put("showGiftColumn", pr.showGiftColumn)
             .put("subtotal", subtotal).put("discount", disc).put("total", total).put("paidAmount", paidAmt)
             .put("remainingAmount", remaining).put("previousDebt", prevDebt).put("currentTotalDebt", newDebt)
             .put("debtApplied", custObj != null && remaining > 0).put("paymentDueDate", "").put("status", status)
@@ -607,9 +627,13 @@ object StoreRepo {
         }
         // خصم المخزون
         val deduct = HashMap<String, Double>()
-        for (l in lines) deduct[l.p.id] = (deduct[l.p.id] ?: 0.0) + l.qty
+        for (k in 0 until items.length()) {
+            val it = items.getJSONObject(k); val pid = it.optString("productId")
+            val q = if (it.has("deductedPieces")) it.optDouble("deductedPieces", 0.0) else it.optDouble("quantity", 0.0)
+            deduct[pid] = (deduct[pid] ?: 0.0) + q
+        }
         for ((id, d) in deduct) {
-            val o = prodObjs[id]!!
+            val o = prodObjs[id] ?: continue
             o.put("stock", Math.max(0.0, round3(o.optDouble("stock", 0.0) - d))).put("updatedAt", iso)
         }
         if (custObj != null && remaining > 0) custObj.put("totalDebt", newDebt).put("updatedAt", iso)

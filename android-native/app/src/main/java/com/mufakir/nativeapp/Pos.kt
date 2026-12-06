@@ -123,7 +123,13 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
             it.name.lowercase().contains(t) || it.code.lowercase().contains(t) || it.extra.any { c -> c.lowercase().contains(t) }
         }.take(8)
     }
-    val subtotal = cart.sumOf { it.unitPrice * it.qty }
+    val promoRes = remember(cart.toList(), sm) {
+        Promo.apply(cart.map { l -> org.json.JSONObject().put("productId", l.p.id).put("productName", l.p.name).put("unitType", "piece").put("unitPrice", l.unitPrice).put("quantity", l.qty).put("costPrice", l.p.cost).put("total", l.unitPrice * l.qty) },
+            sm?.settingsRaw?.optJSONArray("promotions"),
+            { id -> all.firstOrNull { it.id == id }?.let { org.json.JSONObject().put("name", it.name).put("code", it.code).put("unit", it.unit).put("costPrice", it.cost) } },
+            sm?.settingsRaw ?: org.json.JSONObject())
+    }
+    val subtotal = promoRes.items.sumOf { Math.max(0.0, it.optDouble("unitPrice", 0.0) * it.optDouble("quantity", 0.0) - it.optDouble("discount", 0.0)) }
     val disc = discount.replace(",", "").toDoubleOrNull() ?: 0.0
     val total = Math.max(0.0, subtotal - disc)
     val paidNum = paid.replace(",", "").toDoubleOrNull() ?: 0.0
@@ -210,6 +216,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 reps.forEach { (id, n) -> FilterChip(selected = repId == id, onClick = { repId = id }, label = { Text(n, fontSize = 11.sp) }) }
             }
             OutlinedTextField(discount, { discount = it }, label = { Text("خصم على القائمة") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            promoRes.notes.forEach { Text("🎁 " + it, fontSize = 11.sp, color = cs.primary) }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("الإجمالي", fontSize = 14.sp, color = cs.onSurfaceVariant)
                 Text(money(total) + " د.ع", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
