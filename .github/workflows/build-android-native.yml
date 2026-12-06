@@ -1,0 +1,51 @@
+name: Build Android Native APK
+
+# يبني تطبيق الأندرويد الأصلي (Kotlin + Jetpack Compose) من المجلد android-native عند الرفع إلى الفرع android-native.
+on:
+  push:
+    branches: [ android-native ]
+    paths:
+      - 'android-native/**'
+      - '.github/workflows/build-android-native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Accept Android SDK Licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        working-directory: android-native
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          for i in 1 2; do gradle assembleDebug --stacktrace && break; echo "retry $i"; sleep 20; done
+          ls app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlMufakir-Native-Debug-APK
+          path: android-native/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
