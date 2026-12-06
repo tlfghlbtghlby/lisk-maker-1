@@ -561,7 +561,13 @@ export interface JournalEntry {
   number?: string; source?: string; ref?: string;
   lines: JournalLine[]; createdAt?: string; by?: string;
 }
-export interface AccountingData { accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
+export interface Employee { id: string; name: string; salary: number; role?: string; active?: boolean }
+export interface PayrollLine { empId: string; name: string; base: number; bonus: number; deduction: number; net: number }
+export interface PayrollRun { id: string; month: string; date: string; lines: PayrollLine[]; net: number; paid: number; later?: { date: string; amount: number }[]; notes?: string }
+export interface InstallmentItem { n: number; due: string; amount: number; paidAt?: string }
+export interface InstallmentPlan { id: string; customerId: string; customerName: string; total: number; count: number; startDate: string; everyDays: number; items: InstallmentItem[]; notes?: string; createdAt: string }
+export interface CurrencyCfg { code: string; symbol: string; rate: number }
+export interface AccountingData { employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
 
 /** سجل إرجاع مواد بدون قائمة (إرجاع مواد صافي) */
 export interface LooseReturnEntry {
