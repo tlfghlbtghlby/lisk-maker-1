@@ -27,7 +27,17 @@ class MainActivity : ComponentActivity() {
             // التطبيق عربي بالكامل: الاتجاه من اليمين لليسار دائماً
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MufakirTheme(theme) {
-                    AppRoot(theme = theme, onTheme = { theme = it; Prefs.saveTheme(this, it) })
+                    var session by remember { mutableStateOf(SessionStore.load(this)) }
+                    val s = session
+                    if (s == null) {
+                        LoginScreen(onLoggedIn = { SessionStore.save(this, it); session = it })
+                    } else {
+                        AppRoot(
+                            session = s, theme = theme,
+                            onTheme = { theme = it; Prefs.saveTheme(this, it) },
+                            onLogout = { SessionStore.clear(this); session = null },
+                        )
+                    }
                 }
             }
         }

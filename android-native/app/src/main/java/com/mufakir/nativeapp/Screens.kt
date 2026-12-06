@@ -33,11 +33,14 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +51,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,8 +77,17 @@ private val NAV = listOf(
 )
 
 @Composable
-fun AppRoot(theme: AppTheme, onTheme: (AppTheme) -> Unit) {
+fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var summary by remember(session.uid) { mutableStateOf<StoreSummary?>(null) }
+    var loadErr by remember(session.uid) { mutableStateOf<String?>(null) }
+    var loading by remember(session.uid) { mutableStateOf(true) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(session.uid, reload) {
+        loading = true; loadErr = null
+        try { summary = StoreRepo.load(session) } catch (e: Exception) { loadErr = "تعذر قراءة بيانات المتجر من السحابة." }
+        loading = false
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -90,11 +105,11 @@ fun AppRoot(theme: AppTheme, onTheme: (AppTheme) -> Unit) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> HomeScreen(onGo = { tab = it })
+                0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { tab = it })
                 1 -> Placeholder("نقطة البيع", Icons.Filled.ShoppingCart)
                 2 -> Placeholder("المواد والمخزن", Icons.Filled.Inventory2)
                 3 -> Placeholder("الديون والعملاء", Icons.Filled.People)
-                else -> MoreScreen(theme, onTheme)
+                else -> MoreScreen(theme, onTheme, onLogout)
             }
         }
     }
@@ -113,21 +128,25 @@ private fun Placeholder(title: String, icon: ImageVector) {
     }
 }
 
+private fun fmt(v: Double): String = java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v))
+
 @Composable
-private fun HomeScreen(onGo: (Int) -> Unit) {
+private fun HomeScreen(
+    session: Session, sm: StoreSummary?, loading: Boolean, err: String?,
+    onRefresh: () -> Unit, onGo: (Int) -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-                Text("أ", color = cs.onPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(session.displayName.take(1).ifEmpty { "م" }, color = cs.onPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text("مرحباً، أبو علي", fontSize = 12.sp, color = cs.onSurfaceVariant)
-                Text("متجر الأمل", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+                Text("مرحباً، " + session.displayName, fontSize = 12.sp, color = cs.onSurfaceVariant)
+                Text(session.storeName.ifEmpty { "متجري" }, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
             }
-            IconButton(onClick = {}) { Icon(Icons.Filled.Search, "بحث", tint = cs.onSurfaceVariant) }
-            IconButton(onClick = {}) { Icon(Icons.Filled.Notifications, "الإشعارات", tint = cs.onSurfaceVariant) }
+            IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, "تحديث", tint = cs.onSurfaceVariant) }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -139,20 +158,18 @@ private fun HomeScreen(onGo: (Int) -> Unit) {
             Column(Modifier.padding(22.dp)) {
                 Text("مبيعات اليوم", fontSize = 13.sp, color = cs.onPrimaryContainer)
                 Spacer(Modifier.height(4.dp))
-                Text("1,284,500 د.ع", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
-                Spacer(Modifier.height(4.dp))
-                Text("+12% عن أمس · 42 قائمة · شفت جارٍ", fontSize = 12.sp, color = cs.onPrimaryContainer)
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
-                    val hs = listOf(0.4f, 0.6f, 0.48f, 0.78f, 0.64f, 0.9f, 1f)
-                    hs.forEachIndexed { i, h ->
-                        Box(
-                            Modifier.weight(1f).height((44 * h).dp).clip(RoundedCornerShape(6.dp))
-                                .background(if (i == hs.lastIndex) cs.primary else cs.primary.copy(alpha = 0.25f)),
-                        )
-                    }
+                if (loading && sm == null) {
+                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp, color = cs.primary)
+                } else {
+                    Text(fmt(sm?.todayTotal ?: 0.0) + " د.ع", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${sm?.todayCount ?: 0} قائمة اليوم", fontSize = 12.sp, color = cs.onPrimaryContainer)
                 }
             }
+        }
+        if (err != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(err, fontSize = 12.sp, color = cs.error)
         }
         Spacer(Modifier.height(14.dp))
 
@@ -164,11 +181,16 @@ private fun HomeScreen(onGo: (Int) -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("5 مواد ناقصة", cs.errorContainer, cs.onErrorContainer)
-            Chip("3 حجوزات جديدة", cs.tertiaryContainer, cs.onTertiaryContainer)
+        if (sm != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("${sm.products} مادة", cs.secondaryContainer, cs.onSecondaryContainer)
+                if (sm.lowStock > 0) Chip("${sm.lowStock} نافدة", cs.errorContainer, cs.onErrorContainer)
+                Chip("${sm.debtors} مدين", cs.tertiaryContainer, cs.onTertiaryContainer)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("إجمالي الديون: " + fmt(sm.totalDebt) + " د.ع", fontSize = 12.sp, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(14.dp))
 
         Card(
             shape = RoundedCornerShape(24.dp),
@@ -179,15 +201,15 @@ private fun HomeScreen(onGo: (Int) -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("آخر القوائم", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
-                    Text("عرض الكل", fontSize = 12.sp, color = cs.primary, fontWeight = FontWeight.SemiBold)
                 }
-                InvoiceRow("نقدي", "قائمة #1042", "قبل 4 دقائق", "45,000", true)
-                InvoiceRow("آجل", "قائمة #1041 · محمد صالح", "قبل 19 دقيقة", "120,000", false)
-                InvoiceRow("نقدي", "قائمة #1040", "قبل ساعة", "18,500", true)
+                val list = sm?.recent ?: emptyList()
+                if (list.isEmpty()) {
+                    Text(if (loading) "جارٍ التحميل…" else "لا توجد قوائم بعد", fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                list.forEach { r -> InvoiceRow(if (r.cash) "نقدي" else "آجل", r.title, r.date, fmt(r.total), r.cash) }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("بيانات تجريبية للتصميم — الربط بالسحابة في المرحلة التالية", fontSize = 10.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -230,7 +252,7 @@ private fun InvoiceRow(kind: String, title: String, time: String, amount: String
 private data class Section(val label: String, val icon: ImageVector)
 
 @Composable
-private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit) {
+private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val sections = listOf(
         Section("سجل القوائم والفواتير", Icons.Filled.Receipt),
@@ -279,6 +301,15 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit) {
                 }
                 if (i < sections.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(cs.surfaceVariant))
             }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cs.errorContainer)
+                .clickable { onLogout() }.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Logout, null, tint = cs.onErrorContainer)
+            Text("تسجيل الخروج", Modifier.padding(horizontal = 12.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onErrorContainer)
         }
         Spacer(Modifier.height(24.dp))
     }

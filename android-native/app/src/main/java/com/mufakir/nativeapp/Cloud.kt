@@ -1,0 +1,263 @@
+package com.mufakir.nativeapp
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Base64
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/** إعداد الاتصال بالسحابة (الرئيسية أو السحابة الخاصة بالمحل). */
+data class CloudCfg(val url: String, val key: String) {
+    companion object {
+        val MAIN = CloudCfg(
+            "https://obodoxxzolgcwvzkkoua.supabase.co",
+            "sb_publishable_0aNPlD59KqYsmVr8r_tMEw_wpgmlj2o",
+        )
+    }
+}
+
+class CloudException(msg: String) : Exception(msg)
+
+/** طبقة REST خفيفة فوق جدول documents (نفس ما يستخدمه تطبيق الويب). */
+object Cloud {
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun get(cfg: CloudCfg, path: String): String {
+        val c = URL(cfg.url + "/rest/v1/" + path).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15000
+            c.readTimeout = 25000
+            c.setRequestProperty("apikey", cfg.key)
+            c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("Accept", "application/json")
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw CloudException("HTTP $code")
+            return body
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** قراءة وثيقة واحدة؛ null إن لم توجد. */
+    suspend fun getDoc(cfg: CloudCfg, collection: String, id: String): JSONObject? = withContext(Dispatchers.IO) {
+        val body = get(cfg, "documents?collection=eq.${enc(collection)}&id=eq.${enc(id)}&select=data")
+        val arr = JSONArray(body)
+        if (arr.length() == 0) null else arr.getJSONObject(0).optJSONObject("data")
+    }
+
+    /** بحث عن حساب بحقل داخل data (اسم المستخدم/الهاتف/البريد). */
+    suspend fun findUser(field: String, value: String): JSONObject? = withContext(Dispatchers.IO) {
+        val body = get(
+            CloudCfg.MAIN,
+            "documents?collection=eq.users&data->>${field}=eq.${enc(value)}&select=id,data&limit=1",
+        )
+        val arr = JSONArray(body)
+        if (arr.length() == 0) null else {
+            val row = arr.getJSONObject(0)
+            val d = row.getJSONObject("data")
+            if (!d.has("uid")) d.put("uid", row.getString("id"))
+            d
+        }
+    }
+}
+
+/** التحقق من كلمة المرور بنفس صيغة تطبيق الويب: pbkdf2$<iter>$<salt b64>$<hash b64> (SHA-256). */
+object Passwords {
+    fun isHash(v: String?): Boolean = v != null && v.startsWith("pbkdf2$") && v.split("$").size == 4
+
+    private fun pbkdf2(password: ByteArray, salt: ByteArray, iterations: Int, outLen: Int): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(if (password.isEmpty()) ByteArray(1) else password, "HmacSHA256"))
+        val out = ByteArray(outLen)
+        var block = 1
+        var pos = 0
+        while (pos < outLen) {
+            mac.update(salt)
+            mac.update(byteArrayOf((block ushr 24).toByte(), (block ushr 16).toByte(), (block ushr 8).toByte(), block.toByte()))
+            var u = mac.doFinal()
+            val t = u.copyOf()
+            for (i in 1 until iterations) {
+                u = mac.doFinal(u)
+                for (j in t.indices) t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
+            }
+            val n = minOf(t.size, outLen - pos)
+            System.arraycopy(t, 0, out, pos, n)
+            pos += n
+            block++
+        }
+        return out
+    }
+
+    suspend fun verify(password: String, stored: String): Boolean = withContext(Dispatchers.Default) {
+        try {
+            val p = stored.split("$")
+            val iter = p[1].toInt()
+            val salt = Base64.getDecoder().decode(p[2])
+            val want = Base64.getDecoder().decode(p[3])
+            val got = pbkdf2(password.toByteArray(Charsets.UTF_8), salt, iter, want.size)
+            var diff = 0
+            if (got.size != want.size) return@withContext false
+            for (i in got.indices) diff = diff or (got[i].toInt() xor want[i].toInt())
+            diff == 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** يطابق checkRecordPassword في تطبيق الويب: تجزئة أو كلمة نصية قديمة. */
+    suspend fun check(record: JSONObject, password: String): Boolean {
+        val h = record.optString("passwordHash", "")
+        if (isHash(h)) return verify(password, h)
+        val plain = record.optString("password", "").trim()
+        return plain.isNotEmpty() && plain == password
+    }
+
+    fun hasCredential(record: JSONObject): Boolean =
+        isHash(record.optString("passwordHash", "")) || record.optString("password", "").trim().isNotEmpty()
+}
+
+/** الجلسة المحفوظة على الجهاز. */
+data class Session(
+    val uid: String,
+    val role: String,
+    val displayName: String,
+    val storeName: String,
+    val cloud: CloudCfg?, // سحابة المحل الخاصة إن وُجدت
+)
+
+object SessionStore {
+    private const val P = "mufakir_session"
+    fun save(ctx: Context, s: Session) {
+        ctx.getSharedPreferences(P, 0).edit()
+            .putString("uid", s.uid).putString("role", s.role)
+            .putString("name", s.displayName).putString("store", s.storeName)
+            .putString("curl", s.cloud?.url).putString("ckey", s.cloud?.key).apply()
+    }
+    fun load(ctx: Context): Session? {
+        val sp = ctx.getSharedPreferences(P, 0)
+        val uid = sp.getString("uid", null) ?: return null
+        val url = sp.getString("curl", null)
+        val key = sp.getString("ckey", null)
+        return Session(
+            uid, sp.getString("role", "client") ?: "client",
+            sp.getString("name", "") ?: "", sp.getString("store", "") ?: "",
+            if (url != null && key != null) CloudCfg(url, key) else null,
+        )
+    }
+    fun clear(ctx: Context) { ctx.getSharedPreferences(P, 0).edit().clear().apply() }
+}
+
+object Auth {
+    private const val GENERIC = "اسم المستخدم أو كلمة المرور غير صحيحة."
+
+    /** يطابق loginWithEmailOrUsername للزبائن والكاشيرات (دخول المدير يبقى في تطبيق الويب). */
+    suspend fun login(identifier: String, password: String): Session {
+        val id = identifier.trim().lowercase()
+        val pass = password.trim()
+        if (id.isEmpty() || pass.isEmpty()) throw CloudException("أدخل اسم المستخدم وكلمة المرور.")
+        val main = CloudCfg.MAIN
+        var user: JSONObject? = try {
+            Cloud.getDoc(main, "users", "user_$id") ?: Cloud.getDoc(main, "users", id)
+        } catch (e: Exception) { throw CloudException("تعذر الاتصال بالسحابة. تحقق من الإنترنت.") }
+        if (user == null) {
+            try {
+                user = Cloud.findUser("username", id) ?: Cloud.findUser("phone", id) ?: Cloud.findUser("email", id)
+            } catch (e: Exception) { throw CloudException("تعذر الاتصال بالسحابة. تحقق من الإنترنت.") }
+        }
+        if (user == null || user.optString("role") == "admin") throw CloudException(GENERIC)
+        if (!Passwords.hasCredential(user)) throw CloudException("لا توجد كلمة مرور لهذا الحساب. راجع الإدارة.")
+        if (!Passwords.check(user, pass)) throw CloudException(GENERIC)
+        if (user.has("isActive") && !user.optBoolean("isActive", true)) throw CloudException("هذا الحساب معطّل من قبل الإدارة.")
+        if (!user.optBoolean("isPermanent", false)) {
+            val exp = user.optString("trialExpiresAt", "")
+            if (exp.isNotEmpty()) {
+                val ms = parseIso(exp)
+                if (ms in 1 until System.currentTimeMillis()) throw CloudException("انتهت صلاحية هذا الحساب. راجع الإدارة لتجديد الاشتراك.")
+            }
+        }
+        val cc = user.optJSONObject("cloud")
+        val priv = if (cc != null && cc.optBoolean("enabled", false) && cc.optString("url").isNotEmpty() && cc.optString("anonKey").isNotEmpty())
+            CloudCfg(cc.getString("url").trimEnd('/'), cc.getString("anonKey")) else null
+        if (user.optBoolean("requiresCloud", false) && priv == null)
+            throw CloudException("لم تُربط لهذا الحساب سحابة خاصة بعد. راجع الإدارة.")
+        val uid = user.optString("uid").ifEmpty { "user_$id" }
+        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv)
+    }
+
+    private fun parseIso(s: String): Long = try {
+        val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+        f.timeZone = TimeZone.getTimeZone("UTC")
+        f.parse(s.take(19))?.time ?: 0L
+    } catch (e: Exception) { 0L }
+}
+
+/** ملخص بيانات المحل للشاشة الرئيسية. */
+data class StoreSummary(
+    val products: Int,
+    val lowStock: Int,
+    val customers: Int,
+    val debtors: Int,
+    val totalDebt: Double,
+    val todayTotal: Double,
+    val todayCount: Int,
+    val recent: List<RecentInvoice>,
+)
+
+data class RecentInvoice(val title: String, val date: String, val total: Double, val cash: Boolean)
+
+object StoreRepo {
+    suspend fun load(s: Session): StoreSummary {
+        val cfg = s.cloud ?: CloudCfg.MAIN
+        val doc = Cloud.getDoc(cfg, "stores", "store_${s.uid}") ?: JSONObject()
+        val prods = doc.optJSONArray("products") ?: JSONArray()
+        val custs = doc.optJSONArray("customers") ?: JSONArray()
+        val invs = doc.optJSONArray("invoices") ?: JSONArray()
+        var low = 0
+        for (i in 0 until prods.length()) {
+            val p = prods.optJSONObject(i) ?: continue
+            val st = p.optDouble("stock", 0.0)
+            if (st <= 0.0) low++
+        }
+        var debtors = 0
+        var debt = 0.0
+        for (i in 0 until custs.length()) {
+            val c = custs.optJSONObject(i) ?: continue
+            val d = c.optDouble("totalDebt", 0.0)
+            if (d > 0) { debtors++; debt += d }
+        }
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        dayFmt.timeZone = TimeZone.getTimeZone("Asia/Baghdad")
+        val today = dayFmt.format(Date())
+        var tTotal = 0.0
+        var tCount = 0
+        val recent = ArrayList<Pair<String, RecentInvoice>>()
+        for (i in 0 until invs.length()) {
+            val v = invs.optJSONObject(i) ?: continue
+            val status = v.optString("status", "")
+            if (status == "cancelled" || status == "canceled" || status == "deleted") continue
+            val d = v.optString("date", "")
+            val total = v.optDouble("total", 0.0)
+            val key = v.optString("createdAt", d).ifEmpty { d }
+            // اليوم بتوقيت بغداد: نقارن بداية التاريخ كما في الوثيقة
+            if (d.startsWith(today)) { tTotal += total; tCount++ }
+            val cash = v.optDouble("remainingAmount", 0.0) <= 0.0
+            val name = v.optString("customerName", "")
+            val no = v.optString("invoiceNumber", "")
+            val title = "قائمة #$no" + if (!cash && name.isNotEmpty()) " · $name" else ""
+            recent.add(key to RecentInvoice(title, d.take(16).replace('T', ' '), total, cash))
+        }
+        recent.sortByDescending { it.first }
+        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second })
+    }
+}
