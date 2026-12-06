@@ -17,7 +17,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /** إعداد الاتصال بالسحابة (الرئيسية أو السحابة الخاصة بالمحل). */
-data class CloudCfg(val url: String, val key: String) {
+data class CloudCfg(val url: String, val key: String, val delta: Boolean = false) {
     companion object {
         val MAIN = CloudCfg(
             "https://obodoxxzolgcwvzkkoua.supabase.co",
@@ -54,6 +54,23 @@ object Cloud {
         val body = get(cfg, "documents?collection=eq.${enc(collection)}&id=eq.${enc(id)}&select=data")
         val arr = JSONArray(body)
         if (arr.length() == 0) null else arr.getJSONObject(0).optJSONObject("data")
+    }
+
+    /** كل صفوف مجموعة (بدون المحذوفة) بصفحات من 1000: نظام التغييرات r_* للسحابة الخاصة. */
+    suspend fun getRows(cfg: CloudCfg, collection: String): JSONArray = withContext(Dispatchers.IO) {
+        val out = JSONArray()
+        var off = 0
+        while (true) {
+            val arr = JSONArray(get(cfg, "documents?collection=eq.${enc(collection)}&select=id,data&order=id&limit=1000&offset=$off"))
+            for (i in 0 until arr.length()) {
+                val d = arr.getJSONObject(i).optJSONObject("data") ?: continue
+                if (d.optBoolean("_deleted", false)) continue
+                out.put(d)
+            }
+            if (arr.length() < 1000) break
+            off += 1000
+        }
+        out
     }
 
     /** كتابة وثيقة (إنشاء أو استبدال) في جدول documents. */
@@ -162,7 +179,8 @@ object SessionStore {
         ctx.getSharedPreferences(P, 0).edit()
             .putString("uid", s.uid).putString("role", s.role)
             .putString("name", s.displayName).putString("store", s.storeName)
-            .putString("curl", s.cloud?.url).putString("ckey", s.cloud?.key).apply()
+            .putString("curl", s.cloud?.url).putString("ckey", s.cloud?.key)
+            .putBoolean("cdelta", s.cloud?.delta == true).apply()
     }
     fun load(ctx: Context): Session? {
         val sp = ctx.getSharedPreferences(P, 0)
@@ -172,7 +190,7 @@ object SessionStore {
         return Session(
             uid, sp.getString("role", "client") ?: "client",
             sp.getString("name", "") ?: "", sp.getString("store", "") ?: "",
-            if (url != null && key != null) CloudCfg(url, key) else null,
+            if (url != null && key != null) CloudCfg(url, key, sp.getBoolean("cdelta", false)) else null,
         )
     }
     fun clear(ctx: Context) { ctx.getSharedPreferences(P, 0).edit().clear().apply() }
@@ -208,7 +226,7 @@ object Auth {
         }
         val cc = user.optJSONObject("cloud")
         val priv = if (cc != null && cc.optBoolean("enabled", false) && cc.optString("url").isNotEmpty() && cc.optString("anonKey").isNotEmpty())
-            CloudCfg(cc.getString("url").trimEnd('/'), cc.getString("anonKey")) else null
+            CloudCfg(cc.getString("url").trimEnd('/'), cc.getString("anonKey"), cc.optBoolean("delta", false)) else null
         if (user.optBoolean("requiresCloud", false) && priv == null)
             throw CloudException("لم تُربط لهذا الحساب سحابة خاصة بعد. راجع الإدارة.")
         val uid = user.optString("uid").ifEmpty { "user_$id" }
@@ -242,9 +260,18 @@ data class RecentInvoice(val title: String, val date: String, val total: Double,
 object StoreRepo {
     /** حفظ مادة: نقرأ وثيقة المتجر الحالية أولاً ثم نعدّل المادة فقط حتى لا نمسح تغييرات أجهزة أخرى. */
     suspend fun saveProduct(s: Session, id: String?, name: String, code: String, category: String, cost: Double, price: Double, stock: Double): String {
-        if (s.cloud != null) throw CloudException("الحفظ في السحابة الخاصة بالمتجر غير مدعوم بعد في التطبيق الأصلي.")
         if (name.isBlank()) throw CloudException("اكتب اسم المادة.")
-        val cfg = CloudCfg.MAIN
+        val cfg = s.cloud ?: CloudCfg.MAIN
+        if (cfg.delta) {
+            // سحابة بنظام التغييرات: كل مادة صف مستقل r_products
+            val old = if (id != null) Cloud.getDoc(cfg, "r_products", id) else null
+            val newId = id ?: ("p_" + System.currentTimeMillis().toString(36) + (1000..9999).random())
+            val o = old ?: JSONObject().put("id", newId).put("unit", "قطعة").put("wholesalePrice", price)
+            o.put("name", name.trim()).put("code", code.trim()).put("category", category.trim())
+                .put("costPrice", cost).put("retailPrice", price).put("stock", stock)
+            Cloud.upsertDoc(cfg, "r_products", newId, o)
+            return newId
+        }
         val docId = "store_${s.uid}"
         val doc = Cloud.getDoc(cfg, "stores", docId) ?: JSONObject()
         val arr = doc.optJSONArray("products") ?: JSONArray().also { doc.put("products", it) }
@@ -266,10 +293,22 @@ object StoreRepo {
 
     suspend fun load(s: Session): StoreSummary {
         val cfg = s.cloud ?: CloudCfg.MAIN
-        val doc = Cloud.getDoc(cfg, "stores", "store_${s.uid}") ?: JSONObject()
-        val prods = doc.optJSONArray("products") ?: JSONArray()
-        val custs = doc.optJSONArray("customers") ?: JSONArray()
-        val invs = doc.optJSONArray("invoices") ?: JSONArray()
+        var prods = JSONArray()
+        var custs = JSONArray()
+        var invs = JSONArray()
+        var fromRows = false
+        if (cfg.delta) {
+            prods = Cloud.getRows(cfg, "r_products")
+            custs = Cloud.getRows(cfg, "r_customers")
+            invs = Cloud.getRows(cfg, "r_invoices")
+            fromRows = prods.length() + custs.length() + invs.length() > 0
+        }
+        if (!fromRows) { // قبل ترحيل المحل لنظام التغييرات، أو سحابة عادية: الوثيقة الكاملة
+            val doc = Cloud.getDoc(cfg, "stores", "store_${s.uid}") ?: JSONObject()
+            prods = doc.optJSONArray("products") ?: JSONArray()
+            custs = doc.optJSONArray("customers") ?: JSONArray()
+            invs = doc.optJSONArray("invoices") ?: JSONArray()
+        }
         val items = ArrayList<Prod>()
         var low = 0
         for (i in 0 until prods.length()) {
