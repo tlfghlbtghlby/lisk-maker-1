@@ -119,8 +119,9 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: (
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
         {src ? <img src={src} loading="lazy" alt="" className="w-full h-full object-cover" onError={() => setSrc(null)} /> : <span className="text-2xl opacity-30">🛒</span>}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
+        <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
       </div>
-      <button type="button" onClick={onOpen} className="p-1.5 text-center space-y-0.5">
+      <button type="button" data-testid="tile-main" onClick={onAdd || onOpen} className="p-1.5 text-center space-y-0.5">
         <div className="text-[10px] font-bold text-slate-100 leading-tight line-clamp-2 min-h-[2.2em]">{item.name}</div>
         <div className="text-[10px] font-black text-emerald-400">{price}</div>
       </button>
@@ -173,6 +174,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [isDisabledByAdmin, setIsDisabledByAdmin] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [scannedProduct, setScannedProduct] = useState<ProductItem | null>(null);
+  const [backY, setBackY] = useState<number | null>(null); // موضع التمرير قبل الدخول على مادة من التصفح (للرجوع إليه)
   const [notFound, setNotFound] = useState(false);
   const [scannerActive, setScannerActive] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -566,6 +568,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
     const exactBarcodeMatch = products.find((p) => p.barcode?.toLowerCase() === query);
     if (exactBarcodeMatch) {
+      setBackY(null);
       setScannedProduct(exactBarcodeMatch);
       setNotFound(false);
       playBeep();
@@ -879,7 +882,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
           {/* بطاقة النتيجة الكبيرة عند مطابقة الباركود */}
           {scannedProduct && (
-            <div className="bg-[#06241b] border border-emerald-500/60 rounded-2xl p-6 text-center shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="bg-[#06241b] border border-emerald-500/60 rounded-2xl p-6 text-center shadow-xl animate-in fade-in zoom-in-95 duration-150" data-testid="scanned-card">
+              {backY !== null && <button type="button" data-testid="scan-back" onClick={() => { const y = backY; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); }} className="mb-3 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-bold">← رجوع إلى مكاني</button>}
               <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />
               <div className="text-xs text-slate-400 mb-1">اسم المادة</div>
               <h2 className="text-xl font-bold text-white mb-4">{scannedProduct.name}</h2>
@@ -911,13 +915,13 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           )}
 
           {/* القائمة المنسدلة عند البحث بالاسم */}
-          {!scannedProduct && gridOn && (() => {
-            const src = searchTerm.trim() ? filteredProducts : products;
+          {gridOn && (() => {
+            const src = searchTerm.trim() && !scannedProduct ? filteredProducts : products;
             return (
               <div data-testid="product-grid" className="space-y-2">
                 <div className="grid grid-cols-4 gap-1.5">
                   {src.slice(0, gridLimit).map((item, idx) => (
-                    <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => { setScannedProduct(item); playBeep(); }} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
+                    <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => { setBackY(window.scrollY); setScannedProduct(item); playBeep(); window.scrollTo({ top: 0 }); }} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
                   ))}
                 </div>
                 {src.length > gridLimit && <button type="button" onClick={() => setGridLimit(gridLimit + 40)} className="w-full py-2 text-xs font-bold rounded-xl bg-slate-800 text-slate-200">عرض المزيد ({src.length - gridLimit})</button>}
