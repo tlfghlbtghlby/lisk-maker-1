@@ -24,7 +24,8 @@ import { AccountingView } from './components/AccountingView';
 import EmployeesView from './components/EmployeesView';
 import ReservationsPanel from './components/ReservationsPanel';
 import { useCheckerPlus } from './components/CheckerPlusSettings';
-import { startReservations, syncCustomerCodes } from './utils/reservations';
+import { startReservations, syncCustomerCodes, setReservationsCloud } from './utils/reservations';
+import { getShopCloudCfg } from './utils/shopCloud';
 import StaffAttendanceView from './components/StaffAttendanceView';
 import { offerInfoFor } from './utils/promotions';
 import { OffersView } from './components/OffersView';
@@ -66,11 +67,11 @@ const MainContent: React.FC = () => {
   const plus = useCheckerPlus();
   const customersAll: any[] = (useApp() as any).customers || [];
   // استعلام الحجوزات + رفع رموز الزبائن للسحابة (فقط عند تفعيل الميزة)
-  useEffect(() => { startReservations(plus.on && plus.uid ? plus.uid : null); return () => startReservations(null); }, [plus.on, plus.uid]);
+  useEffect(() => { const sc = plus.uid ? getShopCloudCfg(plus.uid) : null; setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey } : null); startReservations(plus.on && plus.uid ? plus.uid : null); return () => startReservations(null); }, [plus.on, plus.uid]);
   const codesSig = JSON.stringify(customersAll.filter(c => c.reserveCode).map(c => [c.reserveCode, c.name, c.phone, c.address || '']));
   useEffect(() => {
     if (!plus.on || !plus.uid) return;
-    const t = setTimeout(() => { void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).catch(() => {}); }, 1500);
+    const t = setTimeout(() => { const sc = getShopCloudCfg(plus.uid!); setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey } : null); void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).catch(() => {}); }, 1500);
     return () => clearTimeout(t);
   }, [codesSig, plus.on, plus.uid]);
 
