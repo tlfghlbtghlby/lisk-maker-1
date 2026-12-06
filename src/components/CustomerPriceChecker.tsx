@@ -91,6 +91,7 @@ async function barcodeImage(code: string): Promise<string | null> {
   }
   return null;
 }
+const tgLoaded = new Set<string>();
 let tgImgMap: Record<string, string> = {};
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
 async function approxImage(name: string, barcode?: string): Promise<string | null> {
@@ -114,13 +115,17 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
   const tgSrc = lan ? null : tgImgUrl(item.id);
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : tgSrc);
+  const [dl, setDl] = useState<boolean>(tgLoaded.has(item.id));
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && tgLoaded.has(item.id) ? tgSrc : null));
   const approx = !lan && !!src && !tgSrc;
   useEffect(() => { if (lan || tgSrc || Object.keys(tgImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
         {src ? <img src={src} loading="lazy" alt="" className="w-full h-full object-cover" onError={() => setSrc(null)} /> : <span className="text-2xl opacity-30">🛒</span>}
+        {tgSrc && !dl && (
+          <button type="button" data-testid="tile-download" title="تنزيل الصورة" onClick={(e) => { e.stopPropagation(); tgLoaded.add(item.id); setDl(true); setSrc(tgSrc); }} className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-sky-600/90 text-white text-xs leading-6 shadow">⬇</button>
+        )}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
         <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
       </div>
