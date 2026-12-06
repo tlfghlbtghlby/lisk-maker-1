@@ -7,8 +7,12 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'bank', code: '1102', name: 'البنوك والدفع الإلكتروني', type: 'asset', parentId: 'a1', system: true },
   { id: 'ar', code: '1201', name: 'ذمم الزبائن (المدينون)', type: 'asset', parentId: 'a1', system: true },
   { id: 'inv', code: '1301', name: 'المخزون', type: 'asset', parentId: 'a1', system: true },
+  { id: 'chk_in', code: '1202', name: 'أوراق القبض (شيكات واردة)', type: 'asset', parentId: 'a1', system: true },
+  { id: 'fa', code: '1401', name: 'الأصول الثابتة', type: 'asset', parentId: 'a1', system: true },
+  { id: 'accdep', code: '1402', name: 'مجمع الإهلاك', type: 'asset', parentId: 'a1', system: true },
   { id: 'a2', code: '2', name: 'الخصوم', type: 'liability', isGroup: true, system: true },
   { id: 'ap', code: '2101', name: 'ذمم الموردين (الدائنون)', type: 'liability', parentId: 'a2', system: true },
+  { id: 'chk_out', code: '2102', name: 'أوراق الدفع (شيكات صادرة)', type: 'liability', parentId: 'a2', system: true },
   { id: 'sal', code: '2201', name: 'رواتب مستحقة', type: 'liability', parentId: 'a2', system: true },
   { id: 'a3', code: '3', name: 'حقوق الملكية', type: 'equity', isGroup: true, system: true },
   { id: 'cap', code: '3101', name: 'رأس المال', type: 'equity', parentId: 'a3', system: true },
@@ -21,6 +25,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'a5', code: '5', name: 'المصروفات', type: 'expense', isGroup: true, system: true },
   { id: 'cogs', code: '5101', name: 'تكلفة البضاعة المباعة', type: 'expense', parentId: 'a5', system: true },
   { id: 'exp', code: '5201', name: 'مصروفات عامة', type: 'expense', parentId: 'a5', system: true },
+  { id: 'depr', code: '5401', name: 'مصروف الإهلاك', type: 'expense', parentId: 'a5', system: true },
   { id: 'stkdiff', code: '5301', name: 'فروقات الجرد', type: 'expense', parentId: 'a5', system: true },
 ];
 
@@ -122,7 +127,7 @@ export function deriveAutoEntries(inp: AccountingInput): JournalEntry[] {
   }
   for (const e of (st.expenses || []) as any[]) {
     push(e.date, `مصروف: ${e.category}${e.description ? ' — ' + e.description : ''}`, 'exp', String(e.id), [
-      { accountId: catAcc(e.category), debit: Number(e.amount) || 0, credit: 0 },
+      { accountId: catAcc(e.category), debit: Number(e.amount) || 0, credit: 0, costCenter: st.accounting?.expenseCenters?.[e.category || 'عام'] },
       { accountId: e.fromCash === false ? 'bank' : 'cash', debit: 0, credit: Number(e.amount) || 0 },
     ]);
   }
@@ -137,6 +142,26 @@ export function deriveAutoEntries(inp: AccountingInput): JournalEntry[] {
       { accountId: 'exp:رواتب', debit: net, credit: 0 }, { accountId: 'cash', debit: 0, credit: paid }, { accountId: 'sal', debit: 0, credit: net - paid }]);
     (r.later || []).forEach((x: any, k: number) => push(x.date, `تسديد متبقي رواتب ${r.month}`, 'payrolllater', `${r.id}:${k}`, [
       { accountId: 'sal', debit: Number(x.amount) || 0, credit: 0 }, { accountId: 'cash', debit: 0, credit: Number(x.amount) || 0 }]));
+  }
+  for (const c of ((st.accounting?.checks || []) as any[])) {
+    const a = Number(c.amount) || 0, d = c.kind === 'in', tag = `${d ? 'شيك وارد' : 'شيك صادر'} ${c.number} — ${c.party}`;
+    push(c.issueDate, tag, 'check', String(c.id), d ? [{ accountId: 'chk_in', debit: a, credit: 0 }, { accountId: c.counter || 'ar', debit: 0, credit: a }]
+      : [{ accountId: c.counter || 'ap', debit: a, credit: 0 }, { accountId: 'chk_out', debit: 0, credit: a }]);
+    if (c.status === 'cleared') push(c.clearedAt || c.dueDate, `صرف ${tag}`, 'checkclr', String(c.id), d ? [{ accountId: 'bank', debit: a, credit: 0 }, { accountId: 'chk_in', debit: 0, credit: a }]
+      : [{ accountId: 'chk_out', debit: a, credit: 0 }, { accountId: 'bank', debit: 0, credit: a }]);
+    if (c.status === 'bounced' || c.status === 'cancelled') push(c.clearedAt || c.dueDate, `${c.status === 'bounced' ? 'ارتجاع' : 'إلغاء'} ${tag}`, 'checkbad', String(c.id), d ? [{ accountId: c.counter || 'ar', debit: a, credit: 0 }, { accountId: 'chk_in', debit: 0, credit: a }]
+      : [{ accountId: 'chk_out', debit: a, credit: 0 }, { accountId: c.counter || 'ap', debit: 0, credit: a }]);
+  }
+  for (const f of ((st.accounting?.assets || []) as any[])) {
+    const cost = Number(f.cost) || 0;
+    push(f.date, `شراء أصل ثابت: ${f.name}`, 'asset', String(f.id), [{ accountId: 'fa', debit: cost, credit: 0 }, { accountId: f.payAcc || 'cash', debit: 0, credit: cost }]);
+    const months = Math.max(1, Math.round((Number(f.lifeYears) || 1) * 12)), per = r3((cost - (Number(f.salvage) || 0)) / months);
+    const start = new Date(f.date + 'T00:00:00'), now = new Date();
+    for (let k = 1; k <= months; k++) {
+      const due = new Date(start.getFullYear(), start.getMonth() + k, start.getDate());
+      if (due > now) break;
+      push(due.toISOString().slice(0, 10), `إهلاك ${f.name} — شهر ${k}/${months}`, 'depr', `${f.id}:${k}`, [{ accountId: 'depr', debit: per, credit: 0 }, { accountId: 'accdep', debit: 0, credit: per }]);
+    }
   }
   // بضاعة أول المدة: يجعل رصيد المخزون في الدفاتر مطابقاً لقيمة المخزن الفعلية بسعر التكلفة (فرق مطابقة تلقائي)
   if (st.accounting?.autoOpeningStock !== false && (inp.products || []).length) {
