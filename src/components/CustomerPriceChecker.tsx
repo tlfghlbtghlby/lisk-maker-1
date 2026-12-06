@@ -350,9 +350,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
         const st = foundData.settings || {};
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
-        setGridOn(st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false);
+        setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
         setReservationsCloud(srcUrl === SUPABASE_URL ? null : { url: srcUrl, key: srcKey });
-        setPlusStore(st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
+        setPlusStore(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {
           mode: st.checkerStockMode === 'count' || st.checkerStockMode === 'colors' ? st.checkerStockMode : 'none',
           redMax: Number(st.checkerRedMax) > 0 ? Number(st.checkerRedMax) : STOCK_COLOR_DEFAULTS.redMax,
