@@ -386,7 +386,7 @@ const MainContent: React.FC = () => {
       )}
 
       {/* 2. شريط التبويبات العلوي (يختفي تماماً في أي نافذة منفصلة لأي خانة) */}
-      {!isStandaloneWindow && !isFullComputerMode && !modern && !desk && (
+      {!isStandaloneWindow && !modern && !desk && (
         <Navigation activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
       )}
       {/* وضع سطح المكتب: قائمة جانبية بدل التبويبات العلوية؛ خارجه يكون الغلاف شفافاً (display: contents) فلا يتغير أي تخطيط */}
@@ -428,127 +428,6 @@ const MainContent: React.FC = () => {
               <ArrowRight className="w-5 h-5" />
             </button>
             <span className="text-sm font-black text-slate-800 dark:text-white">{activeTab === 'pos' ? 'نقطة البيع' : getActiveTabTitle()}</span>
-          </div>
-        )}
-
-        {!isStandaloneWindow && isFullComputerMode && !modern && activeTab !== 'pos' && (
-          <div className="bg-slate-900 text-white px-4 py-2.5 rounded-xl flex items-center justify-between mb-4 shadow-sm border border-slate-800">
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <span className="text-slate-400">أنت تتصفح حالياً:</span>
-              <span className="text-emerald-400">{getActiveTabTitle()}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('pos')}
-              className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>العودة لشاشة البيع الرئيسية</span>
-            </button>
-          </div>
-        )}
-
-        {!isStandaloneWindow && isFullComputerMode && !modern && activeTab === 'pos' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 bg-white dark:bg-[#0b1728] p-2 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs text-xs transition-colors">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold text-blue-900 dark:text-amber-300 bg-blue-50 dark:bg-amber-950/60 border border-blue-200 dark:border-amber-500/40 px-2 py-0.5 rounded-md flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-amber-400"></span>
-                <span>وضع الكمبيوتر الكامل</span>
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setActiveTab('inventory')}
-                className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-              >
-                <Boxes className="w-3.5 h-3.5 text-slate-500 dark:text-amber-400" />
-                <span>المخزون الكامل</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('invoices')}
-                className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-              >
-                <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-amber-400" />
-                <span>سجل الفواتير</span>
-              </button>
-
-              {hasPermission('canAccessInventory') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('offers')}
-                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-                >
-                  <Tag className="w-3.5 h-3.5 text-fuchsia-600 dark:text-fuchsia-400" />
-                  <span>العروض والخصومات</span>
-                  {(settings.promotions || []).filter((p: any) => p.active).length > 0 && (
-                    <span className="text-[10px] px-1.5 py-0.2 bg-fuchsia-100 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 rounded font-bold">
-                      {(settings.promotions || []).filter((p: any) => p.active).length}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              {storeFeatures?.enableShifts !== false && settings.enableShifts !== false && hasPermission('canAccessShifts') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('shifts')}
-                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-                  <span>الشفتات</span>
-                  {activeShift && (
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  )}
-                </button>
-              )}
-
-              {storeFeatures?.enableSalesReps !== false && !!settings.enableSalesReps && hasPermission('canManageSalesReps') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('sales-reps')}
-                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-                >
-                  <Briefcase className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-                  <span>المندوبين</span>
-                  {settings.salesReps && settings.salesReps.length > 0 && (
-                    <span className="text-[10px] px-1.5 py-0.2 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded font-bold">
-                      {settings.salesReps.length}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('customers')}
-                className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-              >
-                <Users className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                <span>الديون والعملاء</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('reports')}
-                className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                <span>التقارير</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('settings')}
-                className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold transition flex items-center gap-1 cursor-pointer"
-              >
-                <Settings className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                <span>الإعدادات</span>
-              </button>
-            </div>
           </div>
         )}
 

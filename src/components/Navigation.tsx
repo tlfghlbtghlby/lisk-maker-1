@@ -17,7 +17,8 @@ interface NavigationProps {
   onToggleCollapse?: () => void;
 }
 
-export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, variant = 'tabs', collapsed = false, onToggleCollapse }) => {
+/** عناصر التبويبات الظاهرة (بعد الصلاحيات وإعدادات الإخفاء) — تُستخدم في الشريط العلوي والجانبي وشريط التحكم العصري */
+export function useNavItems() {
   const { 
     products, 
     invoices, 
@@ -174,7 +175,12 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, 
     },
   ];
 
-  const navItems = allNavItems.filter((item) => item.permitted);
+  return allNavItems.filter((item) => item.permitted);
+}
+
+export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, variant = 'tabs', collapsed = false, onToggleCollapse }) => {
+  const { settings } = useApp();
+  const navItems = useNavItems();
   const isMobile = settings.deviceMode === 'mobile';
 
   if (variant === 'sidebar') {
