@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ShoppingCart, Boxes, Truck, Users, FileText, BarChart3, Wallet, Tag, Clock, Briefcase, Settings, Wifi, WifiOff,
+  BookOpen, ShoppingCart, Boxes, Truck, Users, FileText, BarChart3, Wallet, Tag, Clock, Briefcase, Settings, Wifi, WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { TabType } from './Navigation';
@@ -43,6 +43,7 @@ export default function ModernHome({ onSelectTab, variant }: { onSelectTab: (tab
     { id: 'reports', label: 'التقارير', sub: 'الأرباح والتحليل', icon: <BarChart3 />, grad: 'from-sky-400 to-indigo-600', permitted: hasPermission('canViewReports') },
     { id: 'invoices', label: 'الفواتير', sub: 'سجل القوائم', icon: <FileText />, grad: 'from-violet-400 to-purple-600', permitted: hasPermission('canViewInvoices') },
     { id: 'shifts', label: 'الشفتات', sub: activeShift ? 'شفت جارٍ الآن' : 'فتح وإنهاء الشفت', icon: <Clock />, grad: 'from-cyan-400 to-blue-600', badge: activeShift ? 'جارٍ' : undefined, badgeTone: 'bg-emerald-500', permitted: shiftsOk },
+    { id: 'accounting', label: 'المحاسبة', sub: 'قيود وميزان وقوائم', icon: <BookOpen />, grad: 'from-teal-400 to-emerald-600', permitted: hasPermission('canViewReports') },
     { id: 'expenses', label: 'المصروفات', sub: 'يدوية وثابتة', icon: <Wallet />, grad: 'from-rose-400 to-pink-600', permitted: hasPermission('canViewReports') && settings.showExpensesTab !== false },
     { id: 'offers', label: 'العروض', sub: 'الخصومات والعروض', icon: <Tag />, grad: 'from-fuchsia-400 to-pink-600', permitted: hasPermission('canAccessInventory') },
     { id: 'sales-reps', label: 'المندوبون', sub: 'المبيعات والأرباح', icon: <Briefcase />, grad: 'from-indigo-400 to-blue-700', permitted: repsOk },

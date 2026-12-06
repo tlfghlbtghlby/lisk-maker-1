@@ -549,6 +549,20 @@ export interface PaymentRecord {
 
 export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; amount: number }
 
+
+/** ===== المحاسبة ===== */
+export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+export interface Account { id: string; code: string; name: string; type: AccountType; parentId?: string; system?: boolean; isGroup?: boolean }
+export interface JournalLine { accountId: string; debit: number; credit: number; note?: string }
+export interface JournalEntry {
+  id: string; date: string; description: string;
+  /** manual: قيد يدوي · receipt: سند قبض · payment: سند صرف · auto*: مولَّد تلقائياً (لا يُخزَّن) */
+  kind: 'manual' | 'receipt' | 'payment' | 'auto';
+  number?: string; source?: string; ref?: string;
+  lines: JournalLine[]; createdAt?: string; by?: string;
+}
+export interface AccountingData { accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
+
 /** سجل إرجاع مواد بدون قائمة (إرجاع مواد صافي) */
 export interface LooseReturnEntry {
   id: string;
@@ -694,6 +708,8 @@ export interface StoreSettings {
   customerDebtEntries?: CustomerDebtEntry[];
   /** سجل المرتجعات التي بدون قائمة */
   looseReturns?: LooseReturnEntry[];
+  /** المحاسبة: حسابات مخصصة وقيود يدوية وسندات */
+  accounting?: AccountingData;
   /** المصروفات المسجلة */
   expenses?: ExpenseEntry[];
   /** هل تُخصم المصروفات من الأرباح في التقارير (الافتراضي: نعم) */

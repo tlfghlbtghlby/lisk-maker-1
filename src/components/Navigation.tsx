@@ -1,11 +1,11 @@
 import React, { useMemo } from 'react';
-import { Home, ShoppingCart, Boxes, FileText, Users, BarChart3, Settings, Briefcase, Clock, Tag, Truck, Wallet } from 'lucide-react';
+import { Home, ShoppingCart, Boxes, FileText, Users, BarChart3, Settings, Briefcase, Clock, Tag, Truck, Wallet, BookOpen } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ContextMenuWrapper } from './ContextMenuWrapper';
 import { useModernMode } from '../utils/modernMode';
 import { useDeskMode } from '../utils/uiMode';
 
-export type TabType = 'home' | 'pos' | 'inventory' | 'suppliers' | 'invoices' | 'customers' | 'reports' | 'expenses' | 'sales-reps' | 'offers' | 'shifts' | 'settings';
+export type TabType = 'home' | 'pos' | 'inventory' | 'suppliers' | 'invoices' | 'customers' | 'reports' | 'expenses' | 'accounting' | 'sales-reps' | 'offers' | 'shifts' | 'settings';
 
 interface NavigationProps {
   activeTab: TabType;
@@ -107,6 +107,12 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onSelectTab, 
       badge: (settings.expenses || []).length || undefined,
       badgeColor: 'text-rose-700 bg-rose-50 font-bold',
       permitted: hasPermission('canViewReports') && settings.showExpensesTab !== false,
+    },
+    {
+      id: 'accounting',
+      label: 'المحاسبة',
+      icon: <BookOpen className="w-4 h-4" />,
+      permitted: hasPermission('canViewReports'),
     },
     {
       id: 'offers',
