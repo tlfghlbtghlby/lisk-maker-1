@@ -183,7 +183,7 @@ export function deriveAutoEntries(inp: AccountingInput): JournalEntry[] {
   }
   // بضاعة أول المدة: يجعل رصيد المخزون في الدفاتر مطابقاً لقيمة المخزن الفعلية بسعر التكلفة (فرق مطابقة تلقائي)
   if (st.accounting?.autoOpeningStock !== false && (inp.products || []).length) {
-    const physical = r3((inp.products || []).reduce((sum: number, pr: any) => sum + (Number(pr.costPrice) || 0) * (Number(pr.quantity) || 0), 0));
+    const physical = r3((inp.products || []).reduce((sum: number, pr: any) => sum + (Number(pr.costPrice) || 0) * (Number(pr.stock ?? pr.quantity) || 0), 0));
     const book = r3(out.reduce((sum, e) => sum + e.lines.filter(l => l.accountId === 'inv').reduce((x, l) => x + l.debit - l.credit, 0), 0)
       + ((st.accounting?.entries || []) as JournalEntry[]).reduce((sum, e) => sum + e.lines.filter(l => l.accountId === 'inv').reduce((x, l) => x + l.debit - l.credit, 0), 0));
     const diff = r3(physical - book);

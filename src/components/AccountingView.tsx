@@ -178,7 +178,7 @@ export const AccountingView: React.FC = () => {
   const rev = sumType("revenue");
   const expAll = sumType('expense'), cogs = bal.get('cogs')?.balance || 0;
   const profit = rev - expAll;
-  const physical = (products || []).reduce((s: number, p: any) => s + (Number(p.costPrice) || 0) * (Number(p.quantity) || 0), 0);
+  const physical = (products || []).reduce((s: number, p: any) => s + (Number(p.costPrice) || 0) * (Number(p.stock ?? p.quantity) || 0), 0);
   const Row = ({ l, v, b }: { l: string; v: number; b?: boolean }) => <div className={`flex justify-between py-1 ${b ? 'font-black border-t mt-1 pt-2' : ''}`}><span>{l}</span><span>{m(v)}</span></div>;
   const Statements = (
     <div className="grid md:grid-cols-2 gap-4" id="acc-statements">
