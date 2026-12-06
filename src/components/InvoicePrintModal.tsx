@@ -164,14 +164,6 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const getQtyBreakdown = (item: any) => {
     if (item.isWeighted) return { cartons: null as number | null, pieces: null as number | null };
     const net = Math.max(0, item.quantity - (item.returnedQuantity || 0));
-    // التقسيم يُحسب دائماً من التعبئة، بغضّ النظر عن إعداد «الفصل بين الكراتين والقطع»
-    const n = Number(item.piecesPerCarton) || 0;
-    if (n > 1) {
-      const totalPieces = item.unitType === 'carton' ? net * n : net;
-      const cartons = Math.floor(Math.round(totalPieces * 1000) / 1000 / n);
-      const pieces = Math.round((totalPieces - cartons * n) * 1000) / 1000;
-      return { cartons, pieces };
-    }
     return item.unitType === 'carton'
       ? { cartons: net, pieces: 0 }
       : { cartons: 0, pieces: net };
@@ -923,7 +915,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                               {isThermal && (item.giftQty || 0) > 0 && (
                                 <div className="text-[8px] font-normal text-slate-700">هدية: {item.giftQty}</div>
                               )}
-                              {isThermal && getPacking(item) !== null && (
+                              {isThermal && settings.separateCartonPieces === true && getPacking(item) !== null && (
                                 <div className="text-[8px] font-normal text-slate-700">
                                   كراتين: {fmtQty(getQtyBreakdown(item).cartons)} · قطع: {fmtQty(getQtyBreakdown(item).pieces)} · تعبئة: {getPacking(item)}
                                 </div>
