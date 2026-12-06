@@ -3,6 +3,7 @@ import { Send, Copy, Check, Link2, Unlink, Bell } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TelegramEventKey, TelegramSettings } from '../types';
 import { TelegramBackupSection } from './TelegramBackup';
+import { TelegramImagesSection } from './TelegramImagesSection';
 import {
   DEFAULT_TELEGRAM_SETTINGS,
   TELEGRAM_EVENT_LABELS,
@@ -255,6 +256,8 @@ export const TelegramSettingsCard: React.FC = () => {
       </div>
 
       <TelegramBackupSection />
+
+      <TelegramImagesSection />
 
       {/* إشعار الديون لكل الزبائن */}
       <div className="bg-sky-50/60 dark:bg-[#070e1b] border border-sky-200 dark:border-slate-700 rounded-xl p-4 space-y-2">

@@ -208,6 +208,9 @@ export interface TelegramSettings {
   customerNotifications: boolean;
   /** النسخ الاحتياطي اليومي إلى تليجرام */
   backup?: TelegramBackupSettings;
+  /** مجموعة صور المواد على تليجرام */
+  imgCode?: string;
+  imgLinked?: boolean;
 }
 
 export interface TelegramBackupSettings {
@@ -762,6 +765,8 @@ export interface StoreSettings {
   staffFingerOn?: boolean;
   /** صفحة قارئ الأسعار للزبائن المتقدمة (حجوزات وصور وتصفح)، تتطلب تفعيل المدير */
   checkerPlus?: boolean;
+  /** خريطة معرّف المادة ← file_id صورتها على تليجرام */
+  tgImageMap?: Record<string, string>;
   /** شركات التوصيل (للحجوزات) */
   deliveryCompanies?: { id: string; name: string }[];
   /** رسالة تأكيد الحجز: تليجرام تلقائي / واتساب بنافذة (الافتراضي مفعّلان) */
