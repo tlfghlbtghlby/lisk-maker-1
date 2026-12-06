@@ -329,7 +329,7 @@ data class Inv(
     val repId: String = "", val repCommission: Double = 0.0, val seal: String = "", val repName: String = "",
 )
 
-data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0)
+data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0, val disc: Double = 0.0, val gift: Boolean = false, val hidden: Boolean = false)
 data class Exp(val date: String, val category: String, val amount: Double, val id: String = "", val desc: String = "", val shiftNo: Int = 0)
 data class Income(val date: String, val amount: Double, val profit: Double, val id: String = "", val category: String = "", val desc: String = "")
 data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
@@ -758,7 +758,8 @@ object StoreRepo {
             allInv.add(key to Inv(v.optString("id"), no, localTime(d), v.optString("customerId"), name,
                 v.optString("type") == "credit", total, v.optDouble("paidAmount", 0.0), v.optDouble("remainingAmount", 0.0), v.optDouble("discount", 0.0), lines,
                 status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
-                    InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0)) } },
+                    InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0),
+                        o.optDouble("discount", 0.0), o.optBoolean("isGift", false), o.optBoolean("hiddenFromPrint", false)) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
                 v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0), v.optString("seal"),
                 if (v.optBoolean("showRepOnInvoice", true)) v.optString("salesRepName") else ""))

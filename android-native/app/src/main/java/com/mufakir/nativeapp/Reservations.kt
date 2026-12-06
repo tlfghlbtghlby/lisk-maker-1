@@ -97,6 +97,7 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
     var busy by remember { mutableStateOf("") }
     var confirmR by remember { mutableStateOf<Rsv?>(null) }
     var prepR by remember { mutableStateOf<Rsv?>(null) }
+    var preview by remember { mutableStateOf<Rsv?>(null) }
     LaunchedEffect(tick) {
         while (true) {
             try { list = RsvRepo.list(session); err = null } catch (e: Exception) { err = "تعذر جلب الحجوزات: " + (e.message ?: "") }
@@ -106,6 +107,16 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
     val products = sm?.items ?: emptyList()
     fun cName(r: Rsv) = r.meta.optJSONObject("cust")?.optString("name")?.ifEmpty { null } ?: r.name.ifEmpty { "زبون" }
     fun cPhone(r: Rsv) = r.meta.optJSONObject("cust")?.optString("phone")?.ifEmpty { null } ?: r.phone
+    fun confirmText(r: Rsv): String = (listOf("✅ تم تأكيد حجزك — " + (sm?.storeTitle?.ifEmpty { null } ?: session.storeName), "") +
+        r.items.mapIndexed { n, i -> "${n + 1}) ${i.name} × ${qn(i.qty)} = ${rm2(i.price * i.qty)}" } + listOf("", "المجموع: " + rm2(r.total)) +
+        (r.meta.optString("note2").takeIf { it.isNotEmpty() }?.let { listOf("", "📝 " + it) } ?: emptyList())).joinToString("\n").trim()
+    fun toInv(r: Rsv): Inv {
+        val c = sm?.customersList?.firstOrNull { it.id == r.meta.optString("customerId") }
+        val credit = r.meta.optString("saleType") == "credit"
+        return Inv("rsv_" + r.id, "حجز-" + r.id.take(4).uppercase(), localTime(r.created), c?.id ?: "", cName(r), credit, r.total, 0.0, r.total, 0.0,
+            emptyList(), "unpaid", r.items.mapIndexed { k, i -> InvItem(k, i.id, i.name, i.qty, 0.0, i.price) }, 0.0,
+            c?.debt ?: 0.0, (c?.debt ?: 0.0) + (if (credit) r.total else 0.0), repName = r.meta.optString("repName"))
+    }
     fun stock(r: Rsv, sign: Double) = r.items.filter { i -> products.any { it.id == i.id } }.map { it.id to sign * it.qty }
     fun act(r: Rsv, block: suspend () -> Unit) {
         busy = r.id; msg = null
@@ -128,9 +139,9 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
             Text("الحجوزات تعمل مع «قارئ الأسعار المتقدم». يجب أن تفعّله الإدارة لحسابك، ثم تفعّله أنت من إعدادات تطبيق الويب.", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(8.dp))
         }
         val l = list ?: emptyList()
-        val groups = mapOf("new" to l.filter { it.status == "new" }, "accepted" to l.filter { it.status == "accepted" }, "ready" to l.filter { it.status == "ready" }, "all" to l.sortedByDescending { it.created })
+        val groups = mapOf("companies" to l.filter { it.meta.optJSONObject("delivery")?.optString("method") == "company" }, "new" to l.filter { it.status == "new" }, "accepted" to l.filter { it.status == "accepted" }, "ready" to l.filter { it.status == "ready" }, "all" to l.sortedByDescending { it.created })
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("new" to "بانتظار الموافقة", "accepted" to "بانتظار التجهيز", "ready" to "تم التجهيز", "all" to "الكل").forEach { (k, t) ->
+            listOf("new" to "بانتظار الموافقة", "accepted" to "بانتظار التجهيز", "ready" to "تم التجهيز", "all" to "الكل", "companies" to "شركات التوصيل").forEach { (k, t) ->
                 FilterChip(selected = tab == k, onClick = { tab = k }, label = { Text("$t (${groups[k]?.size ?: 0})") })
             }
         }
@@ -138,8 +149,26 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
         if (msg != null) Text(msg!!, color = cs.primary, fontSize = 12.sp)
         if (list == null && err == null) Text("جارٍ التحميل…", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val shown = groups[tab] ?: emptyList()
-            if (list != null && shown.isEmpty()) item { Text("لا توجد حجوزات هنا", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
+            if (tab == "companies") {
+                val sent = groups["companies"] ?: emptyList()
+                val comps = sm?.companies ?: emptyList()
+                if (comps.isEmpty()) item { Text("لا توجد شركات توصيل بعد.", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
+                comps.forEach { (cid, cn) ->
+                    val rs = sent.filter { it.meta.optJSONObject("delivery")?.optString("companyId") == cid }.sortedByDescending { it.meta.optString("readyAt").ifEmpty { it.created } }
+                    item(key = "c$cid") {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).padding(12.dp)) {
+                            Row { Text(cn, Modifier.weight(1f), fontWeight = FontWeight.Bold); Text("${rs.size} حجز · " + rm2(rs.sumOf { it.total }), fontSize = 12.sp) }
+                            rs.take(30).forEach { r ->
+                                val d = r.meta.optJSONObject("delivery")
+                                Text(localTime(r.meta.optString("readyAt").ifEmpty { r.created }).take(10) + " · حجز-" + r.id.take(4).uppercase() + " · " + cName(r) + " · " +
+                                    (d?.optString("empName")?.ifEmpty { "—" } ?: "—") + " · " + rm2(r.total), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            val shown = if (tab == "companies") emptyList() else groups[tab] ?: emptyList()
+            if (list != null && shown.isEmpty() && tab != "companies") item { Text("لا توجد حجوزات هنا", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
             items(shown, key = { it.id }) { r ->
                 val mt = r.meta
                 val bg = when (r.status) { "new" -> cs.tertiaryContainer; "accepted" -> cs.secondaryContainer; "ready" -> cs.primaryContainer; else -> cs.surface }
@@ -184,6 +213,13 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
                             FilledTonalButton(enabled = !dis, onClick = { confirmR = r }) { Text("مراجعة وقبول", fontSize = 12.sp) }
                             TextButton(enabled = !dis, onClick = { act(r) { status(r, listOf("new"), "rejected") } }) { Text("رفض", color = cs.error, fontSize = 12.sp) }
                         }
+                        if (r.status == "accepted" || r.status == "ready") {
+                            TextButton(onClick = { preview = r }) { Text("معاينة", fontSize = 12.sp) }
+                            if (cPhone(r).isNotBlank()) TextButton(onClick = {
+                                var d = cPhone(r).filter { it.isDigit() }; if (d.startsWith("00")) d = d.substring(2) else if (d.startsWith("0")) d = "964" + d.substring(1)
+                                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$d?text=" + android.net.Uri.encode(confirmText(r))))) } catch (e: Exception) { msg = "تعذر فتح واتساب." }
+                            }) { Text("واتساب", fontSize = 12.sp) }
+                        }
                         if (r.status == "accepted") {
                             TextButton(enabled = !dis, onClick = {
                                 act(r) {
@@ -206,6 +242,8 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
             }
         }
     }
+
+    preview?.let { r -> ReceiptDialog(toInv(r), sm?.storeTitle?.ifEmpty { null } ?: session.storeName, sm?.settingsRaw?.optString("invoiceFooterNote") ?: "", onClose = { preview = null }) }
 
     confirmR?.let { r ->
         val custs = sm?.customersList ?: emptyList()

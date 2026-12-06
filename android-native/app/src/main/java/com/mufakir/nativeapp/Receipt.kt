@@ -84,9 +84,14 @@ object ReceiptRenderer {
         add(sep, base * 0.9f, center = true, gap = 2)
         if (inv.items.isNotEmpty()) inv.items.forEach { it ->
             val q = it.qty - it.returned
-            if (q <= 0) return@forEach
-            add(it.name, base, true, gap = 0)
-            add((if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()) + " × " + rf(it.unitPrice) + " = " + rf(q * it.unitPrice), base * 0.95f, gap = 6)
+            if (q <= 0 || it.hidden) return@forEach
+            add(it.name + (if (it.gift) " (هدية)" else ""), base, true, gap = 0)
+            val qs = if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()
+            if (it.gift) add(qs + " مجاناً", base * 0.95f, gap = 6)
+            else {
+                val d = if (it.qty > 0) it.disc * q / it.qty else 0.0
+                add(qs + " × " + rf(it.unitPrice) + " = " + rf(q * it.unitPrice - d) + (if (d > 0) "  (خصم " + rf(d) + ")" else ""), base * 0.95f, gap = 6)
+            }
         } else inv.lines.forEach { add(it, base) }
         add(sep, base * 0.9f, center = true, gap = 2)
         if (inv.discount > 0) add("الخصم: " + rf(inv.discount), base)
