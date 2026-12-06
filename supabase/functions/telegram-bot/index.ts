@@ -98,19 +98,22 @@ async function authStore(storeUid: string, secret: string): Promise<boolean> {
   return data.secret_hash === (await sha256(secret));
 }
 
-const kindOf = (k: unknown): 'store' | 'customer' | 'rep' => (k === 'customer' ? 'customer' : k === 'rep' ? 'rep' : 'store');
+const kindOf = (k: unknown): 'store' | 'customer' | 'rep' | 'images' => (k === 'customer' ? 'customer' : k === 'rep' ? 'rep' : k === 'images' ? 'images' : 'store');
 // معرّف الكيان المرتبط: الزبون أو المندوب (يُخزَّن في العمود customer_id)
 const entityOf = (kind: string, body: any): string =>
   kind === 'customer' ? String(body.customerId || '') : kind === 'rep' ? String(body.repId || '') : '';
 
-const CODE_RE = /^(ST|CU|RP)-[A-Z0-9]{8}$/;
+const CODE_RE = /^(ST|CU|RP|IM)-[A-Z0-9]{8}$/;
+// في المجموعات يرسل المالك الرمز مباشرة أو بصيغة /link الرمز (تعمل حتى مع وضع الخصوصية)
+const LINK_RE = /^(?:\/LINK(?:@\w+)?\s+)?((?:ST|CU|RP|IM)-[A-Z0-9]{8})$/;
 
 async function handleUpdate(update: any) {
   const msg = update?.message;
   if (!msg || !msg.chat) return;
   const chatId: number = msg.chat.id;
   const name: string = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || msg.chat.title || '';
-  const text: string = String(msg.text || '').trim().toUpperCase();
+  let text: string = String(msg.text || '').trim().toUpperCase();
+  const lm = LINK_RE.exec(text); if (lm) text = lm[1];
 
   if (text === '/START' || text === '/HELP') {
     await sendTo(
@@ -125,6 +128,7 @@ async function handleUpdate(update: any) {
     return;
   }
   if (!CODE_RE.test(text)) {
+    if (msg.chat.type !== 'private') return; // في المجموعات لا نردّ على كل رسالة
     await sendTo(chatId, '⚠️ لم أفهم الرسالة. أرسل رمز الربط فقط (مثال: <code>ST-AB12CD34</code>).');
     return;
   }
@@ -152,7 +156,9 @@ async function handleUpdate(update: any) {
     return;
   }
 
-  if (code.kind === 'store') {
+  if (code.kind === 'images') {
+    await sendTo(chatId, `✅ <b>تم ربط مجموعة صور المواد للمتجر «${esc(storeName)}» بنجاح</b>\nستُرفع هنا صور المواد من البرنامج (لا تحذف الرسائل، فالصور تُعرض للزبائن من هنا).`);
+  } else if (code.kind === 'store') {
     await sendTo(chatId, `✅ <b>تم ربط متجرك «${esc(storeName)}» بنجاح</b>\nستصلك هنا كل الأحداث التي تحددها من إعدادات البرنامج.`);
   } else if (code.kind === 'rep') {
     await sendTo(
@@ -291,6 +297,40 @@ Deno.serve(async req => {
       for (const c of chats || []) if (await sendTo(Number(c.chat_id), repText)) sent++;
     }
     return json({ ok: true, sent });
+  }
+
+  if (action === 'img_upload') {
+    const items: any[] = Array.isArray(body.items) ? body.items.slice(0, 3) : [];
+    if (!items.length) return json({ error: 'bad_request' }, 400);
+    const { data: chats } = await sb.from('tg_chats').select('chat_id').eq('store_uid', storeUid).eq('kind', 'images').limit(1);
+    const chat = chats?.[0];
+    if (!chat) return json({ error: 'no_images_chat' }, 409);
+    const out: { pid: string; file_id?: string; error?: string; retryAfter?: number }[] = [];
+    for (const it of items) {
+      const pid = String(it?.pid || '').slice(0, 80);
+      const b64 = String(it?.b64 || '');
+      if (!pid || !b64 || b64.length > 600_000) { out.push({ pid, error: 'bad_item' }); continue; }
+      const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const fd = new FormData();
+      fd.append('chat_id', String(chat.chat_id));
+      fd.append('disable_notification', 'true');
+      fd.append('caption', String(it?.name || '').slice(0, 200));
+      fd.append('photo', new Blob([bin], { type: 'image/jpeg' }), 'p.jpg');
+      const res = await fetch(`https://api.telegram.org/bot${TOKEN}/sendPhoto`, { method: 'POST', body: fd });
+      const r = await res.json().catch(() => ({ ok: false }));
+      if (r.ok) {
+        const sizes: any[] = r.result?.photo || [];
+        out.push({ pid, file_id: sizes[sizes.length - 1]?.file_id });
+      } else if (r.error_code === 429) {
+        out.push({ pid, error: 'rate', retryAfter: Number(r.parameters?.retry_after) || 10 });
+        break;
+      } else {
+        if (r.error_code === 403 || r.error_code === 400) await sb.from('tg_chats').delete().eq('store_uid', storeUid).eq('kind', 'images');
+        out.push({ pid, error: String(r.description || 'failed').slice(0, 120) });
+        break;
+      }
+    }
+    return json({ ok: true, results: out });
   }
 
   if (action === 'document') {
