@@ -66,17 +66,28 @@ const IS_LAN = typeof window !== 'undefined' && !!(window as any).__LAN_PRICE__;
 // صورة تقريبية للمادة: بحث في ويكيبيديا من جهاز الزبون مباشرة (لا يمر بسحابة المتجر ولا يُخزَّن منه شيء)؛ تُحفظ نتيجة كل اسم في جهاز الزبون فقط.
 const approxCache = new Map<string, string | null>();
 const cleanQuery = (name: string) => name.replace(/[()\[\]\d.,/×x*+-]+/g, ' ').replace(/(^|\s)(مل|لتر|ل|غم|غرام|جم|كغم|كيلو|كيلوغرام|سم|حبة|علبة|قطعة|كيس|باكيت|كارتون|درزن|عبوة|زجاجة|حجم|كبير|صغير|وسط)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
+const nrm = (t: string) => t.replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+const stripAl = (w: string) => w.replace(/^ال/, '');
+/** مطابقة صارمة: يجب أن يحتوي عنوان صفحة ويكيبيديا على أول كلمتين مميزتين من اسم المادة (أو يساويها إن كانت كلمة واحدة)، وإلا لا صورة بدل صورة خاطئة */
+const titleMatches = (title: string, q: string) => {
+  const toks = nrm(q).split(' ').map(stripAl).filter(w => w.length >= 3);
+  if (!toks.length) return false;
+  const tw = nrm(title).replace(/\(.*?\)/g, ' ').split(' ').map(stripAl).filter(Boolean);
+  if (toks.length === 1) return tw.length === 1 && tw[0] === toks[0];
+  const need = toks.slice(0, 2);
+  return need.every(w => tw.includes(w));
+};
 async function approxImage(name: string): Promise<string | null> {
-  const q = cleanQuery(name); if (q.length < 2) return null;
+  const q = cleanQuery(name); if (q.length < 3) return null;
   if (approxCache.has(q)) return approxCache.get(q)!;
-  try { const c = localStorage.getItem('apx:' + q); if (c !== null) { const v = c || null; approxCache.set(q, v); return v; } } catch {}
+  try { const c = localStorage.getItem('apx2:' + q); if (c !== null) { const v = c || null; approxCache.set(q, v); return v; } } catch {}
   let url: string | null = null;
   try {
-    const r = await fetch(`https://ar.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=300`);
+    const r = await fetch(`https://ar.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=300`);
     const j = await r.json(); const pages: any[] = Object.values(j?.query?.pages || {}).sort((a: any, b: any) => (a.index || 0) - (b.index || 0));
-    url = pages.find((p: any) => p?.thumbnail?.source)?.thumbnail?.source || null;
+    url = pages.find((p: any) => p?.thumbnail?.source && titleMatches(String(p.title || ''), q))?.thumbnail?.source || null;
   } catch { return null; } // خطأ شبكة: لا نخزّن الفشل
-  approxCache.set(q, url); try { localStorage.setItem('apx:' + q, url || ''); } catch {}
+  approxCache.set(q, url); try { localStorage.setItem('apx2:' + q, url || ''); } catch {}
   return url;
 }
 
