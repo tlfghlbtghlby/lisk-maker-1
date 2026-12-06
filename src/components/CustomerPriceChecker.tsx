@@ -3,6 +3,7 @@ import type { Html5Qrcode } from 'html5-qrcode';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
+import { submitReservation, lookupCustomerCode } from '../utils/reservations';
 import { offerInfoFor } from '../utils/promotions';
 import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
@@ -117,6 +118,30 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [cartOpen, setCartOpen] = useState(false);
   const [cartNote, setCartNote] = useState('');
   const [cartMsg, setCartMsg] = useState<string | null>(null);
+  // حجز للمتجر (قارئ الأسعار المتقدم، أونلاين فقط)
+  const [plusStore, setPlusStore] = useState<string | null>(null);
+  const [rsvName, setRsvName] = useState(() => { try { return localStorage.getItem('rsv_name') || ''; } catch { return ''; } });
+  const [rsvPhone, setRsvPhone] = useState(() => { try { return localStorage.getItem('rsv_phone') || ''; } catch { return ''; } });
+  const [rsvAddr, setRsvAddr] = useState(() => { try { return localStorage.getItem('rsv_addr') || ''; } catch { return ''; } });
+  const [rsvCode, setRsvCode] = useState(() => { try { return localStorage.getItem('rsv_code') || ''; } catch { return ''; } });
+  const [rsvBusy, setRsvBusy] = useState(false);
+  const [rsvInfo, setRsvInfo] = useState<{ ok: boolean; text: string } | null>(null);
+  const applyCode = async () => {
+    const c = rsvCode.trim(); if (!c || !plusStore) return;
+    try { const r = await lookupCustomerCode(plusStore, c); if (r) { setRsvName(r.name); setRsvPhone(r.phone); setRsvAddr(r.address); setRsvInfo({ ok: true, text: `أهلاً ${r.name}` }); try { localStorage.setItem('rsv_code', c); } catch {} } else setRsvInfo({ ok: false, text: 'الرمز غير صحيح' }); } catch { setRsvInfo({ ok: false, text: 'تعذّر الاتصال' }); }
+  };
+  const sendReservation = async () => {
+    if (!plusStore || !cart.length) return;
+    const hasCode = rsvCode.trim() && rsvInfo?.ok;
+    if (!hasCode && (!rsvName.trim() || !rsvPhone.trim())) { setRsvInfo({ ok: false, text: 'اكتب اسمك ورقم هاتفك أو رمزك الخاص' }); return; }
+    setRsvBusy(true);
+    try {
+      await submitReservation(plusStore, { name: rsvName.trim(), phone: rsvPhone.trim(), address: rsvAddr.trim(), note: cartNote.trim(), code: hasCode ? rsvCode.trim() : '', total: cart.reduce((n, l) => n + l.qty * l.price, 0), items: cart.map(l => ({ id: l.key, name: l.name, barcode: l.barcode, price: l.price, qty: l.qty })) });
+      try { localStorage.setItem('rsv_name', rsvName.trim()); localStorage.setItem('rsv_phone', rsvPhone.trim()); localStorage.setItem('rsv_addr', rsvAddr.trim()); } catch {}
+      setCart([]); setCartOpen(false); setCartMsg('✓ أُرسل حجزك إلى المتجر'); setTimeout(() => setCartMsg(null), 3500);
+    } catch (e: any) { setRsvInfo({ ok: false, text: /disabled/.test(String(e?.message)) ? 'الحجز غير مفعّل لهذا المتجر' : 'تعذّر إرسال الحجز، حاول مجدداً' }); }
+    setRsvBusy(false);
+  };
   useEffect(() => { try { localStorage.setItem(cartKey, JSON.stringify(cart)); } catch {} }, [cart, cartKey]);
   const cartCount = cart.reduce((n, l) => n + l.qty, 0);
   const cartTotal = cart.reduce((n, l) => n + l.qty * l.price, 0);
@@ -210,6 +235,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
       ].filter(Boolean)));
 
       let foundData: any = null;
+      let foundDocId = '';
 
       // محل له سحابة مستقلة: موادّه هناك لا في الرئيسية (نقرأ إعدادها من وثيقة حسابه العامة)
       let srcUrl: string = SUPABASE_URL;
@@ -246,6 +272,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             const rows = await response.json();
             if (rows && rows.length > 0 && rows[0]?.data) {
               foundData = rows[0].data;
+              foundDocId = String(rows[0].id || docId);
               break;
             }
           }
@@ -281,6 +308,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }
 
         const st = foundData.settings || {};
+        // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
+        setPlusStore(srcUrl === SUPABASE_URL && st.checkerPlus === true && foundData.enableCheckerPlus === true && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {
           mode: st.checkerStockMode === 'count' || st.checkerStockMode === 'colors' ? st.checkerStockMode : 'none',
           redMax: Number(st.checkerRedMax) > 0 ? Number(st.checkerRedMax) : STOCK_COLOR_DEFAULTS.redMax,
@@ -902,6 +931,17 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                   className="w-full bg-[#060b13] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                 />
                 <div className="flex items-center justify-between text-sm font-bold text-white"><span>المجموع</span><span className="text-amber-400 font-black">{cartTotal.toLocaleString()} دينار</span></div>
+                {plusStore && (
+                  <div className="space-y-2 rounded-xl border border-indigo-700/60 p-3 bg-indigo-950/30" data-testid="rsv-form">
+                    <div className="text-xs font-bold text-indigo-200">إرسال حجز للمتجر</div>
+                    <div className="flex gap-2"><input data-testid="rsv-code" value={rsvCode} onChange={e => setRsvCode(e.target.value)} placeholder="رمزك الخاص (إن وُجد)" className="flex-1 bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" /><button type="button" data-testid="rsv-code-ok" onClick={applyCode} className="px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold">تأكيد</button></div>
+                    <input data-testid="rsv-name" value={rsvName} onChange={e => setRsvName(e.target.value)} placeholder="الاسم" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
+                    <input data-testid="rsv-phone" value={rsvPhone} onChange={e => setRsvPhone(e.target.value)} placeholder="رقم الهاتف" inputMode="tel" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
+                    <input value={rsvAddr} onChange={e => setRsvAddr(e.target.value)} placeholder="العنوان (اختياري)" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
+                    {rsvInfo && <div className={`text-[11px] font-bold ${rsvInfo.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{rsvInfo.text}</div>}
+                    <button type="button" data-testid="rsv-send" disabled={rsvBusy} onClick={sendReservation} className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold disabled:opacity-50">{rsvBusy ? 'جارٍ الإرسال...' : '📥 إرسال الحجز'}</button>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={shareCart} className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5"><Share2 className="w-4 h-4" /> مشاركة الطلب</button>
                   <button type="button" onClick={copyCart} className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5"><Copy className="w-4 h-4" /> نسخ</button>

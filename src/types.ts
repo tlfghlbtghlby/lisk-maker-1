@@ -116,6 +116,8 @@ export interface Customer {
   createdAt: string;
   updatedAt?: string;
   telegramCode?: string;
+  /** رمز الزبون الخاص لقارئ الأسعار المتقدم (فريد داخل المتجر) */
+  reserveCode?: string;
   telegramLinked?: boolean;
   /** رقم واتساب الزبون (إن اختلف عن رقم الهاتف) */
   whatsappPhone?: string;
@@ -753,6 +755,9 @@ export interface StoreSettings {
   showAccountingTab?: boolean;
   showSuppliersTab?: boolean;
   showStaffTab?: boolean;
+  /** صفحة قارئ الأسعار للزبائن المتقدمة (حجوزات وصور وتصفح)، تتطلب تفعيل المدير */
+  checkerPlus?: boolean;
+  enableCheckerPlus?: boolean;
   /** داخل الخانة: المصروفات اليدوية / الثابتة */
   expensesShowManual?: boolean;
   expensesShowFixed?: boolean;

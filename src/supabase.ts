@@ -317,6 +317,7 @@ export interface UpdateClientInput {
   enableSpecialPrice?: boolean;
   enableAccounting?: boolean;
   enableStaff?: boolean;
+  enableCheckerPlus?: boolean;
   /** سحابة المحل المستقلة (url/anonKey/enabled). يضبطها المدير فقط */
   cloud?: { url: string; anonKey: string; enabled: boolean; delta?: boolean } | null;
 }
