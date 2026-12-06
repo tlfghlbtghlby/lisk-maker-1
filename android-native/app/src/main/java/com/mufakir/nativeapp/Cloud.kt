@@ -281,6 +281,8 @@ data class StoreSummary(
     val debtEntries: List<DebtEntry> = emptyList(),
     val shiftsList: List<ShiftInfo> = emptyList(),
     val presets: List<Preset> = emptyList(),
+    val expenses: List<Exp> = emptyList(),
+    val incomes: List<Income> = emptyList(),
 )
 
 data class Inv(
@@ -290,7 +292,9 @@ data class Inv(
     val profit: Double = 0.0, val shiftId: String = "", val iso: String = "",
 )
 
-data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double)
+data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0)
+data class Exp(val date: String, val category: String, val amount: Double)
+data class Income(val date: String, val amount: Double, val profit: Double)
 data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
 data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String)
 
@@ -651,13 +655,13 @@ object StoreRepo {
             allInv.add(key to Inv(v.optString("id"), no, localTime(d), v.optString("customerId"), name,
                 v.optString("type") == "credit", total, v.optDouble("paidAmount", 0.0), v.optDouble("remainingAmount", 0.0), v.optDouble("discount", 0.0), lines,
                 status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
-                    InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0)) } },
+                    InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0)) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
                 v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d))
         }
         recent.sortByDescending { it.first }
         allInv.sortByDescending { it.first }
-        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items, custList.sortedBy { it.name }, allInv.take(400).map { it.second },
+        return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items, custList.sortedBy { it.name }, allInv.map { it.second },
             (0 until paysArr.length()).mapNotNull { paysArr.optJSONObject(it) }.sortedByDescending { it.optString("date") }.take(500).map {
                 Pay(it.optString("id"), it.optString("customerId"), it.optDouble("amount", 0.0), localTime(it.optString("date")), it.optString("notes"),
                     it.optString("receiptNumber"), it.optBoolean("voided", false), (it.optJSONArray("allocations")?.length() ?: 0) > 0)
@@ -668,6 +672,15 @@ object StoreRepo {
                 }
             },
             ShiftRepo.parseShifts(shiftsArr, settingsObj),
-            ShiftRepo.parsePresets(settingsObj))
+            ShiftRepo.parsePresets(settingsObj),
+            (settingsObj.optJSONArray("expenses") ?: JSONArray()).let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Exp(it.optString("date").take(10), it.optString("category"), it.optDouble("amount", 0.0)) }
+            },
+            (settingsObj.optJSONArray("incomes") ?: JSONArray()).let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+                    val amt = Math.max(0.0, it.optDouble("amount", 0.0))
+                    Income(it.optString("date").take(10), amt, when (it.optString("profitMode")) { "full" -> amt; "partial" -> Math.max(0.0, Math.min(amt, it.optDouble("profitAmount", 0.0))); else -> 0.0 })
+                }
+            })
     }
 }

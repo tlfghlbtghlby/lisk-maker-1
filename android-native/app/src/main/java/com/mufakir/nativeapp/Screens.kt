@@ -116,11 +116,11 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { tab = it })
+                0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
                 1 -> PosScreen(session, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ })
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                else -> if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }
@@ -188,7 +188,7 @@ private fun HomeScreen(
             QuickAction("بيع جديد", Icons.Filled.ShoppingCart, cs.primaryContainer, cs.onPrimaryContainer, Modifier.weight(1f)) { onGo(1) }
             QuickAction("المخزن", Icons.Filled.Inventory2, cs.secondaryContainer, cs.onSecondaryContainer, Modifier.weight(1f)) { onGo(2) }
             QuickAction("الديون", Icons.Filled.People, cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.weight(1f)) { onGo(3) }
-            QuickAction("التقارير", Icons.Filled.BarChart, cs.errorContainer, cs.onErrorContainer, Modifier.weight(1f)) { onGo(4) }
+            QuickAction("التقارير", Icons.Filled.BarChart, cs.errorContainer, cs.onErrorContainer, Modifier.weight(1f)) { onGo(5) }
         }
         Spacer(Modifier.height(14.dp))
 
@@ -269,7 +269,7 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Section("سجل القوائم والفواتير", Icons.Filled.Receipt, "invoices"),
         Section("الحجوزات", Icons.Filled.Inbox),
         Section("المحاسبة", Icons.Filled.Calculate),
-        Section("الأرباح والتقارير", Icons.Filled.BarChart),
+        Section("الأرباح والتقارير", Icons.Filled.BarChart, "reports"),
         Section("الشفتات", Icons.Filled.Schedule, "shifts"),
         Section("الموظفون والحضور", Icons.Filled.Badge),
         Section("المندوبون", Icons.Filled.Groups),

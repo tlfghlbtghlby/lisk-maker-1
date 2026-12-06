@@ -281,7 +281,7 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
     var returning by remember { mutableStateOf<Inv?>(null) }
     val shown = remember(invoices, q) {
         val t = q.trim().lowercase()
-        if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }
+        (if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }).take(400)
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
