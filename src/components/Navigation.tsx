@@ -30,11 +30,13 @@ export function useNavItems() {
     currentUser,
     sessionRole,
     activeSupervisorId,
-    currentDeviceId 
+    currentDeviceId,
+    featureOn
   } = useApp();
 
   // فحص صارم: الميزة يجب أن تكون مفعلة في ترخيص المتجر أولاً، ثم مطابقة لصلاحية الجلسة
   const isShiftsPermitted = storeFeatures?.enableShifts !== false && settings.enableShifts !== false && hasPermission('canAccessShifts');
+  const accountingOn = featureOn('enableAccounting');
   const isSalesRepsPermitted = storeFeatures?.enableSalesReps !== false && !!settings.enableSalesReps && hasPermission('canManageSalesReps');
 
   const modern = useModernMode();
@@ -90,7 +92,7 @@ export function useNavItems() {
       icon: <Truck className="w-4 h-4" />,
       badge: (settings.suppliers || []).length || undefined,
       badgeColor: 'text-indigo-700 bg-indigo-50 font-bold',
-      permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers'),
+      permitted: hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && settings.showSuppliersTab !== false,
     },
     {
       id: 'invoices',
@@ -112,7 +114,7 @@ export function useNavItems() {
       id: 'accounting',
       label: 'المحاسبة',
       icon: <BookOpen className="w-4 h-4" />,
-      permitted: hasPermission('canViewReports'),
+      permitted: hasPermission('canViewReports') && settings.showAccountingTab !== false && accountingOn,
     },
     {
       id: 'offers',

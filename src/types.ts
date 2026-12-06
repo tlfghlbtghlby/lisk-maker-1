@@ -740,6 +740,9 @@ export interface StoreSettings {
   expensesAffectProfit?: boolean;
   /** إظهار خانة المصروفات (الخصومات) في القائمة؛ الافتراضي مفعّل */
   showExpensesTab?: boolean;
+  /** إظهار خانتي المحاسبة والموردين في القائمة؛ الافتراضي مفعّل */
+  showAccountingTab?: boolean;
+  showSuppliersTab?: boolean;
   /** داخل الخانة: المصروفات اليدوية / الثابتة */
   expensesShowManual?: boolean;
   expensesShowFixed?: boolean;

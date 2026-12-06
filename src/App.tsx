@@ -55,7 +55,8 @@ const MainContent: React.FC = () => {
     activeShift, 
     selectedShiftForDetails, 
     setSelectedShiftForDetails, 
-    storeFeatures 
+    storeFeatures,
+    featureOn
   } = useApp();
 
   const [isGuest, setIsGuest] = useState(false);
@@ -192,12 +193,12 @@ const MainContent: React.FC = () => {
       switch (activeTab) {
         case 'pos': return hasPermission('canSell');
         case 'inventory': return hasPermission('canAccessInventory');
-        case 'suppliers': return hasPermission('canAccessInventory') && hasPermission('canManageSuppliers');
+        case 'suppliers': return hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && settings.showSuppliersTab !== false;
         case 'invoices': return hasPermission('canViewInvoices');
         case 'customers': return hasPermission('canViewCustomers');
         case 'reports': return hasPermission('canViewReports');
         case 'expenses': return hasPermission('canViewReports') && settings.showExpensesTab !== false;
-        case 'accounting': return hasPermission('canViewReports');
+        case 'accounting': return hasPermission('canViewReports') && settings.showAccountingTab !== false && featureOn('enableAccounting');
         case 'offers': return hasPermission('canAccessInventory');
         case 'sales-reps': return storeFeatures?.enableSalesReps !== false && !!settings.enableSalesReps && hasPermission('canManageSalesReps');
         case 'shifts': return storeFeatures?.enableShifts !== false && settings.enableShifts !== false && hasPermission('canAccessShifts');
@@ -621,11 +622,11 @@ const MainContent: React.FC = () => {
           <ExpensesView />
         )}
 
-        {activeTab === 'accounting' && hasPermission('canViewReports') && (
+        {activeTab === 'accounting' && hasPermission('canViewReports') && settings.showAccountingTab !== false && featureOn('enableAccounting') && (
           <AccountingView />
         )}
 
-        {activeTab === 'suppliers' && hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && (
+        {activeTab === 'suppliers' && hasPermission('canAccessInventory') && hasPermission('canManageSuppliers') && settings.showSuppliersTab !== false && (
           <SuppliersView />
         )}
 

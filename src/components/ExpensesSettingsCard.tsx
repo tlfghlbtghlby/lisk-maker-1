@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 
 /** إظهار/إخفاء خانة المصروفات (الخصومات) وأقسامها: اليدوية والثابتة */
 export default function ExpensesSettingsCard() {
-  const { settings, updateSettings } = useApp() as any;
+  const { settings, updateSettings, featureOn } = useApp() as any;
   const tab = settings.showExpensesTab !== false;
   const manual = settings.expensesShowManual !== false;
   const fixed = settings.expensesShowFixed !== false;
@@ -16,7 +16,13 @@ export default function ExpensesSettingsCard() {
   );
   return (
     <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2.5" data-testid="expenses-settings">
-      <div className="text-xs font-bold text-slate-800 dark:text-slate-200">💸 خانة المصروفات (الخصومات)</div>
+      <div className="text-xs font-bold text-slate-800 dark:text-slate-200">🧭 إظهار الخانات في القائمة</div>
+      {featureOn('enableAccounting') && (
+        <Row testid="set-acc-tab" label="إظهار خانة المحاسبة" desc="أطفئها لإخفاء المحاسبة من القائمة (بياناتها تبقى محفوظة)." on={settings.showAccountingTab !== false} onChange={(v: boolean) => updateSettings({ showAccountingTab: v })} />
+      )}
+      <Row testid="set-sup-tab" label="إظهار خانة الموردين" desc="أطفئها إن لم تحتجها." on={settings.showSuppliersTab !== false} onChange={(v: boolean) => updateSettings({ showSuppliersTab: v })} />
+      <div className="text-[11px] text-slate-500 dark:text-slate-400">المندوبون: يُضبطون من خيار «نظام المندوبين» في الإعدادات.</div>
+      <div className="border-t border-slate-200 dark:border-slate-700 pt-2 text-xs font-bold text-slate-800 dark:text-slate-200">💸 خانة المصروفات (الخصومات)</div>
       <Row testid="set-exp-tab" label="إظهار خانة المصروفات في القائمة" desc="أطفئها لإخفاء الخانة بالكامل." on={tab} onChange={(v: boolean) => updateSettings({ showExpensesTab: v })} />
       <Row testid="set-exp-manual" disabled={!tab} label="إظهار الخصومات اليدوية" desc="تسجيل المصروفات يوماً بيوم (الواجهة الحالية)." on={manual} onChange={(v: boolean) => updateSettings({ expensesShowManual: v })} />
       <Row testid="set-exp-fixed" disabled={!tab} label="إظهار الخصومات الثابتة" desc="رواتب، إيجار... مع زر «معاينة الأرباح مقابل الخصومات»." on={fixed} onChange={(v: boolean) => updateSettings({ expensesShowFixed: v })} />
