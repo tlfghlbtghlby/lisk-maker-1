@@ -21,6 +21,7 @@ interface ProductItem {
   offerPrice?: number;
   /** الأوفلاين: للمادة صورة على الكمبيوتر */
   img?: boolean;
+  category?: string;
 }
 
 interface StockConfig {
@@ -199,6 +200,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   // حجز للمتجر (قارئ الأسعار المتقدم، أونلاين فقط)
   const [plusStore, setPlusStore] = useState<string | null>(null);
   const [gridOn, setGridOn] = useState(false);
+  /** عرض التصنيفات للزبون (في القارئ المتقدم): لا تظهر المواد إلا بعد اختيار تصنيف */
+  const [catsOn, setCatsOn] = useState(false);
+  const [cat, setCat] = useState('');
   const [gridLimit, setGridLimit] = useState(40);
   const [zoomImg, setZoomImg] = useState<{ src: string; approx: boolean } | null>(null);
   const [rsvName, setRsvName] = useState(() => { try { return localStorage.getItem('rsv_name') || ''; } catch { return ''; } });
@@ -392,6 +396,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
+        setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
         setReservationsCloud(srcUrl === SUPABASE_URL ? null : { url: srcUrl, key: srcKey });
         setPlusStore(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {
@@ -434,6 +439,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                 superWholesalePrice: Number(p.superWholesalePrice) || undefined,
                 specialPrice: Number(p.specialPrice) || undefined,
                 stock: typeof p.stock === 'number' ? p.stock : undefined,
+                category: String(p.category || '').trim() || undefined,
                 ...(st.showOfferChips === false ? {} : (() => { const o = offerInfoFor(String(p.id || ''), price, st.promotions); return o ? { offers: o.lines, offerTag: o.short[0], offerPrice: o.discountedPrice } : {}; })()),
               });
             }
@@ -494,9 +500,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           barcode: String(p.code || ''),
           price: Number(p.retailPrice) || 0,
           offers: Array.isArray(p.offers) ? p.offers : undefined, offerTag: p.offerTag, offerPrice: p.offerPrice,
+          category: p.category ? String(p.category) : undefined,
         }));
         setProducts(list);
         setGridOn(j.plus === true);
+        setCatsOn(j.plus === true && j.cats === true);
         setStoreName(String(j.storeName || 'المتجر'));
     };
     const load = async () => {
@@ -925,16 +933,27 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
           {/* القائمة المنسدلة عند البحث بالاسم */}
           {gridOn && (() => {
-            const src = searchTerm.trim() && !scannedProduct ? filteredProducts : products;
+            const searching = !!searchTerm.trim() && !scannedProduct;
+            const cats = catsOn ? Array.from(new Set(products.map((x) => (x.category || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar')) : [];
+            const src = searching ? filteredProducts : catsOn && cats.length ? (cat ? products.filter((x) => (x.category || '').trim() === cat) : []) : products;
             return (
               <div data-testid="product-grid" className="space-y-2">
+                {catsOn && cats.length > 0 && (
+                  <div data-testid="checker-cats" className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+                    {cats.map((c) => (
+                      <button key={c} type="button" data-testid="checker-cat" onClick={() => { setCat(cat === c ? '' : c); setGridLimit(40); }}
+                        className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${cat === c ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-slate-800/80 text-slate-200 border-slate-700'}`}>{c}</button>
+                    ))}
+                  </div>
+                )}
+                {catsOn && cats.length > 0 && !cat && !searching && <div className="text-center text-xs text-slate-400 p-6">اختر تصنيفاً من الأعلى لعرض مواده، أو ابحث باسم المادة</div>}
                 <div className="grid grid-cols-4 gap-1.5">
                   {src.slice(0, gridLimit).map((item, idx) => (
                     <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => { setBackY(window.scrollY); setScannedProduct(item); playBeep(); window.scrollTo({ top: 0 }); }} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
                   ))}
                 </div>
                 {src.length > gridLimit && <button type="button" onClick={() => setGridLimit(gridLimit + 40)} className="w-full py-2 text-xs font-bold rounded-xl bg-slate-800 text-slate-200">عرض المزيد ({src.length - gridLimit})</button>}
-                {!src.length && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
+                {!src.length && !(catsOn && !cat && !searching) && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
               </div>
             );
           })()}

@@ -94,6 +94,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const setField = (id: string, patch: Record<string, any>) => { if (canEditFields) updateProduct(id, patch as any); };
   const setStockTo = (id: string, v: number) => { if (canAdjust) updateProduct(id, { stock: Math.max(0, Math.round(v * 1000) / 1000), stockNote: 'تعديل مباشر من المخزن' } as any); };
 
+  // التعديل المباشر: عرض الأسعار بسعر الكرتون لمادة معيّنة (يُحفظ على هذا الجهاز)
+  const [basisMap, setBasisMap] = useState<Record<string, 'carton'>>(() => { try { return JSON.parse(localStorage.getItem('mufakir_inv_basis') || '{}') || {}; } catch { return {}; } });
+  const setBasis = (id: string, carton: boolean) => setBasisMap((m) => {
+    const n = { ...m }; if (carton) n[id] = 'carton'; else delete n[id];
+    try { localStorage.setItem('mufakir_inv_basis', JSON.stringify(n)); } catch { /* ignore */ }
+    return n;
+  });
+  const unitOptions = useMemo(() => Array.from(new Set(['قطعة', 'كغم', 'غرام', 'لتر', 'علبة', 'باكيت', 'شدة', 'درزن', ...products.map((p) => p.unit).filter(Boolean)])), [products]);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const basisOf = (p: any): 'carton' | 'piece' => (basisMap[p.id] === 'carton' && (p.piecesPerCarton || 0) > 1 ? 'carton' : 'piece');
+  /** خلية سعر في التعديل المباشر: بسعر القطعة أو الكرتون، وتحتها السعر الآخر */
+  const priceEdit = (p: any, field: string, testId: string) => {
+    const ppc = (p.piecesPerCarton || 0) > 1 ? p.piecesPerCarton : 0;
+    const carton = basisOf(p) === 'carton';
+    const piece = Number(p[field]) || 0;
+    return (
+      <div className="flex flex-col items-start gap-0.5">
+        <InlineCell testId={testId} value={carton ? r3(piece * ppc) : piece} min={0}
+          title={carton ? `سعر الكرتون (${ppc} قطعة)` : 'سعر القطعة'}
+          onCommit={(v) => setField(p.id, { [field]: carton ? r3(Number(v) / ppc) : Number(v) })} className="w-24" />
+        {ppc > 0 && piece > 0 && (
+          <span data-testid={testId + '-alt'} className="text-[10px] font-bold text-slate-500 whitespace-nowrap">
+            {carton ? `القطعة: ${formatMoney(r3(piece))}` : `الكرتون: ${formatMoney(r3(piece * ppc))}`}
+          </span>
+        )}
+      </div>
+    );
+  };
+
   // Categories list
   const categories = useMemo(() => {
     const set = new Set(products.map((p) => p.category));
@@ -515,6 +544,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <th className="py-3 px-4 text-center">الإجراءات</th>
               </tr>
             </thead>
+            <datalist id="inv-cat-list">{categories.filter((c) => c !== 'all' && c).map((c) => <option key={c} value={c} />)}</datalist>
             <tbody className="divide-y divide-slate-100">
               {filteredProducts.length === 0 ? (
                 <tr>
@@ -557,18 +587,38 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
 
                       <td className="py-3 px-4 text-xs text-slate-600">
-                        {prod.category}
+                        {editOn && canEditFields
+                          ? <InlineCell type="text" testId="inl-category" list="inv-cat-list" value={prod.category || ''} placeholder="تصنيف" title="اختر تصنيفاً أو اكتب تصنيفاً جديداً" onCommit={(v) => setField(prod.id, { category: String(v) })} className="w-28 text-right" />
+                          : prod.category}
                       </td>
 
                       <td className="py-3 px-4 text-xs text-slate-500">
-                        {prod.unit}
+                        {editOn && canEditFields ? (
+                          <select
+                            data-testid="inl-unit"
+                            value={basisOf(prod) === 'carton' ? '__carton' : (prod.unit || 'قطعة')}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (v === '__carton') { setBasis(prod.id, true); return; }
+                              if (v === '__custom') { const t = window.prompt('اكتب اسم الوحدة الجديدة'); if (t && t.trim()) { setBasis(prod.id, false); setField(prod.id, { unit: t.trim() }); } return; }
+                              setBasis(prod.id, false);
+                              if (v !== prod.unit) setField(prod.id, { unit: v });
+                            }}
+                            className="px-1.5 py-1 rounded-md border border-sky-300 bg-sky-50/70 text-slate-900 font-bold text-xs"
+                            title="الوحدة. اختيار «كرتون» يعرض الأسعار والتكلفة بسعر الكرتون حسب تعبئة الكرتون"
+                          >
+                            {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
+                            {(prod.piecesPerCarton || 0) > 1 && <option value="__carton">كرتون ({prod.piecesPerCarton})</option>}
+                            <option value="__custom">+ وحدة جديدة…</option>
+                          </select>
+                        ) : prod.unit}
                       </td>
 
                       {/* Cost Price */}
                       {canViewCost && (
                         <td className="py-3 px-4 font-bold text-emerald-700">
                           {editOn && canEditFields
-                            ? <InlineCell testId="inl-cost" value={prod.costPrice} min={0} onCommit={(v) => setField(prod.id, { costPrice: Number(v) })} className="w-24" />
+                            ? priceEdit(prod, 'costPrice', 'inl-cost')
                             : formatMoney(prod.costPrice)}
                         </td>
                       )}
@@ -576,7 +626,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       {/* Retail Price */}
                       <td className="py-3 px-4 font-bold text-slate-900">
                         {editOn && canEditFields
-                          ? <InlineCell testId="inl-retail" value={prod.retailPrice} min={0} onCommit={(v) => setField(prod.id, { retailPrice: Number(v) })} className="w-24" />
+                          ? priceEdit(prod, 'retailPrice', 'inl-retail')
                           : formatMoney(prod.retailPrice)}
                         {prod.priceCurrency === 'USD' && prod.usdPrices && (
                           <div className="text-[11px] font-semibold text-amber-600">${prod.usdPrices.retail}</div>
@@ -587,7 +637,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       {settings.enableWholesale && priceTypeOn('wholesale') && (
                         <td className="py-3 px-4 font-bold text-blue-700">
                           {editOn && canEditFields
-                            ? <InlineCell testId="inl-wholesale" value={prod.wholesalePrice || 0} min={0} onCommit={(v) => setField(prod.id, { wholesalePrice: Number(v) })} className="w-24" />
+                            ? priceEdit(prod, 'wholesalePrice', 'inl-wholesale')
                             : formatMoney(prod.wholesalePrice)}
                         </td>
                       )}
@@ -596,14 +646,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       {settings.enableWholesale && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
                         <td className="py-3 px-4 font-bold text-orange-700">
                           {editOn && canEditFields
-                            ? <InlineCell testId="inl-super" value={prod.superWholesalePrice || 0} min={0} onCommit={(v) => setField(prod.id, { superWholesalePrice: Number(v) })} className="w-24" />
+                            ? priceEdit(prod, 'superWholesalePrice', 'inl-super')
                             : prod.superWholesalePrice ? formatMoney(prod.superWholesalePrice) : <span className="text-slate-300">-</span>}
                         </td>
                       )}
                       {settings.enableWholesale && priceTypeOn('special') && settings.showSpecialPrice !== false && (
                         <td className="py-3 px-4 font-bold text-violet-700">
                           {editOn && canEditFields
-                            ? <InlineCell testId="inl-special" value={prod.specialPrice || 0} min={0} onCommit={(v) => setField(prod.id, { specialPrice: Number(v) })} className="w-24" />
+                            ? priceEdit(prod, 'specialPrice', 'inl-special')
                             : prod.specialPrice ? formatMoney(prod.specialPrice) : <span className="text-slate-300">-</span>}
                         </td>
                       )}

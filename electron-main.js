@@ -569,6 +569,7 @@ ipcMain.on('update-local-catalog', (event, data) => {
     localCatalogData = {
       storeName: data.storeName || 'المتجر',
       plus: !!data.plus,
+      cats: !!data.cats,
       products: Array.isArray(data.products) ? data.products : []
     };
     if (catalogCachePath) {

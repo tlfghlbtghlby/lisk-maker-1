@@ -204,11 +204,13 @@ const MainContent: React.FC = () => {
         electron.updateLocalCatalog({
           storeName: settings?.storeName || 'المتجر',
           plus: plus.on,
+          cats: plus.on && settings?.checkerShowCategories === true,
           products: products.map((p: any) => ({
             pid: p.id,
             ...(plus.on && imgIds.has(p.id) ? { img: 1 } : {}),
             code: p.barcode || p.code || '',
             name: p.name || '',
+            ...(plus.on && settings?.checkerShowCategories === true && p.category ? { category: p.category } : {}),
             retailPrice: p.retailPrice || p.price || 0,
             currency: settings?.currency || 'د.ع',
             ...(settings?.showOfferChips === false ? {} : (() => { const o = offerInfoFor(p.id, Number(p.retailPrice) || 0, settings?.promotions); return o ? { offers: o.lines, offerTag: o.short[0], offerPrice: o.discountedPrice } : {}; })())
@@ -216,7 +218,7 @@ const MainContent: React.FC = () => {
         });
       }
     }
-  }, [products, settings?.storeName, settings?.currency, settings?.promotions, settings?.showOfferChips, plus.on, imgIds]);
+  }, [products, settings?.storeName, settings?.currency, settings?.promotions, settings?.showOfferChips, settings?.checkerShowCategories, plus.on, imgIds]);
 
   // حظر المسارات: إذا كانت الميزة معطلة من السوبر أدمن، يُمنع فتحها ويتم التحويل للبيع فوراً
   useEffect(() => {

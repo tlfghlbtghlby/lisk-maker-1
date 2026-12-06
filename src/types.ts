@@ -765,6 +765,8 @@ export interface StoreSettings {
   staffFingerOn?: boolean;
   /** صفحة قارئ الأسعار للزبائن المتقدمة (حجوزات وصور وتصفح)، تتطلب تفعيل المدير */
   checkerPlus?: boolean;
+  /** القارئ المتقدم: إظهار التصنيفات للزبون (المواد تظهر بعد اختيار تصنيف) */
+  checkerShowCategories?: boolean;
   /** خريطة معرّف المادة ← file_id صورتها على تليجرام */
   tgImageMap?: Record<string, string>;
   /** شركات التوصيل (للحجوزات) */
