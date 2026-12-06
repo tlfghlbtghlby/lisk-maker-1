@@ -56,6 +56,26 @@ object Cloud {
         if (arr.length() == 0) null else arr.getJSONObject(0).optJSONObject("data")
     }
 
+    /** كتابة وثيقة (إنشاء أو استبدال) في جدول documents. */
+    suspend fun upsertDoc(cfg: CloudCfg, collection: String, id: String, data: JSONObject) = withContext(Dispatchers.IO) {
+        val c = URL(cfg.url + "/rest/v1/documents?on_conflict=collection,id").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.doOutput = true
+            c.setRequestProperty("apikey", cfg.key)
+            c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal")
+            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+            val row = JSONObject().put("collection", collection).put("id", id).put("data", data).put("updated_at", iso)
+            c.outputStream.use { it.write(row.toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            if (code !in 200..299) throw CloudException("HTTP $code")
+        } finally { c.disconnect() }
+    }
+
     /** بحث عن حساب بحقل داخل data (اسم المستخدم/الهاتف/البريد). */
     suspend fun findUser(field: String, value: String): JSONObject? = withContext(Dispatchers.IO) {
         val body = get(
@@ -215,11 +235,35 @@ data class StoreSummary(
     val items: List<Prod> = emptyList(),
 )
 
-data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double)
+data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double, val cost: Double = 0.0)
 
 data class RecentInvoice(val title: String, val date: String, val total: Double, val cash: Boolean)
 
 object StoreRepo {
+    /** حفظ مادة: نقرأ وثيقة المتجر الحالية أولاً ثم نعدّل المادة فقط حتى لا نمسح تغييرات أجهزة أخرى. */
+    suspend fun saveProduct(s: Session, id: String?, name: String, code: String, category: String, cost: Double, price: Double, stock: Double): String {
+        if (s.cloud != null) throw CloudException("الحفظ في السحابة الخاصة بالمتجر غير مدعوم بعد في التطبيق الأصلي.")
+        if (name.isBlank()) throw CloudException("اكتب اسم المادة.")
+        val cfg = CloudCfg.MAIN
+        val docId = "store_${s.uid}"
+        val doc = Cloud.getDoc(cfg, "stores", docId) ?: JSONObject()
+        val arr = doc.optJSONArray("products") ?: JSONArray().also { doc.put("products", it) }
+        var target: JSONObject? = null
+        if (id != null) for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            if (o != null && o.optString("id") == id) { target = o; break }
+        }
+        val newId = id ?: ("p_" + System.currentTimeMillis().toString(36) + (1000..9999).random())
+        if (target == null) {
+            target = JSONObject().put("id", newId).put("unit", "قطعة").put("wholesalePrice", price)
+            arr.put(target)
+        }
+        target.put("name", name.trim()).put("code", code.trim()).put("category", category.trim())
+            .put("costPrice", cost).put("retailPrice", price).put("stock", stock)
+        Cloud.upsertDoc(cfg, "stores", docId, doc)
+        return newId
+    }
+
     suspend fun load(s: Session): StoreSummary {
         val cfg = s.cloud ?: CloudCfg.MAIN
         val doc = Cloud.getDoc(cfg, "stores", "store_${s.uid}") ?: JSONObject()
@@ -235,7 +279,7 @@ object StoreRepo {
             val ex = p.optJSONArray("extraCodes")
             val extra = ArrayList<String>()
             if (ex != null) for (k in 0 until ex.length()) ex.optString(k).takeIf { it.isNotEmpty() }?.let { extra.add(it) }
-            items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st))
+            items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st, p.optDouble("costPrice", 0.0)))
         }
         var debtors = 0
         var debt = 0.0

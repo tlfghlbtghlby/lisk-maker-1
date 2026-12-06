@@ -32,6 +32,12 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,12 +77,14 @@ private fun Thumb(p: Prod, size: Int, version: Int) {
 }
 
 @Composable
-fun InventoryScreen(all: List<Prod>, loading: Boolean) {
+fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
     var onlyLow by remember { mutableStateOf(false) }
     var sel by remember { mutableStateOf<Prod?>(null) }
+    var editing by remember { mutableStateOf<Prod?>(null) }
+    var adding by remember { mutableStateOf(false) }
     var imgVersion by remember { mutableIntStateOf(0) }
     var msg by remember { mutableStateOf<String?>(null) }
 
@@ -99,7 +107,12 @@ fun InventoryScreen(all: List<Prod>, loading: Boolean) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
-        Text("المواد والمخزن", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("المواد والمخزن", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+            FilledTonalButton(onClick = { adding = true }, shape = RoundedCornerShape(16.dp)) {
+                Icon(Icons.Filled.Add, null); Spacer(Modifier.size(4.dp)); Text("مادة")
+            }
+        }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = q, onValueChange = { q = it }, singleLine = true,
@@ -146,11 +159,14 @@ fun InventoryScreen(all: List<Prod>, loading: Boolean) {
         }
     }
 
-    sel?.let { p -> ProductDialog(p, imgVersion, onChanged = { imgVersion++ }, onClose = { sel = null }) }
+    sel?.let { p -> ProductDialog(p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }) }
+    if (adding || editing != null) {
+        EditDialog(session, editing, onDone = { adding = false; editing = null; onSaved() }, onClose = { adding = false; editing = null })
+    }
 }
 
 @Composable
-private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onClose: () -> Unit) {
+private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var note by remember { mutableStateOf<String?>(null) }
@@ -170,6 +186,7 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onClose:
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
+        dismissButton = { TextButton(onClick = onEdit) { Text("تعديل") } },
         title = { Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -191,5 +208,63 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onClose:
                 if (note != null) Text(note!!, fontSize = 12.sp, color = cs.primary)
             }
         },
+    )
+}
+
+@Composable
+private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(p?.name ?: "") }
+    var code by remember { mutableStateOf(p?.code ?: "") }
+    var cat by remember { mutableStateOf(p?.category ?: "") }
+    var cost by remember { mutableStateOf(if (p != null && p.cost != 0.0) num(p.cost).replace(",", "") else "") }
+    var price by remember { mutableStateOf(if (p != null) num(p.price).replace(",", "") else "") }
+    var stock by remember { mutableStateOf(if (p != null) num(p.stock).replace(",", "") else "") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    fun n(s: String) = s.trim().replace(",", "").toDoubleOrNull() ?: 0.0
+    val numKb = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(if (p == null) "مادة جديدة" else "تعديل المادة", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("الاسم") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    code, { code = it }, label = { Text("الباركود") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            try {
+                                GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { b: Barcode -> code = b.rawValue ?: code }
+                            } catch (e: Exception) { err = "تعذر تشغيل الماسح." }
+                        }) { Icon(Icons.Filled.QrCodeScanner, "مسح") }
+                    },
+                )
+                OutlinedTextField(cat, { cat = it }, label = { Text("الفئة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(cost, { cost = it }, label = { Text("الشراء") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                    OutlinedTextField(price, { price = it }, label = { Text("البيع") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(stock, { stock = it }, label = { Text("المخزون") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
+                if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true; err = null
+                scope.launch {
+                    try {
+                        StoreRepo.saveProduct(session, p?.id, name, code, cat, n(cost), n(price), n(stock))
+                        onDone()
+                    } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ الحفظ…" else "حفظ") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("إلغاء") } },
     )
 }
