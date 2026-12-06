@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -201,8 +203,15 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: 
                 }
                 if (LocalImages.has(ctx, p.id)) TextButton(onClick = { LocalImages.delete(ctx, p.id); onChanged() }) { Text("حذف الصورة", color = cs.error) }
                 Spacer(Modifier.height(6.dp))
-                Text("السعر: " + num(p.price) + " د.ع", fontSize = 13.sp)
-                Text("المخزون: " + num(p.stock), fontSize = 13.sp)
+                Text("سعر المفرد: " + num(p.price) + " د.ع", fontSize = 13.sp)
+                if (p.wholesale > 0) Text("سعر الجملة: " + num(p.wholesale) + " د.ع", fontSize = 13.sp)
+                if (p.superW > 0) Text("جملة الجملة: " + num(p.superW) + " د.ع", fontSize = 13.sp)
+                if (p.special > 0) Text("السعر الخاص: " + num(p.special) + " د.ع", fontSize = 13.sp)
+                Text("سعر الشراء: " + num(p.cost) + " د.ع", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                if (p.cost > 0 && p.price > 0) Text("الربح للقطعة: " + num(p.price - p.cost) + " د.ع", fontSize = 13.sp, color = cs.primary)
+                Text("المخزون: " + num(p.stock) + (if (p.unit.isNotEmpty()) " " + p.unit else ""), fontSize = 13.sp)
+                if (p.perCarton > 0) Text("القطع في الكرتون: " + num(p.perCarton), fontSize = 13.sp)
+                if (p.perDozen > 0) Text("القطع في الدرزن: " + num(p.perDozen), fontSize = 13.sp)
                 if (p.category.isNotEmpty()) Text("الفئة: " + p.category, fontSize = 13.sp)
                 (listOf(p.code) + p.extra).filter { it.isNotEmpty() }.forEach { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant) }
                 if (note != null) Text(note!!, fontSize = 12.sp, color = cs.primary)
@@ -222,6 +231,14 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
     var cost by remember { mutableStateOf(if (p != null && p.cost != 0.0) num(p.cost).replace(",", "") else "") }
     var price by remember { mutableStateOf(if (p != null) num(p.price).replace(",", "") else "") }
     var stock by remember { mutableStateOf(if (p != null) num(p.stock).replace(",", "") else "") }
+    fun s0(v: Double) = if (v != 0.0) num(v).replace(",", "") else ""
+    var wh by remember { mutableStateOf(s0(p?.wholesale ?: 0.0)) }
+    var sw by remember { mutableStateOf(s0(p?.superW ?: 0.0)) }
+    var sp by remember { mutableStateOf(s0(p?.special ?: 0.0)) }
+    var pc by remember { mutableStateOf(s0(p?.perCarton ?: 0.0)) }
+    var pd by remember { mutableStateOf(s0(p?.perDozen ?: 0.0)) }
+    var unit by remember { mutableStateOf(p?.unit ?: "") }
+    var extra by remember { mutableStateOf((p?.extra ?: emptyList()).joinToString("\n")) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
@@ -232,7 +249,7 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
         onDismissRequest = { if (!busy) onClose() },
         title = { Text(if (p == null) "مادة جديدة" else "تعديل المادة", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("الاسم") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     code, { code = it }, label = { Text("الباركود") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -245,10 +262,21 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
                     },
                 )
                 OutlinedTextField(cat, { cat = it }, label = { Text("الفئة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(extra, { extra = it }, label = { Text("باركودات إضافية (واحد بكل سطر)") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(cost, { cost = it }, label = { Text("الشراء") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
-                    OutlinedTextField(price, { price = it }, label = { Text("البيع") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                    OutlinedTextField(price, { price = it }, label = { Text("المفرد") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(wh, { wh = it }, label = { Text("الجملة") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                    OutlinedTextField(sw, { sw = it }, label = { Text("جملة الجملة") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(sp, { sp = it }, label = { Text("السعر الخاص") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(pc, { pc = it }, label = { Text("قطع/كرتون") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                    OutlinedTextField(pd, { pd = it }, label = { Text("قطع/درزن") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(unit, { unit = it }, label = { Text("الوحدة (قطعة)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(stock, { stock = it }, label = { Text("المخزون") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
                 if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
             }
@@ -258,7 +286,13 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
                 busy = true; err = null
                 scope.launch {
                     try {
-                        StoreRepo.saveProduct(session, p?.id, name, code, cat, n(cost), n(price), n(stock))
+                        StoreRepo.saveProduct(
+                            session, p?.id,
+                            ProdFields(
+                                name, code, extra.split("\n", ",").map { it.trim() }.filter { it.isNotEmpty() && it != code.trim() }.distinct(),
+                                cat, unit, n(cost), n(price), n(wh), n(sw), n(sp), n(pc), n(pd), n(stock),
+                            ),
+                        )
                         onDone()
                     } catch (e: Exception) { err = e.message ?: "تعذر الحفظ." }
                     busy = false

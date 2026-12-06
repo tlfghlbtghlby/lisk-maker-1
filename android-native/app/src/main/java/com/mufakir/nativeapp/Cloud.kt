@@ -253,22 +253,42 @@ data class StoreSummary(
     val items: List<Prod> = emptyList(),
 )
 
-data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double, val cost: Double = 0.0)
+data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double, val cost: Double = 0.0,
+    val wholesale: Double = 0.0, val superW: Double = 0.0, val special: Double = 0.0,
+    val perCarton: Double = 0.0, val perDozen: Double = 0.0, val unit: String = "")
+
+/** حقول المادة القابلة للتعديل (0 في الأسعار/الأعداد الاختيارية = غير مفعّل). */
+data class ProdFields(
+    val name: String, val code: String, val extra: List<String>, val category: String, val unit: String,
+    val cost: Double, val price: Double, val wholesale: Double, val superW: Double, val special: Double,
+    val perCarton: Double, val perDozen: Double, val stock: Double,
+)
 
 data class RecentInvoice(val title: String, val date: String, val total: Double, val cash: Boolean)
 
 object StoreRepo {
     /** حفظ مادة: نقرأ وثيقة المتجر الحالية أولاً ثم نعدّل المادة فقط حتى لا نمسح تغييرات أجهزة أخرى. */
-    suspend fun saveProduct(s: Session, id: String?, name: String, code: String, category: String, cost: Double, price: Double, stock: Double): String {
-        if (name.isBlank()) throw CloudException("اكتب اسم المادة.")
+    private fun apply(o: JSONObject, f: ProdFields) {
+        o.put("name", f.name.trim()).put("code", f.code.trim()).put("category", f.category.trim())
+            .put("unit", f.unit.trim().ifEmpty { "قطعة" })
+            .put("costPrice", f.cost).put("retailPrice", f.price)
+            .put("wholesalePrice", if (f.wholesale > 0) f.wholesale else f.price)
+            .put("stock", f.stock)
+        o.put("extraCodes", JSONArray(f.extra))
+        fun opt(k: String, v: Double) { if (v > 0) o.put(k, v) else o.remove(k) }
+        opt("superWholesalePrice", f.superW); opt("specialPrice", f.special)
+        opt("piecesPerCarton", f.perCarton); opt("piecesPerDozen", f.perDozen)
+    }
+
+    /** حفظ مادة: نقرأ البيانات الحالية أولاً ثم نعدّل المادة فقط حتى لا نمسح تغييرات أجهزة أخرى. */
+    suspend fun saveProduct(s: Session, id: String?, f: ProdFields): String {
+        if (f.name.isBlank()) throw CloudException("اكتب اسم المادة.")
         val cfg = s.cloud ?: CloudCfg.MAIN
+        val newId = id ?: ("p_" + System.currentTimeMillis().toString(36) + (1000..9999).random())
         if (cfg.delta) {
             // سحابة بنظام التغييرات: كل مادة صف مستقل r_products
-            val old = if (id != null) Cloud.getDoc(cfg, "r_products", id) else null
-            val newId = id ?: ("p_" + System.currentTimeMillis().toString(36) + (1000..9999).random())
-            val o = old ?: JSONObject().put("id", newId).put("unit", "قطعة").put("wholesalePrice", price)
-            o.put("name", name.trim()).put("code", code.trim()).put("category", category.trim())
-                .put("costPrice", cost).put("retailPrice", price).put("stock", stock)
+            val o = (if (id != null) Cloud.getDoc(cfg, "r_products", id) else null) ?: JSONObject().put("id", newId)
+            apply(o, f)
             Cloud.upsertDoc(cfg, "r_products", newId, o)
             return newId
         }
@@ -280,13 +300,8 @@ object StoreRepo {
             val o = arr.optJSONObject(i)
             if (o != null && o.optString("id") == id) { target = o; break }
         }
-        val newId = id ?: ("p_" + System.currentTimeMillis().toString(36) + (1000..9999).random())
-        if (target == null) {
-            target = JSONObject().put("id", newId).put("unit", "قطعة").put("wholesalePrice", price)
-            arr.put(target)
-        }
-        target.put("name", name.trim()).put("code", code.trim()).put("category", category.trim())
-            .put("costPrice", cost).put("retailPrice", price).put("stock", stock)
+        if (target == null) { target = JSONObject().put("id", newId); arr.put(target) }
+        apply(target, f)
         Cloud.upsertDoc(cfg, "stores", docId, doc)
         return newId
     }
@@ -318,7 +333,9 @@ object StoreRepo {
             val ex = p.optJSONArray("extraCodes")
             val extra = ArrayList<String>()
             if (ex != null) for (k in 0 until ex.length()) ex.optString(k).takeIf { it.isNotEmpty() }?.let { extra.add(it) }
-            items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st, p.optDouble("costPrice", 0.0)))
+            items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st, p.optDouble("costPrice", 0.0),
+                p.optDouble("wholesalePrice", 0.0), p.optDouble("superWholesalePrice", 0.0), p.optDouble("specialPrice", 0.0),
+                p.optDouble("piecesPerCarton", 0.0), p.optDouble("piecesPerDozen", 0.0), p.optString("unit", "")))
         }
         var debtors = 0
         var debt = 0.0
