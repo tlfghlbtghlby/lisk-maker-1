@@ -1,0 +1,110 @@
+import React, { useRef, useState } from 'react';
+import { Image as ImageIcon, Copy, Link2, Upload } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload } from '../utils/telegram';
+import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const strip = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
+
+export const TelegramImagesSection: React.FC = () => {
+  const { settings, updateSettings, currentUser, products } = useApp() as any;
+  const tg = { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}) };
+  const storeUid = currentUser?.uid || '';
+  const storeName = currentUser?.storeName || currentUser?.displayName || '';
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const stop = useRef(false);
+  const mapRef = useRef<Record<string, string>>({});
+
+  const saveTg = (patch: any) => updateSettings({ telegram: { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}), ...patch } });
+  const mapped = Object.keys(settings.tgImageMap || {}).length;
+
+  const ensureCode = async () => {
+    const code = tg.imgCode || generateTelegramCode('IM');
+    await tgRegister({ storeUid, secret: tg.secret, kind: 'images', code, storeName });
+    if (!tg.imgCode) saveTg({ imgCode: code });
+    return code;
+  };
+  const makeCode = async () => {
+    setBusy(true); setMsg(null);
+    try { await ensureCode(); setMsg({ ok: true, text: 'أنشئ مجموعة تليجرام خاصة، أضف البوت إليها كمشرف، ثم أرسل الرمز داخلها (أو /link الرمز)، وبعدها اضغط «تحقق من الربط».' }); }
+    catch (e) { setMsg({ ok: false, text: describeTelegramError(e) }); }
+    finally { setBusy(false); }
+  };
+  const check = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      await ensureCode();
+      const r = await tgStatus({ storeUid, secret: tg.secret, kind: 'images' });
+      saveTg({ imgLinked: r?.linked > 0 });
+      setMsg(r?.linked > 0 ? { ok: true, text: 'تم ربط مجموعة الصور ✅' } : { ok: false, text: 'لم يصل الرمز بعد. تأكد أن البوت مشرف في المجموعة وأرسل الرمز فيها.' });
+    } catch (e) { setMsg({ ok: false, text: describeTelegramError(e) }); }
+    finally { setBusy(false); }
+  };
+
+  const upload = async () => {
+    setBusy(true); stop.current = false; setMsg(null);
+    try {
+      const ids = await listProductImageIds();
+      const nameOf = new Map<string, string>((products || []).map((p: any) => [p.id, p.name]));
+      mapRef.current = { ...(settings.tgImageMap || {}) };
+      const todo = ids.filter(id => nameOf.has(id) && !mapRef.current[id]);
+      if (!todo.length) { setMsg({ ok: true, text: ids.length ? 'كل الصور مرفوعة مسبقاً.' : 'لا توجد صور محلية للمواد على هذا الجهاز.' }); return; }
+      let done = 0, skipped = 0;
+      for (const id of todo) {
+        if (stop.current) break;
+        let d = await readFullProductImage(id);
+        let b64 = d ? strip(d) : '';
+        if (!b64 || b64.length > 500_000) { const t = await readThumbProductImage(id); b64 = t ? strip(t) : ''; }
+        if (!b64) { skipped++; continue; }
+        setMsg({ ok: true, text: `جاري الرفع... ${done}/${todo.length}` });
+        let ok = false;
+        for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+          let r: any;
+          try { r = await tgImgUpload({ storeUid, secret: tg.secret, items: [{ pid: id, name: nameOf.get(id) || '', b64 }] }); }
+          catch (e: any) {
+            if (e?.message === 'no_images_chat') { saveTg({ imgLinked: false }); setMsg({ ok: false, text: 'مجموعة الصور غير مرتبطة. اربطها أولاً.' }); return; }
+            throw e;
+          }
+          const it = r?.results?.[0];
+          if (it?.file_id) { mapRef.current[id] = it.file_id; ok = true; }
+          else if (it?.error === 'rate') await sleep((it.retryAfter || 10) * 1000 + 500);
+          else { skipped++; break; }
+        }
+        if (ok) { done++; if (done % 10 === 0) updateSettings({ tgImageMap: { ...mapRef.current } }); }
+        await sleep(3200);
+      }
+      updateSettings({ tgImageMap: { ...mapRef.current } });
+      setMsg({ ok: true, text: `${stop.current ? 'أُوقف الرفع' : 'اكتمل الرفع'}: رُفعت ${done} صورة${skipped ? `، وتعذّر ${skipped}` : ''}.` });
+    } catch (e) {
+      updateSettings({ tgImageMap: { ...mapRef.current } });
+      setMsg({ ok: false, text: describeTelegramError(e) });
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="bg-sky-50/60 dark:bg-[#070e1b] border border-sky-200 dark:border-slate-700 rounded-xl p-4 space-y-3">
+      <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5"><ImageIcon className="w-4 h-4" />صور المواد على تليجرام</h4>
+      <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+        ترفع صور المواد المحفوظة على هذا الكمبيوتر إلى مجموعة تليجرام خاصة بك (بلا استهلاك من مساحة السحابة)، فتظهر لزبائنك في صفحة قارئ الأسعار. الرفع بطيء (~19 صورة بالدقيقة) ويمكن إيقافه واستئنافه.
+      </p>
+      <ol className="text-[11px] text-slate-700 dark:text-slate-300 list-decimal pr-5 space-y-0.5">
+        <li>أنشئ مجموعة تليجرام خاصة وأضف البوت إليها كمشرف.</li>
+        <li>اضغط «إنشاء رمز» وأرسل الرمز داخل المجموعة.</li>
+        <li>اضغط «تحقق من الربط» ثم «رفع الصور».</li>
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        {tg.imgCode && <code dir="ltr" className="font-mono font-black tracking-widest px-3 py-2 rounded-xl bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 select-all">{tg.imgCode}</code>}
+        {tg.imgCode && <button type="button" onClick={() => navigator.clipboard?.writeText(tg.imgCode!)} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer"><Copy className="w-4 h-4" />نسخ</button>}
+        <button type="button" disabled={busy || !tg.secret} onClick={makeCode} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">{tg.imgCode ? 'إعادة تسجيل الرمز' : 'إنشاء رمز'}</button>
+        <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />تحقق من الربط</button>
+        <button type="button" disabled={busy || !tg.imgLinked} onClick={upload} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
+        {busy && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">إيقاف</button>}
+      </div>
+      <div className="text-[11px] text-slate-600 dark:text-slate-400">{tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
+      {msg && <div className={`text-xs font-bold rounded-lg px-3 py-2 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-300' : 'text-rose-800 bg-rose-50 border-rose-300'}`}>{msg.text}</div>}
+    </div>
+  );
+};
+export default TelegramImagesSection;

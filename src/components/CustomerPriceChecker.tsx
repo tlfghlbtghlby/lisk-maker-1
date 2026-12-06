@@ -91,6 +91,8 @@ async function barcodeImage(code: string): Promise<string | null> {
   }
   return null;
 }
+let tgImgMap: Record<string, string> = {};
+const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
 async function approxImage(name: string, barcode?: string): Promise<string | null> {
   const bc = (barcode || '').replace(/\D/g, '');
   const q = cleanQuery(name); if (q.length < 3 && bc.length < 8) return null;
@@ -111,9 +113,10 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 }
 
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : null);
-  const approx = !lan && !!src;
-  useEffect(() => { if (lan) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan]);
+  const tgSrc = lan ? null : tgImgUrl(item.id);
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : tgSrc);
+  const approx = !lan && !!src && !tgSrc;
+  useEffect(() => { if (lan || tgSrc) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
@@ -381,6 +384,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }
 
         const st = foundData.settings || {};
+        tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
         setReservationsCloud(srcUrl === SUPABASE_URL ? null : { url: srcUrl, key: srcKey });

@@ -24,12 +24,12 @@ async function call(body: Record<string, unknown>): Promise<any> {
 
 export const tgInfo = () => call({ action: 'info' });
 export const tgRegister = (p: {
-  storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep'; code: string;
+  storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; code: string;
   customerId?: string; customerName?: string; storeName?: string; repId?: string; repName?: string;
 }) => call({ action: 'register', ...p });
-export const tgStatus = (p: { storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep'; customerId?: string; repId?: string }) =>
+export const tgStatus = (p: { storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; customerId?: string; repId?: string }) =>
   call({ action: 'status', ...p });
-export const tgUnlink = (p: { storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep'; customerId?: string; repId?: string }) =>
+export const tgUnlink = (p: { storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; customerId?: string; repId?: string }) =>
   call({ action: 'unlink', ...p });
 export const tgNotify = (p: {
   storeUid: string; secret: string; text?: string; customerId?: string; customerText?: string; repId?: string; repText?: string;
@@ -49,3 +49,6 @@ export const describeTelegramError = (e: any): string => {
   return 'حدث خطأ غير متوقع: ' + m;
 };
 
+
+export const tgImgUpload = (p: { storeUid: string; secret: string; items: { pid: string; name: string; b64: string }[] }) =>
+  call({ action: 'img_upload', ...p });

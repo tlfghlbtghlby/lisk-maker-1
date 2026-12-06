@@ -166,3 +166,8 @@ export async function saveProductImageFromDataUrl(id: string, dataUrl: string): 
   ids = new Set(ids).add(id);
   notify();
 }
+
+export async function readThumbProductImage(id: string): Promise<string | null> {
+  if (!imagesSupported()) return null;
+  return backend.get(id, true);
+}
