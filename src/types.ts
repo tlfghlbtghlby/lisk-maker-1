@@ -553,7 +553,7 @@ export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; a
 /** ===== المحاسبة ===== */
 export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
 export interface Account { id: string; code: string; name: string; type: AccountType; parentId?: string; system?: boolean; isGroup?: boolean }
-export interface JournalLine { accountId: string; debit: number; credit: number; note?: string }
+export interface JournalLine { accountId: string; debit: number; credit: number; note?: string; costCenter?: string }
 export interface JournalEntry {
   id: string; date: string; description: string;
   /** manual: قيد يدوي · receipt: سند قبض · payment: سند صرف · auto*: مولَّد تلقائياً (لا يُخزَّن) */
@@ -567,7 +567,10 @@ export interface PayrollRun { id: string; month: string; date: string; lines: Pa
 export interface InstallmentItem { n: number; due: string; amount: number; paidAt?: string }
 export interface InstallmentPlan { id: string; customerId: string; customerName: string; total: number; count: number; startDate: string; everyDays: number; items: InstallmentItem[]; notes?: string; createdAt: string }
 export interface CurrencyCfg { code: string; symbol: string; rate: number }
-export interface AccountingData { employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
+export interface CheckEntry { id: string; kind: 'in' | 'out'; number: string; bank?: string; party: string; amount: number; issueDate: string; dueDate: string; status: 'pending' | 'cleared' | 'bounced' | 'cancelled'; counter: string; clearedAt?: string; notes?: string }
+export interface FixedAsset { id: string; name: string; cost: number; date: string; lifeYears: number; salvage: number; payAcc: string; sold?: boolean }
+export interface CostCenter { id: string; name: string }
+export interface AccountingData { checks?: CheckEntry[]; assets?: FixedAsset[]; centers?: CostCenter[]; expenseCenters?: Record<string, string>; employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
 
 /** سجل إرجاع مواد بدون قائمة (إرجاع مواد صافي) */
 export interface LooseReturnEntry {

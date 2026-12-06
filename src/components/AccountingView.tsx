@@ -2,13 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, Plus, Trash2, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Account, AccountType, JournalEntry, JournalLine } from '../types';
+import { ChecksTab, AssetsTab, CentersTab } from './AccountingExtras';
 import { ACCOUNT_TYPE_LABEL, buildAccounts, computeBalances, deriveAutoEntries, entryTotals, isDebitNature } from '../utils/accounting';
 
-type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements' | 'payroll' | 'installments' | 'currency';
+type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements' | 'payroll' | 'installments' | 'currency' | 'checks' | 'assets' | 'centers';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'coa', label: 'دليل الحسابات' }, { id: 'journal', label: 'القيود اليومية' }, { id: 'vouchers', label: 'سندات القبض والصرف' },
   { id: 'ledger', label: 'كشف حساب' }, { id: 'trial', label: 'ميزان المراجعة' }, { id: 'statements', label: 'القوائم المالية' },
   { id: 'payroll', label: 'الرواتب' }, { id: 'installments', label: 'الأقساط' }, { id: 'currency', label: 'العملات' },
+  { id: 'checks', label: 'الشيكات' }, { id: 'assets', label: 'الأصول الثابتة' }, { id: 'centers', label: 'مراكز الكلفة' },
 ];
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => 'je_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -32,6 +34,7 @@ export const AccountingView: React.FC = () => {
   const cur = acc.currency as { code: string; symbol: string; rate: number } | undefined;
   const m = (n: number) => (dispCur && cur && cur.rate > 0) ? `${(n / cur.rate).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${cur.symbol}` : fm0(n);
   const save = (patch: any) => updateSettings({ accounting: { ...acc, ...patch } });
+  const expCats = useMemo(() => Array.from(new Set(((settings.expenses || []) as any[]).map(e => e.category || 'عام'))), [settings.expenses]);
   const postable = accounts.filter(a => !a.isGroup);
   const nameOf = (id: string) => { const a = byId.get(id); return a ? `${a.code} ${a.name}` : id; };
 
@@ -293,7 +296,7 @@ export const AccountingView: React.FC = () => {
         </div>
       </div>
       <div className="flex gap-1.5 flex-wrap no-print">{TABS.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{t.label}</button>)}</div>
-      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}{tab === 'payroll' && Payroll}{tab === 'installments' && Installments}{tab === 'currency' && Currency}
+      {tab === 'coa' && CoA}{tab === 'journal' && Journal}{tab === 'vouchers' && Vouchers}{tab === 'ledger' && Ledger}{tab === 'trial' && Trial}{tab === 'statements' && Statements}{tab === 'payroll' && Payroll}{tab === 'installments' && Installments}{tab === 'currency' && Currency}{tab === 'checks' && <ChecksTab acc={acc} save={save} m={m} today={today} />}{tab === 'assets' && <AssetsTab acc={acc} save={save} m={m} today={today} />}{tab === 'centers' && <CentersTab acc={acc} save={save} m={m} today={today} all={all} expenseCats={expCats} />}
     </div>
   );
 };
