@@ -11,7 +11,7 @@ import { allCodes, productsByCode } from '../utils/productCodes';
 import { Product, SaleType, PriceType, InvoiceItem, Invoice, EPayMethod } from '../types';
 import { DEFAULT_EPAY } from '../utils/ePay';
 import { getPiecePrice as getPiecePriceBase, resolvePiecePrice, hasOwnPrice, PRICE_TYPE_LABELS } from '../utils/pricing';
-import { applyPromotions } from '../utils/promotions';
+import { applyPromotions, offerInfoFor } from '../utils/promotions';
 import { 
   Search, 
   ShoppingCart, 
@@ -792,6 +792,21 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
   const [giftMenu, setGiftMenu] = useState<{ x: number; y: number; product: Product; lineKey?: string; note?: string } | null>(null);
   const [noteDlg, setNoteDlg] = useState<{ key: string; name: string; text: string } | null>(null);
+  const [offerDlg, setOfferDlg] = useState<{ name: string; lines: string[] } | null>(null);
+  /** إشارة العرض الصغيرة على المادة؛ بالضغط تظهر تفاصيل العرض */
+  const renderOfferChip = (prod: any) => {
+    if (settings.showOfferChips === false) return null;
+    const info = offerInfoFor(prod.id, Number(prod.retailPrice) || 0, settings.promotions);
+    if (!info) return null;
+    return (
+      <span
+        role="button" tabIndex={0} data-testid="offer-chip"
+        onClick={(e) => { e.stopPropagation(); setOfferDlg({ name: prod.name, lines: info.lines }); }}
+        title="عليها عرض — اضغط للتفاصيل"
+        className="inline-flex items-center gap-0.5 mr-1 px-1.5 py-0 rounded-full bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-300 text-[9px] font-black cursor-pointer align-middle shrink-0 whitespace-nowrap"
+      >🏷️ {info.short[0]}</span>
+    );
+  };
   // ترتيب عناصر الشريط العلوي (كليك يمين ← تغيير ← سحب). يُحفظ على هذا الجهاز فقط.
   const TB_DEFAULT = ['search', 'views', 'arrange', 'scan', 'new', 'return'];
   const [tbOrder, setTbOrder] = useState<string[]>(() => {
@@ -1719,6 +1734,19 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       showGiftColumn: r.showGiftColumn || anyGift,
     };
   }, [cartItems, settings.promotions, settings.promoDiscountDisplay, settings.promoOfferDisplay, settings.discountAfterGift, products]);
+
+  /** سعر المفرد الفعلي بعد العرض لكل سطر (3 بـ 1000 ← 333 للواحدة) */
+  const offerLineMap = useMemo(() => {
+    const m = new Map<string, { unit: number; total: number }>();
+    if (settings.promoEffectivePrice === false) return m;
+    for (const it of promoResult.items as any[]) {
+      if (it.isGift || !(it.discount > 0) || !it.promoLabel || !(it.quantity > 0) || (it.giftQty || 0) > 0) continue;
+      m.set(lineKeyOf(it), { unit: Math.round(it.total / it.quantity), total: it.total });
+    }
+    return m;
+  }, [promoResult, settings.promoEffectivePrice]);
+  const shownUnitOf = (it: InvoiceItem) => offerLineMap.get(lineKeyOf(it))?.unit ?? it.unitPrice;
+  const shownTotalOf = (it: InvoiceItem) => offerLineMap.get(lineKeyOf(it))?.total ?? it.total;
 
   const setLineManual = (key: string, patch: { manualDisc?: { mode: 'percent' | 'amount'; value: number } | undefined; manualGift?: number | undefined }) => {
     setCartItems((prev) => prev.map((it) => (lineKeyOf(it) === key ? ({ ...it, ...patch } as InvoiceItem) : it)));
@@ -2774,7 +2802,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                           kbMode && kbZone === 'list' && pIdx === kbIndex ? 'ring-2 ring-emerald-500 border-emerald-500 ' : ''
                         }${stripOut ? 'border-rose-300 bg-rose-50/30 hover:border-rose-500' : 'border-slate-200 hover:border-emerald-500'}`}
                       >
-                        <div className="flex-1 min-w-0 text-[13px] sm:text-sm font-black text-slate-900 truncate" title={prod.name}>{prod.name}</div>
+                        <div className="flex-1 min-w-0 text-[13px] sm:text-sm font-black text-slate-900 truncate" title={prod.name}>{prod.name}{renderOfferChip(prod)}</div>
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); onEditProduct(prod); }}
@@ -2843,7 +2871,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                                 <Scale className="w-3 h-3 text-emerald-600 inline ml-1 align-baseline shrink-0" />
                               </span>
                             )}
-                            {prod.name}
+                            {prod.name}{renderOfferChip(prod)}
                           </h4>
                           {isOutOfStock && (
                             <span className="text-[9px] font-bold text-rose-700 bg-rose-100 px-1 py-0.2 rounded shrink-0">
@@ -2964,7 +2992,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
                           <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-bold text-slate-900 text-sm sm:text-base leading-snug group-hover:text-emerald-700 transition">
-                              {prod.name}
+                              {prod.name}{renderOfferChip(prod)}
                             </h3>
                             <button
                               type="button"
@@ -3637,10 +3665,10 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                                 <span className="font-bold text-slate-800">{item.quantity} كغم</span>
                                 <span className="text-slate-400">({item.weightGrams ?? Math.round(item.quantity * 1000)}g)</span>
                                 <span>×</span>
-                                <span className="font-bold text-slate-700">{formatMoney(item.unitPrice)}</span>
+                                <span className="font-bold text-slate-700">{formatMoney(shownUnitOf(item))}</span>
                               </span>
                               <span className="font-black text-slate-900 font-mono text-xs text-emerald-800">
-                                = {formatMoney(item.total)}
+                                = {formatMoney(shownTotalOf(item))}
                               </span>
                             </div>
                           </div>
@@ -3681,10 +3709,10 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
                             <div className="text-right flex items-center gap-1 text-[13px]">
                               <span className="font-mono text-slate-600 flex items-center gap-1">
-                                <span>{formatMoney(item.unitPrice)} × {item.quantity} =</span>
+                                <span>{formatMoney(shownUnitOf(item))} × {item.quantity} =</span>
                               </span>
                               <span className="font-black text-slate-900 font-mono text-xs">
-                                {formatMoney(item.total)}
+                                {formatMoney(shownTotalOf(item))}
                               </span>
                             </div>
                           </div>
@@ -3696,7 +3724,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               </div>
 
               <div className="p-2 sm:p-2.5 bg-slate-50 border-t border-slate-200 flex flex-col gap-1.5 shrink-0 text-right desk-cart-foot">
-                {promoResult.notes.length > 0 && (
+                {promoResult.notes.length > 0 && settings.showPromoNotes !== false && (
                   <div className="rounded-lg border border-fuchsia-300 bg-fuchsia-50 px-2 py-1 text-[11px] text-fuchsia-900 space-y-0.5">
                     <div className="font-black">🏷️ عروض وخصومات مطبقة</div>
                     {promoResult.notes.map((n, i) => (
@@ -4571,6 +4599,15 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         </div>
       )}
 
+      {offerDlg && (
+        <div className="fixed inset-0 z-[96] bg-black/50 flex items-center justify-center p-4" dir="rtl" onClick={() => setOfferDlg(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-4 space-y-2" onClick={(e) => e.stopPropagation()} data-testid="offer-dialog">
+            <div className="text-sm font-black text-fuchsia-800">🏷️ عروض على: {offerDlg.name}</div>
+            {offerDlg.lines.map((l, i) => <div key={i} className="text-xs font-bold text-slate-800 bg-fuchsia-50 border border-fuchsia-200 rounded-lg px-2 py-1.5">{l}</div>)}
+            <div className="text-end"><button type="button" onClick={() => setOfferDlg(null)} className="px-4 py-1.5 rounded-lg bg-slate-200 text-xs font-black">إغلاق</button></div>
+          </div>
+        </div>
+      )}
       {noteDlg && (
         <div className="fixed inset-0 z-[95] bg-black/50 flex items-center justify-center p-4" data-key-passthrough dir="rtl" onClick={() => setNoteDlg(null)}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-4 space-y-3 text-right" onClick={(e) => e.stopPropagation()} data-testid="note-dialog">

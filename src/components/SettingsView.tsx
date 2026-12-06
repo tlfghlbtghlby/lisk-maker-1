@@ -317,6 +317,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
+  const [showPromoNotes, setShowPromoNotes] = useState<boolean>(settings.showPromoNotes !== false);
+  const [showOfferChips, setShowOfferChips] = useState<boolean>(settings.showOfferChips !== false);
+  const [promoEffectivePrice, setPromoEffectivePrice] = useState<boolean>(settings.promoEffectivePrice !== false);
   const [allowMultiDeviceShifts, setAllowMultiDeviceShifts] = useState<boolean>(settings.allowMultiDeviceShifts !== false);
   const [enableSalesReps, setEnableSalesReps] = useState<boolean>(settings.enableSalesReps ?? false);
   const [defaultShowRepOnInvoice, setDefaultShowRepOnInvoice] = useState<boolean>(settings.defaultShowRepOnInvoice ?? true);
@@ -523,6 +526,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setAllowMultiDeviceShifts(settings.allowMultiDeviceShifts !== false);
       setPromoDiscountDisplay(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
       setPromoOfferDisplay(settings.promoOfferDisplay || 'gift_column');
+      setShowPromoNotes(settings.showPromoNotes !== false);
+      setShowOfferChips(settings.showOfferChips !== false);
+      setPromoEffectivePrice(settings.promoEffectivePrice !== false);
       setGiftCostCounted(settings.giftCostCounted !== false);
       if (settings.defaultShowRepOnInvoice !== undefined) setDefaultShowRepOnInvoice(settings.defaultShowRepOnInvoice);
       if (settings.repCommissionDefaultType !== undefined) setRepCommissionDefaultType(settings.repCommissionDefaultType);
@@ -646,6 +652,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       allowMultiDeviceShifts,
       promoDiscountDisplay,
       promoOfferDisplay,
+      showPromoNotes,
+      showOfferChips,
+      promoEffectivePrice,
       giftCostCounted,
       enableSalesReps,
       defaultShowRepOnInvoice,
@@ -2316,6 +2325,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   <option value="hidden">لا يُذكر إطلاقاً (تُضاف الهدية مجاناً ويُخصم مخزونها فقط)</option>
                 </select>
               </div>
+              {([
+                ['promoEffectivePrice', promoEffectivePrice, setPromoEffectivePrice, 'إظهار السعر الفعلي بعد العرض في القائمة والطباعة', 'مثال: 3 إندومي بـ 1000 تظهر «3 × 333» بدل «3 × 500» مع خصم.'],
+                ['showPromoNotes', showPromoNotes, setShowPromoNotes, 'إظهار الخانة الوردية «عروض وخصومات مطبقة» أسفل قائمة البيع', 'العرض يُطبَّق في كل الأحوال، وهذا الخيار يخفي ملخصه فقط.'],
+                ['showOfferChips', showOfferChips, setShowOfferChips, 'إظهار إشارة العرض الصغيرة على المواد (نقطة البيع وفاحص الأسعار)', 'عند الضغط عليها تظهر تفاصيل العرض.'],
+              ] as [string, boolean, (v: boolean) => void, string, string][]).map(([k, v, set, label, hint]) => (
+                <label key={k} className="flex items-start gap-2 cursor-pointer" data-testid={`opt-${k}`}>
+                  <input type="checkbox" checked={v} onChange={(e) => set(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{label}<span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">{hint}</span></span>
+                </label>
+              ))}
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                 في العرض من نوع «2 والتالي مجاني» عند اختيار عدم الذكر يظهر السعر والكمية كما هما والمبلغ النهائي مخفّضاً فقط (مثلاً 3 × 500 = 1000).
                 يسري الاختيار على القوائم الجديدة، ولا يغيّر القوائم المحفوظة سابقاً.

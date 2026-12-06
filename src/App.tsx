@@ -21,6 +21,7 @@ import { SalesRepsView } from './components/SalesRepsView';
 import { SuppliersView } from './components/SuppliersView';
 import { ExpensesView } from './components/ExpensesView';
 import { AccountingView } from './components/AccountingView';
+import { offerInfoFor } from './utils/promotions';
 import { OffersView } from './components/OffersView';
 import { ProductModal } from './components/ProductModal';
 import { InvoicePrintModal } from './components/InvoicePrintModal';
@@ -175,12 +176,13 @@ const MainContent: React.FC = () => {
             code: p.barcode || p.code || '',
             name: p.name || '',
             retailPrice: p.retailPrice || p.price || 0,
-            currency: settings?.currency || 'د.ع'
+            currency: settings?.currency || 'د.ع',
+            ...(settings?.showOfferChips === false ? {} : (() => { const o = offerInfoFor(p.id, Number(p.retailPrice) || 0, settings?.promotions); return o ? { offers: o.lines, offerTag: o.short[0], offerPrice: o.discountedPrice } : {}; })())
           }))
         });
       }
     }
-  }, [products, settings?.storeName, settings?.currency]);
+  }, [products, settings?.storeName, settings?.currency, settings?.promotions, settings?.showOfferChips]);
 
   // حظر المسارات: إذا كانت الميزة معطلة من السوبر أدمن، يُمنع فتحها ويتم التحويل للبيع فوراً
   useEffect(() => {

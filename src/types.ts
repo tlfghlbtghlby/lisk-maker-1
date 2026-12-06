@@ -775,6 +775,12 @@ export interface StoreSettings {
   promoDiscountDisplay?: 'column' | 'hidden';
   // طريقة ذكر العرض: عمود «هدية» | سطر هدية ظاهر | غير مذكور إطلاقاً
   promoOfferDisplay?: 'gift_column' | 'listed' | 'hidden';
+  /** إظهار الخانة الوردية «عروض وخصومات مطبقة» أسفل قائمة نقطة البيع (الافتراضي: ظاهرة) */
+  showPromoNotes?: boolean;
+  /** إشارة العرض الصغيرة على مربعات المواد في نقطة البيع وفاحص الأسعار (الافتراضي: ظاهرة) */
+  showOfferChips?: boolean;
+  /** عرض سعر المفرد الفعلي بعد العرض (مثلاً 3 بـ 1000 ← 3 × 333) في القائمة والطباعة (الافتراضي: مفعّل) */
+  promoEffectivePrice?: boolean;
   // السماح بشفت مستقل ومتزامن على كل جهاز (الافتراضي: مفعّل)
   allowMultiDeviceShifts?: boolean;
   /** إظهار الكمية المتوفرة للزبون في فاحص الأسعار: none=مخفية، count=الرقم، colors=ألوان */

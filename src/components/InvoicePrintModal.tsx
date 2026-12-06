@@ -171,7 +171,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     return item.unitType === 'carton' && n > 1 ? Math.round((item.unitPrice / n) * 100) / 100 : item.unitPrice;
   };
   // أعمدة العروض والخصومات (تُحدَّد وقت إنشاء القائمة فلا تتغير بتبديل الإعدادات لاحقاً)
-  const showDiscountCol = !isThermal && invoice.showDiscountColumn === true;
+  const effectivePromo = (settings as any).promoEffectivePrice !== false;
+  const foldsPromo = (i: any) => effectivePromo && !!i.promoLabel && (Number(i.discount) || 0) > 0 && !(Number(i.giftQty) > 0) && !i.isGift;
+  const showDiscountCol = !isThermal && invoice.showDiscountColumn === true
+    && (!effectivePromo || (invoice.items || []).some((i: any) => (Number(i.discount) || 0) > 0 && !foldsPromo(i)));
   const showGiftCol = !isThermal && invoice.showGiftColumn === true;
   const rowNetQty = (item: any) => Math.max(0, item.quantity - (item.returnedQuantity || 0));
   const rowDiscount = (item: any) =>
@@ -181,7 +184,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   // عند عدم ذكر الخصم بعمود مستقل يظهر السعر مخفّضاً مباشرة (للخصم العادي فقط)
   const rowShownPrice = (item: any) => {
     if (item.isGift) return 0;
-    if (item.discount && !item.discountIsOffer && !showDiscountCol && item.quantity) {
+    if (item.discount && (foldsPromo(item) || (!item.discountIsOffer && !showDiscountCol)) && item.quantity) {
       return Math.round((item.unitPrice * item.quantity - item.discount) / item.quantity);
     }
     return item.unitPrice;
@@ -927,7 +930,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                             </td>
                             {showDiscountCol && (
                               <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                {!item.isGift && !item.discountIsOffer && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-'}
+                                {!item.isGift && !item.discountIsOffer && !foldsPromo(item) && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-'}
                               </td>
                             )}
                             {showGiftCol && (
