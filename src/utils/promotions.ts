@@ -305,7 +305,7 @@ export function netUnitPrice(item: { unitPrice: number; quantity: number; discou
 }
 
 
-export interface OfferInfo { lines: string[]; short: string[]; discountedPrice?: number }
+export interface OfferInfo { lines: string[]; short: string[]; discountedPrice?: number; kinds?: string[] }
 /** العروض الفعالة على مادة: نصوص مفصلة + إشارات قصيرة (مثل «3 بـ 1,000») + السعر بعد خصم المادة البسيط */
 export function offerInfoFor(productId: string, retail: number, promotions: Promotion[] | undefined, now = new Date()): OfferInfo | null {
   const act = (promotions || []).filter((p) => getPromoStatus(p, now) === 'running' && promoIds(p).includes(productId));
@@ -323,5 +323,18 @@ export function offerInfoFor(productId: string, retail: number, promotions: Prom
     } else if (p.kind === 'nth_free') short.push(`${n}+${g} مجاناً`);
     else short.push(`${n}+${g}`);
   }
-  return { lines: act.map(describePromotion), short, discountedPrice };
+  return { lines: act.map(describePromotion), short, discountedPrice, kinds: act.map((p) => p.kind) };
+}
+
+/** سعر القطعة بعد «الخصم الطبيعي» على المادة (نوع discount) لأي سعر معروض؛ undefined إن لم يوجد خصم فعّال */
+export function simpleDiscountedPrice(productId: string, price: number, promotions: Promotion[] | undefined, now = new Date()): number | undefined {
+  const act = (promotions || []).filter((p) => p.kind === 'discount' && getPromoStatus(p, now) === 'running' && promoIds(p).includes(productId));
+  if (!act.length || !(price > 0)) return undefined;
+  let d = 0;
+  for (const p of act) {
+    const v = Math.max(0, Number(p.discountValue) || 0);
+    d += p.discountType === 'percent' ? Math.round((price * Math.min(100, v)) / 100) : v;
+  }
+  const out = Math.max(0, price - d);
+  return out < price ? out : undefined;
 }
