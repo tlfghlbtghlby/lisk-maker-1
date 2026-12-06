@@ -59,7 +59,13 @@ export const LanScannerCard: React.FC = () => {
     QRCode.toDataURL(link, { margin: 1, width: 180 }).then(setQr).catch(() => setQr(''));
   }, [link, st?.enabled]);
 
-  if (!api?.lanScannerGet || !st) return null;
+  if (!api?.lanScannerGet) return (
+    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-xs leading-6 text-amber-800 dark:text-amber-200" data-testid="set-lan-scanner-unavailable">
+      <b>📡 قارئ الباركود الأوفلاين (الشبكة المحلية)</b><br />
+      هذا القارئ يعمل من نسخة <b>ويندوز</b> فقط، لأنه يشغّل خادمًا داخل شبكة المحل (رابط + رمز QR + رمز PIN). افتح هذه الصفحة من برنامج ويندوز لتظهر إعداداته ورابطه.
+    </div>
+  );
+  if (!st) return null;
 
   const set = async (o: { enabled?: boolean; regenPin?: boolean; priceEnabled?: boolean }) => { const r = await api.lanScannerSet(o); if (r) setSt({ ...st, ...r }); };
   const copy = (t: string, k: string) => { try { navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(''), 1500); } catch { /* ignore */ } };
