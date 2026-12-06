@@ -38,6 +38,7 @@ export const ReportsView: React.FC = () => {
   const [toDate, setToDate] = useState('');
   const [showAllSold, setShowAllSold] = useState(false);
   const [soldSearch, setSoldSearch] = useState('');
+  const [deductPayroll, setDeductPayroll] = useState<boolean>(() => { try { return localStorage.getItem('rep_deduct_payroll') === '1'; } catch { return false; } });
 
   if (!hasPermission('canViewReports')) {
     return (
@@ -101,6 +102,12 @@ export const ReportsView: React.FC = () => {
   const periodExpenses = (((settings as any).expenses || []) as { date: string; amount: number }[])
     .filter((x) => inPeriod(x.date, timeFilter, fromDate, toDate))
     .reduce((s, x) => s + (Number(x.amount) || 0), 0);
+
+  // رواتب الموظفين المسددة فعلاً ضمن الفترة (دفعة الصرف + الدفعات اللاحقة، كلٌّ بتاريخها)
+  const payrollRuns = (((settings as any).accounting?.payrolls || []) as import('../types').PayrollRun[]);
+  const periodPayroll = payrollRuns.reduce((s, r) => s
+    + (inPeriod(r.date, timeFilter, fromDate, toDate) ? Number(r.paid) || 0 : 0)
+    + (r.later || []).filter((l) => inPeriod(l.date, timeFilter, fromDate, toDate)).reduce((x, l) => x + (Number(l.amount) || 0), 0), 0);
 
   // الواردات ضمن نفس الفترة (الربح المحتسب منها يُضاف إلى صافي الربح)
   const periodIncomeList = (((settings as any).incomes || []) as import('../types').IncomeEntry[]).filter((x) => inPeriod(x.date, timeFilter, fromDate, toDate));
@@ -348,6 +355,23 @@ export const ReportsView: React.FC = () => {
               <div className="text-[11px] text-slate-500 mt-1">{formatMoney(totalNetProfit)}{periodIncomeProfit > 0 ? ` + ${formatMoney(periodIncomeProfit)}` : ''} − {formatMoney(periodExpenses)}</div>
             </div>
           )}
+        </div>
+      )}
+
+      {payrollRuns.length > 0 && (
+        <div className="bg-white p-4 rounded-xl border border-violet-200 shadow-xs space-y-2" data-testid="payroll-deduct">
+          <label className="flex items-center gap-2 text-sm font-bold text-slate-800 cursor-pointer">
+            <input data-testid="payroll-deduct-chk" type="checkbox" checked={deductPayroll} onChange={(e) => { setDeductPayroll(e.target.checked); try { localStorage.setItem('rep_deduct_payroll', e.target.checked ? '1' : '0'); } catch {} }} className="w-4 h-4 accent-violet-600" />
+            خصم رواتب الموظفين المسددة في هذه الفترة من الأرباح
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-lg bg-violet-50 border border-violet-100 p-3"><div className="text-violet-800 font-bold mb-1">رواتب مسددة في الفترة</div><div className="text-lg font-black text-violet-700" data-testid="payroll-period">{formatMoney(periodPayroll)}</div></div>
+            {deductPayroll && (
+              <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-3"><div className="text-emerald-800 font-bold mb-1">صافي الربح بعد الرواتب{expensesAffect && periodExpenses > 0 ? ' والمصروفات' : ''}</div>
+                <div className={`text-lg font-black ${totalNetProfit + periodIncomeProfit - (expensesAffect ? periodExpenses : 0) - periodPayroll >= 0 ? 'text-emerald-700' : 'text-rose-700'}`} data-testid="payroll-net">{formatMoney(totalNetProfit + periodIncomeProfit - (expensesAffect ? periodExpenses : 0) - periodPayroll)}</div>
+                <div className="text-[11px] text-slate-500 mt-1">{formatMoney(totalNetProfit)}{periodIncomeProfit > 0 ? ` + ${formatMoney(periodIncomeProfit)}` : ''}{expensesAffect && periodExpenses > 0 ? ` − ${formatMoney(periodExpenses)}` : ''} − {formatMoney(periodPayroll)}</div></div>)}
+          </div>
+          {deductPayroll && <p className="text-[11px] text-slate-500">إن كنت تسجّل الرواتب أيضاً كمصروف ثابت فقد تُخصم مرتين؛ اختر إحدى الطريقتين.</p>}
         </div>
       )}
 

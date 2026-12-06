@@ -25,6 +25,11 @@ import { CashierInvoiceHeader } from './CashierInvoiceHeader';
 interface InvoicePrintModalProps {
   invoice: Invoice | null;
   onClose: () => void;
+  /** معاينة حجز: تُخفي الاسترجاع/التعديل */
+  reservationMode?: boolean;
+  /** يشغّل إرسال واتساب (PDF) تلقائياً عند الفتح بنص مخصص */
+  autoWhatsApp?: boolean;
+  whatsappText?: string;
 }
 
 const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
@@ -36,7 +41,7 @@ const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
   </div>
 );
 
-export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose }) => {
+export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText }) => {
   const { settings, hasPermission, featureOn, openInvoiceEditor, invoices: allInvoices, requestApproval, clearApprovalGrant, shifts } = useApp();
   const modernAllowed = featureOn('enableModernDesign');
   // قديماً كانت القيمة 'cashier' تُحفظ كقالب؛ الآن «ورقة الكاشير» خيار مستقل للورق الحراري فقط، وA4/A5 تبقيان كما كانتا
@@ -126,6 +131,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
     return pages;
   }, [invoice, displayedItems, isThermal, printLayout, ITEMS_PER_FIRST_PAGE, ITEMS_PER_SUB_PAGE]);
+
+  const waRef = React.useRef<(() => void) | null>(null);
+  useEffect(() => { if (!autoWhatsApp || !invoice) return; const t = setTimeout(() => waRef.current?.(), 1200); return () => clearTimeout(t); }, [autoWhatsApp, invoice?.id]);
 
   if (!invoice) return null;
 
@@ -432,7 +440,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
         targetPhone = '964' + targetPhone;
       }
     }
-    const shortText = `📋 قائمة مبيعات رقم ${invoice.invoiceNumber} - ${settings.storeName}\nالمبلغ المطلوب: ${invoice.total.toLocaleString()} ${currencyLabel}`;
+    const shortText = whatsappText || `📋 قائمة مبيعات رقم ${invoice.invoiceNumber} - ${settings.storeName}\nالمبلغ المطلوب: ${invoice.total.toLocaleString()} ${currencyLabel}`;
 
     setIsGeneratingPDF(true);
     setPdfNotice('جاري تجهيز ملف PDF للإرسال...');
@@ -516,6 +524,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       setIsGeneratingPDF(false);
     }
   };
+
+  waRef.current = handleShareWhatsApp;
 
   return (
     <div className="print-modal-overlay fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
@@ -681,7 +691,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
               <span>واتساب (PDF)</span>
             </button>
 
-            {invoice.status !== 'returned' && (
+            {!reservationMode && invoice.status !== 'returned' && (
               <button
                 type="button"
                 onClick={() => requestApproval('return', invoice.id, () => setIsPartialReturnOpen(true))}
