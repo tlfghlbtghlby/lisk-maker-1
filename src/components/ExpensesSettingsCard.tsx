@@ -23,6 +23,8 @@ export default function ExpensesSettingsCard() {
       {featureOn('enableStaff') && (
         <Row testid="set-staff-tab" label="إظهار خانتي الموظفين وحضور الموظفين" desc="أطفئها لإخفائهما من القائمة." on={settings.showStaffTab !== false} onChange={(v: boolean) => updateSettings({ showStaffTab: v })} />
       )}
+      <Row testid="set-sup-face" label="دخول المشرف بالوجه" desc="طريقة إضافية بجانب الرمز والبصمة (جلسة المشرف وإذن المشرف)." on={settings.supFaceOn !== false} onChange={(v: boolean) => updateSettings({ supFaceOn: v })} />
+      <Row testid="set-sup-finger" label="دخول المشرف بالبصمة" desc="إيقافه يعطّل بصمة المشرف ويبقى الرمز والوجه." on={settings.supFingerOn !== false} onChange={(v: boolean) => updateSettings({ supFingerOn: v })} />
       <Row testid="set-sup-tab" label="إظهار خانة الموردين" desc="أطفئها إن لم تحتجها." on={settings.showSuppliersTab !== false} onChange={(v: boolean) => updateSettings({ showSuppliersTab: v })} />
       <div className="text-[11px] text-slate-500 dark:text-slate-400">المندوبون: يُضبطون من خيار «نظام المندوبين» في الإعدادات.</div>
       <div className="border-t border-slate-200 dark:border-slate-700 pt-2 text-xs font-bold text-slate-800 dark:text-slate-200">💸 خانة المصروفات (الخصومات)</div>

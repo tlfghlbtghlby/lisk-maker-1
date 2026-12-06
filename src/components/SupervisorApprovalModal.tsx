@@ -2,16 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { ShieldAlert, Fingerprint, X, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useSupervisorBiometric } from './useSupervisorBiometric';
+import SupervisorFace from './SupervisorFace';
 
 /** نافذة إذن المشرف: رمز أو بصمة، لمرة واحدة ولهذه القائمة فقط */
 export const SupervisorApprovalModal: React.FC = () => {
-  const { approvalRequest, grantApproval, cancelApproval, checkSupervisorCode, invoices } = useApp();
+  const { approvalRequest, grantApproval, cancelApproval, checkSupervisorCode, invoices, settings } = useApp();
   const [code, setCode] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const open = !!approvalRequest;
 
-  const bio = useSupervisorBiometric(open, () => grantApproval());
+  const bio = useSupervisorBiometric(open && settings.supFingerOn !== false, () => grantApproval());
 
   useEffect(() => {
     if (open) { setCode(''); setErr(null); }
@@ -49,7 +50,9 @@ export const SupervisorApprovalModal: React.FC = () => {
           اطلب من المشرف أن يضع إصبعه على البصمة أو يُدخل رمزه. يسمح الإذن <b>بهذه المرة وهذه القائمة فقط</b>.
         </p>
 
-        {bio.hasCreds && bio.status !== 'unsupported' && (
+        <SupervisorFace onMatch={() => { bio.stop(); grantApproval(); }} />
+
+        {settings.supFingerOn !== false && bio.hasCreds && bio.status !== 'unsupported' && (
           <button type="button" onClick={bio.start} className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${bio.status === 'waiting' ? 'bg-sky-50 border-sky-300 text-sky-800' : 'bg-slate-50 border-slate-300 text-slate-700'}`}>
             <Fingerprint className={`w-5 h-5 ${bio.status === 'waiting' ? 'animate-pulse' : ''}`} />
             {bio.status === 'waiting' ? 'بانتظار البصمة... ضع الإصبع الآن' : 'إعادة محاولة البصمة'}
