@@ -1764,6 +1764,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           tombstones: result.tombstones,
           offers: [],
           features: storeFeatures,
+          enableCheckerPlus: (currentUser as any)?.enableCheckerPlus === true,
           lastSavedByClient: currentSessionId,
           updatedAt: new Date().toISOString()
         });
