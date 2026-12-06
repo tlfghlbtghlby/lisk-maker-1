@@ -86,6 +86,7 @@ import { ActiveSessionsModal } from './ActiveSessionsModal';
 import { buildCheckerUrl, CHECKER_LEVEL_LABELS, STOCK_COLOR_DEFAULTS } from '../utils/checkerLinks';
 import ThemeCustomizer from './ThemeCustomizer';
 import ExpensesSettingsCard from './ExpensesSettingsCard';
+import CheckerPlusSettings from './CheckerPlusSettings';
 import DefaultCartonSetting from './DefaultCartonSetting';
 import AutoContrastToggle from './AutoContrastToggle';
 import PremiumButtonsToggle from './PremiumButtonsToggle';
@@ -1163,6 +1164,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               <span>رابط ورمز QR قارئ الأسعار المشفر للزبائن (أونلاين وأوفلاين)</span>
             </h3>
           </div>
+
+          <CheckerPlusSettings />
 
           <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-xs font-bold text-slate-200">إظهار الكمية المتوفرة للزبون</div>

@@ -1,0 +1,51 @@
+import { useSyncExternalStore } from 'react';
+import { supabaseUrl, supabaseAnonKey } from '../supabaseConfig';
+
+export interface ReservationItem { id: string; name: string; barcode?: string; price: number; qty: number }
+export interface Reservation {
+  id: string; store_uid: string; code: string | null; cust_name: string; cust_phone: string; cust_address: string; note: string;
+  items: ReservationItem[]; total: number; status: 'new' | 'accepted' | 'ready' | 'invoiced' | 'rejected' | 'cancelled' | 'archived'; created_at: string;
+}
+
+async function rpc<T = any>(fn: string, body: any): Promise<T> {
+  const r = await fetch(`${supabaseUrl}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const t = await r.text();
+  if (!r.ok) throw new Error(t.slice(0, 200));
+  return (t ? JSON.parse(t) : null) as T;
+}
+
+export const submitReservation = (store: string, v: { name: string; phone: string; address: string; note: string; items: ReservationItem[]; total: number; code?: string }) =>
+  rpc<string>('submit_reservation', { p_store: store, p_name: v.name, p_phone: v.phone, p_address: v.address, p_note: v.note, p_items: v.items, p_total: v.total, p_code: v.code || '' });
+export const lookupCustomerCode = async (store: string, code: string) => { const r = await rpc<any[]>('lookup_customer_code', { p_store: store, p_code: code }); return r?.[0] ? { name: r[0].cust_name as string, phone: r[0].cust_phone as string, address: r[0].cust_address as string } : null; };
+export const syncCustomerCodes = (store: string, list: { code: string; name: string; phone: string; address: string }[]) => rpc('sync_customer_codes', { p_store: store, p_list: list });
+export const fetchReservations = (store: string) => rpc<Reservation[]>('list_reservations', { p_store: store });
+export const changeReservationStatus = (store: string, id: string, from: string[], to: string) => rpc<boolean>('set_reservation_status', { p_store: store, p_id: id, p_from: from, p_to: to });
+
+// ===== مخزن حالة مشترك (استعلام دوري واحد لكل البرنامج) =====
+type S = { list: Reservation[]; error: string; loaded: boolean };
+let state: S = { list: [], error: '', loaded: false };
+const subs = new Set<() => void>();
+const set = (s: S) => { state = s; subs.forEach(f => f()); };
+let timer: any = null; let curStore = '';
+export async function refreshReservations() {
+  if (!curStore) return;
+  try { set({ list: await fetchReservations(curStore) || [], error: '', loaded: true }); } catch (e: any) { set({ ...state, error: e?.message || 'خطأ', loaded: true }); }
+}
+export function startReservations(store: string | null) {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (!store) { curStore = ''; set({ list: [], error: '', loaded: false }); return; }
+  if (curStore !== store) set({ list: [], error: '', loaded: false });
+  curStore = store; void refreshReservations(); timer = setInterval(refreshReservations, 30000);
+}
+export function useReservations(): S {
+  return useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, () => state, () => state);
+}
+/** الكميات المحجوزة (بعد القبول ولم تُفوتَر) لكل مادة */
+export function reservedByProduct(list: Reservation[]) {
+  const m = new Map<string, { name: string; accepted: number; pending: number }>();
+  for (const r of list) {
+    const k = r.status === 'accepted' || r.status === 'ready' ? 'accepted' : r.status === 'new' ? 'pending' : null; if (!k) continue;
+    for (const it of r.items || []) { const x = m.get(it.id) || { name: it.name, accepted: 0, pending: 0 }; x[k] += Number(it.qty) || 0; m.set(it.id, x); }
+  }
+  return m;
+}

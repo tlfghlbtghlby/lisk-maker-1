@@ -1,3 +1,5 @@
+import { ReservedStockCard } from './ReservationsPanel';
+import { useCheckerPlus } from './CheckerPlusSettings';
 import { StockAdjustModal } from './StockAdjustModal';
 import { StocktakeModal } from './StocktakeModal';
 import { ProductBarcodeMenu, BarcodeSheetModal, BarcodeSheetButton } from './BarcodePrint';
@@ -62,6 +64,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setIsDuplicatesModalOpen,
     priceTypeOn,
   } = useApp();
+  const plus = useCheckerPlus();
 
   const [movementProduct, setMovementProduct] = useState<Product | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -225,6 +228,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <div className="flex justify-end">
       </div>
       
+      {plus.on && <ReservedStockCard />}
+
       {/* Top Valuation Summary Cards */}
       {canViewCost ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

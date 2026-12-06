@@ -89,6 +89,7 @@ export const AdminPanel: React.FC = () => {
   const [editEnableSpecialPrice, setEditEnableSpecialPrice] = useState(true);
   const [editEnableAccounting, setEditEnableAccounting] = useState(true);
   const [editEnableStaff, setEditEnableStaff] = useState(true);
+  const [editEnableCheckerPlus, setEditEnableCheckerPlus] = useState(false);
   const [editAiEnabled, setEditAiEnabled] = useState(true);
   const [editAiDaily, setEditAiDaily] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -283,6 +284,7 @@ export const AdminPanel: React.FC = () => {
     setEditEnableSpecialPrice(client.enableSpecialPrice !== false);
     setEditEnableAccounting(client.enableAccounting !== false);
     setEditEnableStaff(client.enableStaff !== false);
+    setEditEnableCheckerPlus(client.enableCheckerPlus === true);
     setEditAiEnabled(true);
     setEditAiDaily('');
     getDocument('config', 'ai_scan_limits').then((d: any) => {
@@ -333,6 +335,7 @@ export const AdminPanel: React.FC = () => {
         enableSpecialPrice: editEnableSpecialPrice,
         enableAccounting: editEnableAccounting,
         enableStaff: editEnableStaff,
+        enableCheckerPlus: editEnableCheckerPlus,
       };
 
       if (editPassword && editPassword.trim().length >= 6) {
@@ -360,6 +363,7 @@ export const AdminPanel: React.FC = () => {
             enableSpecialPrice: editEnableSpecialPrice,
             enableAccounting: editEnableAccounting,
             enableStaff: editEnableStaff,
+            enableCheckerPlus: editEnableCheckerPlus,
             settings: {
               ...currentSettings,
               enableShifts: editEnableShifts,
@@ -373,6 +377,7 @@ export const AdminPanel: React.FC = () => {
               enableSpecialPrice: editEnableSpecialPrice,
               enableAccounting: editEnableAccounting,
               enableStaff: editEnableStaff,
+              enableCheckerPlus: editEnableCheckerPlus,
             }
           });
         }
@@ -1300,6 +1305,17 @@ export const AdminPanel: React.FC = () => {
                       className="accent-purple-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-purple-300">الموظفون وحضورهم</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
+                    <input
+                      data-testid="admin-enable-checker-plus"
+                      type="checkbox"
+                      checked={editEnableCheckerPlus}
+                      onChange={(e) => setEditEnableCheckerPlus(e.target.checked)}
+                      className="accent-indigo-500 w-3.5 h-3.5"
+                    />
+                    <span className="font-bold text-indigo-300">قارئ الأسعار المتقدم (حجوزات وصور)</span>
                   </label>
 
                   <div className="col-span-2 flex flex-wrap items-center gap-3 p-2 rounded-lg bg-slate-900/60 border border-violet-500/40">

@@ -126,6 +126,8 @@ interface AppContextType {
   activeDraftId: string;
   activeDraft: POSDraftOrder;
   updateActiveDraft: (updates: Partial<POSDraftOrder>) => void;
+  /** يفتح حجزاً كقائمة جديدة في الكاشير (دون المساس بالقائمة الحالية) */
+  openReservationInDraft: (cartItems: InvoiceItem[], customerName: string, phone: string, notes?: string) => string;
   addNewDraft: () => string;
   switchToDraft: (id: string) => void;
   clearCurrentDraft: () => void;
@@ -928,6 +930,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return order;
       });
     });
+  };
+
+  const openReservationInDraft = (cartItems: InvoiceItem[], customerName: string, phone: string, notes?: string): string => {
+    const usedNumbers = new Set(draftOrders.map(d => d.orderNumber));
+    let nextNum = 1;
+    while (usedNumbers.has(nextNum)) nextNum++;
+    const o = { ...createDefaultDraftOrder(nextNum), cartItems, customCustomerName: customerName, customerPhone: phone, ...(notes ? { notes } : {}) } as POSDraftOrder;
+    setDraftOrders(prev => [...prev, o]);
+    setActiveDraftId(o.id);
+    return o.id;
   };
 
   const addNewDraft = (): string => {
@@ -4094,6 +4106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeDraftId,
         activeDraft,
         updateActiveDraft,
+        openReservationInDraft,
         addNewDraft,
         switchToDraft,
         clearCurrentDraft,

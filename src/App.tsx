@@ -22,6 +22,9 @@ import { SuppliersView } from './components/SuppliersView';
 import { ExpensesView } from './components/ExpensesView';
 import { AccountingView } from './components/AccountingView';
 import EmployeesView from './components/EmployeesView';
+import ReservationsPanel from './components/ReservationsPanel';
+import { useCheckerPlus } from './components/CheckerPlusSettings';
+import { startReservations, syncCustomerCodes } from './utils/reservations';
 import StaffAttendanceView from './components/StaffAttendanceView';
 import { offerInfoFor } from './utils/promotions';
 import { OffersView } from './components/OffersView';
@@ -60,6 +63,18 @@ const MainContent: React.FC = () => {
     storeFeatures,
     featureOn
   } = useApp();
+  const plus = useCheckerPlus();
+  const customersAll: any[] = (useApp() as any).customers || [];
+  // استعلام الحجوزات + رفع رموز الزبائن للسحابة (فقط عند تفعيل الميزة)
+  useEffect(() => { startReservations(plus.on && plus.uid ? plus.uid : null); return () => startReservations(null); }, [plus.on, plus.uid]);
+  const codesSig = JSON.stringify(customersAll.filter(c => c.reserveCode).map(c => [c.reserveCode, c.name, c.phone, c.address || '']));
+  useEffect(() => {
+    if (!plus.on || !plus.uid) return;
+    const t = setTimeout(() => { void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, [codesSig, plus.on, plus.uid]);
+
+  useEffect(() => { const h = (e: any) => { if (e?.detail) setActiveTab(e.detail as TabType); }; window.addEventListener('mufakir:goto', h); return () => window.removeEventListener('mufakir:goto', h); }, []);
 
   const [isGuest, setIsGuest] = useState(false);
   // 1. فحص هل النافذة المفتوحة حالياً هي نافذة منفصلة مستقلة عبر فحص standalone=true بدقة
@@ -635,6 +650,8 @@ const MainContent: React.FC = () => {
         {activeTab === 'accounting' && hasPermission('canViewReports') && settings.showAccountingTab !== false && featureOn('enableAccounting') && (
           <AccountingView />
         )}
+
+        {plus.on && plus.uid && ['pos', 'customers', 'inventory', 'home'].includes(activeTab) && <ReservationsPanel owner={plus.uid} />}
 
         {activeTab === 'employees' && hasPermission('canAccessSettings') && settings.showStaffTab !== false && featureOn('enableStaff') && (
           <EmployeesView />
