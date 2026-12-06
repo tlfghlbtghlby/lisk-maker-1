@@ -570,7 +570,10 @@ export interface CurrencyCfg { code: string; symbol: string; rate: number }
 export interface CheckEntry { id: string; kind: 'in' | 'out'; number: string; bank?: string; party: string; amount: number; issueDate: string; dueDate: string; status: 'pending' | 'cleared' | 'bounced' | 'cancelled'; counter: string; clearedAt?: string; notes?: string }
 export interface FixedAsset { id: string; name: string; cost: number; date: string; lifeYears: number; salvage: number; payAcc: string; sold?: boolean }
 export interface CostCenter { id: string; name: string }
-export interface AccountingData { checks?: CheckEntry[]; assets?: FixedAsset[]; centers?: CostCenter[]; expenseCenters?: Record<string, string>; employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
+export interface OrderItem { name: string; qty: number; price: number }
+export interface OrderEntry { id: string; kind: 'sale' | 'purchase'; party: string; date: string; dueDate?: string; items: OrderItem[]; total: number; deposit: number; status: 'open' | 'delivered' | 'cancelled'; doneAt?: string; notes?: string }
+export interface AttendanceRec { id: string; empId: string; date: string; inAt?: string; outAt?: string; absent?: boolean; notes?: string }
+export interface AccountingData { orders?: OrderEntry[]; attendance?: AttendanceRec[]; sources?: Record<string, boolean>; checks?: CheckEntry[]; assets?: FixedAsset[]; centers?: CostCenter[]; expenseCenters?: Record<string, string>; employees?: Employee[]; payrolls?: PayrollRun[]; plans?: InstallmentPlan[]; currency?: CurrencyCfg; accounts?: Account[]; entries?: JournalEntry[]; autoPost?: boolean; autoOpeningStock?: boolean; seq?: number }
 
 /** سجل إرجاع مواد بدون قائمة (إرجاع مواد صافي) */
 export interface LooseReturnEntry {
