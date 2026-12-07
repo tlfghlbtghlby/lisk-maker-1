@@ -1,0 +1,298 @@
+package com.mufakir.admin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private data class Win(val from: Long?, val to: Long?)
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
+        content()
+    }
+}
+
+@Composable
+fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -> Unit) {
+    val uid = c.optString("uid")
+    val scope = rememberCoroutineScope()
+    var msg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    var name by remember { mutableStateOf(c.optString("displayName")) }
+    var store by remember { mutableStateOf(c.optString("storeName")) }
+    var phone by remember { mutableStateOf(c.optString("phone")) }
+    var active by remember { mutableStateOf(!c.has("isActive") || c.optBoolean("isActive", true)) }
+    var permanent by remember { mutableStateOf(c.optBoolean("isPermanent", false)) }
+    var expiry by remember { mutableStateOf(Dates.show(Dates.parseIso(c.optString("trialExpiresAt", "")))) }
+    var newPass by remember { mutableStateOf("") }
+
+    val flags = remember { mutableStateMapOf<String, Boolean>().also { m -> FEATURES.forEach { m[it.key] = c.featureOn(it) } } }
+    val timers = remember {
+        mutableStateMapOf<String, Win>().also { m ->
+            val t = c.optJSONObject("featureTimers")
+            if (t != null) FEATURES.forEach { f ->
+                val w = t.optJSONObject(f.key)
+                if (w != null) {
+                    val a = Dates.parseIso(w.optString("from", "")).takeIf { it > 0 }
+                    val b = Dates.parseIso(w.optString("to", "")).takeIf { it > 0 }
+                    if (a != null || b != null) m[f.key] = Win(a, b)
+                }
+            }
+        }
+    }
+    var timerFor by remember { mutableStateOf<Feat?>(null) }
+
+    val cloud0 = c.optJSONObject("cloud")
+    var cUrl by remember { mutableStateOf(cloud0?.optString("url") ?: "") }
+    var cKey by remember { mutableStateOf(cloud0?.optString("anonKey") ?: "") }
+    var cOn by remember { mutableStateOf(cloud0?.optBoolean("enabled", false) ?: false) }
+    var cDelta by remember { mutableStateOf(cloud0?.optBoolean("delta", false) ?: false) }
+    var token by remember { mutableStateOf("") }
+    var sbEmail by remember { mutableStateOf("") }
+    var playEmail by remember { mutableStateOf("") }
+    var sbPass by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    // الرمز وحسابات المحل المحفوظة على الخادم
+    LaunchedEffect(uid) {
+        try { token = Api.call(key, "get_token") { put("uid", uid) }.optString("accessToken") } catch (e: ApiError) { }
+        try {
+            val r = Api.call(key, "get_creds") { put("uid", uid) }
+            sbEmail = r.optString("supabaseEmail"); playEmail = r.optString("playEmail"); sbPass = r.optString("supabasePassword")
+        } catch (e: ApiError) { }
+    }
+
+    fun run(block: suspend () -> String) {
+        busy = true; msg = null
+        scope.launch {
+            try { msg = true to block() } catch (e: ApiError) { msg = false to (e.message ?: "فشل") }
+            busy = false
+        }
+    }
+
+    fun extend(days: Int) {
+        val base = Dates.parseLocal(expiry) ?: 0L
+        val start = maxOf(base, System.currentTimeMillis())
+        expiry = Dates.show(start + days * 86400000L); permanent = false
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, null) }
+            Column {
+                Text(c.optString("storeName").ifEmpty { c.optString("displayName") }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("@" + c.optString("username"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        msg?.let { Text(it.second, color = if (it.first) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp)) }
+
+        Section("المعلومات") {
+            OutlinedTextField(store, { store = it }, label = { Text("اسم المتجر") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, label = { Text("اسم صاحب الحساب") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(phone, { phone = it }, label = { Text("الهاتف") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(newPass, { newPass = it }, label = { Text("كلمة مرور جديدة (اتركها فارغة لعدم التغيير)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        }
+
+        Section("الاشتراك") {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("الحساب فعّال", Modifier.weight(1f)); Switch(active, { active = it }) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("اشتراك دائم (مدى الحياة)", Modifier.weight(1f)); Switch(permanent, { permanent = it }) }
+            if (!permanent) {
+                OutlinedTextField(expiry, { expiry = it }, label = { Text("ينتهي في (yyyy-MM-dd HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1 to "+يوم", 7 to "+7", 30 to "+30", 365 to "+سنة").forEach { (d, l) ->
+                        OutlinedButton(onClick = { extend(d) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text(l, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+
+        Section("الميزات (الساعة لتحديد مدة التفعيل)") {
+            FEATURES.forEach { f ->
+                val w = timers[f.key]
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(f.label)
+                        if (w != null) Text(
+                            "من " + (w.from?.let { Dates.show(it) } ?: "الآن") + " إلى " + (w.to?.let { Dates.show(it) } ?: "دون نهاية"),
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = { timerFor = f }) {
+                        Icon(Icons.Filled.AccessTime, "مدة", tint = if (w != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(flags[f.key] == true, { flags[f.key] = it })
+                }
+            }
+        }
+
+        Button(
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val exp: Long? = if (permanent) null else if (expiry.isBlank()) null else Dates.parseLocal(expiry)
+                if (!permanent && expiry.isNotBlank() && exp == null) { msg = false to "صيغة تاريخ الانتهاء غير صحيحة."; return@Button }
+                for ((k, w) in timers) if (w.from != null && w.to != null && w.to <= w.from) { msg = false to "مدة غير صالحة في أحد الميزات ($k)."; return@Button }
+                run {
+                    val fields = JSONObject()
+                        .put("displayName", name.trim()).put("storeName", store.trim()).put("phone", phone.trim())
+                        .put("isActive", active).put("isPermanent", permanent)
+                        .put("trialExpiresAt", if (exp != null) Dates.toIso(exp) else JSONObject.NULL)
+                    FEATURES.forEach { fields.put(it.key, flags[it.key] == true) }
+                    val tj = JSONObject()
+                    timers.forEach { (k, w) ->
+                        val o = JSONObject()
+                        w.from?.let { o.put("from", Dates.toIso(it)) }
+                        w.to?.let { o.put("to", Dates.toIso(it)) }
+                        tj.put(k, o)
+                    }
+                    fields.put("featureTimers", tj)
+                    if (cUrl.isNotBlank()) fields.put("cloud", JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", cDelta))
+                    else if (cloud0 != null) fields.put("cloud", JSONObject.NULL)
+                    Api.call(key, "client_update") {
+                        put("uid", uid); put("fields", fields)
+                        if (newPass.isNotEmpty()) put("newPassword", newPass)
+                    }
+                    if (token.isNotBlank()) Api.call(key, "save_token") { put("uid", uid); put("accessToken", token.trim()) }
+                    newPass = ""
+                    onChanged()
+                    "تم الحفظ ✅"
+                }
+            },
+        ) { Text(if (busy) "جارٍ الحفظ…" else "حفظ التعديلات") }
+
+        Section("سحابة المحل") {
+            OutlinedTextField(cUrl, { cUrl = it }, label = { Text("رابط السحابة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(cKey, { cKey = it }, label = { Text("مفتاح السحابة (anon)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(token, { token = it }, label = { Text("رمز السحابة (Access Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("السحابة مفعّلة", Modifier.weight(1f)); Switch(cOn, { cOn = it }) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("مزامنة التغييرات (delta)", Modifier.weight(1f)); Switch(cDelta, { cDelta = it }) }
+            Text("احفظ التعديلات أولاً ليُحفظ الرابط، ثم يُتحقق من الرمز ويُحفظ على الخادم.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                run {
+                    val r = Api.call(key, "apply") { put("uid", uid) }
+                    r.optString("message").ifEmpty { "تم" }
+                }
+            }) { Text("رفع تعديلات هيكل السحابة لهذا المحل") }
+            OutlinedButton(enabled = !busy && token.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+                run { Api.call(key, "delete_token") { put("uid", uid) }; token = ""; "حُذف رمز الوصول." }
+            }) { Text("حذف الرمز المحفوظ") }
+        }
+
+        Section("حسابات المحل المحفوظة") {
+            OutlinedTextField(sbEmail, { sbEmail = it }, label = { Text("إيميل حساب Supabase") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(playEmail, { playEmail = it }, label = { Text("إيميل Google Play (الرمز)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(sbPass, { sbPass = it }, label = { Text("كلمة مرور حساب Supabase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Text("تُحفظ في جدول مقفل على الخادم، وكلمة المرور تُخزَّن كنص ظاهر هناك.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                run {
+                    Api.call(key, "save_creds") { put("uid", uid); put("supabaseEmail", sbEmail.trim()); put("playEmail", playEmail.trim()); put("supabasePassword", sbPass) }
+                    "تم حفظ الحسابات ✅"
+                }
+            }) { Text("حفظ الحسابات") }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("حذف الحساب نهائياً", color = MaterialTheme.colorScheme.error) }
+        Spacer(Modifier.height(32.dp))
+    }
+
+    timerFor?.let { f ->
+        TimerDialog(f, timers[f.key], onClose = { timerFor = null }, onApply = { w -> if (w == null) timers.remove(f.key) else timers[f.key] = w; timerFor = null })
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("حذف الحساب؟") },
+            text = { Text("سيُحذف حساب ${c.optString("username")} ووثيقة متجره ورمزه المحفوظ. لا يمكن التراجع.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    run { Api.call(key, "client_delete") { put("uid", uid) }; onChanged(); onBack(); "حُذف" }
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("إلغاء") } },
+        )
+    }
+}
+
+@Composable
+private fun TimerDialog(f: Feat, cur: Win?, onClose: () -> Unit, onApply: (Win?) -> Unit) {
+    var from by remember { mutableStateOf(cur?.from?.let { Dates.show(it) } ?: "") }
+    var to by remember { mutableStateOf(cur?.to?.let { Dates.show(it) } ?: "") }
+    var err by remember { mutableStateOf<String?>(null) }
+    fun preset(days: Int) {
+        val now = System.currentTimeMillis()
+        from = Dates.show(now); to = Dates.show(now + days * 86400000L)
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("مدة تفعيل: ${f.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { preset(1) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("يوم", fontSize = 12.sp) }
+                    OutlinedButton(onClick = { preset(2) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("يومين", fontSize = 12.sp) }
+                    OutlinedButton(onClick = { preset(365) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("سنة", fontSize = 12.sp) }
+                    OutlinedButton(onClick = { from = ""; to = "" }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("مدى الحياة", fontSize = 12.sp) }
+                }
+                OutlinedTextField(from, { from = it; err = null }, label = { Text("من (yyyy-MM-dd HH:mm)") }, singleLine = true)
+                OutlinedTextField(to, { to = it; err = null }, label = { Text("إلى (yyyy-MM-dd HH:mm)") }, singleLine = true)
+                Text("بلا تاريخ = مدى الحياة إلى حين الإيقاف.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val a = if (from.isBlank()) null else Dates.parseLocal(from)
+                val b = if (to.isBlank()) null else Dates.parseLocal(to)
+                if ((from.isNotBlank() && a == null) || (to.isNotBlank() && b == null)) { err = "صيغة التاريخ غير صحيحة."; return@Button }
+                if (a != null && b != null && b <= a) { err = "النهاية يجب أن تكون بعد البداية."; return@Button }
+                onApply(if (a == null && b == null) null else Win(a, b))
+            }) { Text("تطبيق") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("إلغاء") } },
+    )
+}
