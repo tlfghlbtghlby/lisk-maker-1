@@ -156,7 +156,7 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
                 Text("الدين الحالي: " + m(c.debt) + " د.ع", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (c.debt > 0) cs.error else cs.primary)
                 if (mode == "main") {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalButton(onClick = { mode = "pay" }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("دفعة", fontSize = 12.sp) }
+                        if (LocalPerms.current.can("canReceiveDebtPayment")) FilledTonalButton(onClick = { mode = "pay" }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("دفعة", fontSize = 12.sp) }
                         FilledTonalButton(onClick = { mode = "alloc"; picked.clear() }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("تسديد قوائم", fontSize = 12.sp) }
                         FilledTonalButton(onClick = { mode = "manual" }, shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("دين يدوي", fontSize = 12.sp) }
                     }
@@ -322,7 +322,7 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
                 }
             },
             confirmButton = { TextButton(onClick = { printing = i; sel = null }) { Text("طباعة / مشاركة") } },
-            dismissButton = { Row { if (i.status != "returned") TextButton(onClick = { returning = i; sel = null }) { Text("إرجاع") }; TextButton(onClick = { sel = null }) { Text("إغلاق") } } },
+            dismissButton = { Row { if (i.status != "returned" && LocalPerms.current.can("canReturnInvoice")) TextButton(onClick = { returning = i; sel = null }) { Text("إرجاع") }; TextButton(onClick = { sel = null }) { Text("إغلاق") } } },
         )
     }
     printing?.let { iv -> ReceiptDialog(iv, store.ifEmpty { session.storeName }, footer, onClose = { printing = null }) }

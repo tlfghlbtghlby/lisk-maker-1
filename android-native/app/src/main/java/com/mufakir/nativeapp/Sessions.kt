@@ -69,7 +69,7 @@ object SessionRepo {
     } catch (e: Exception) { 0L }
 
     /** يسجّل نبضة هذا الجهاز. يعيد false إن أُنهيت جلسته من جهاز آخر (يجب الخروج). أخطاء الشبكة تُتجاهل (true). */
-    suspend fun beat(ctx: Context, s: Session, activeShiftId: String?): Boolean {
+    suspend fun beat(ctx: Context, s: Session, activeShiftId: String?, who: String = "", role: String = ""): Boolean {
         return try {
             val cfg = CloudCfg.MAIN
             val id = docId(ctx, s)
@@ -86,6 +86,8 @@ object SessionRepo {
                 .put("lastActive", now).put("createdAt", prev?.optString("createdAt")?.ifEmpty { null } ?: now)
                 .put("terminated", false)
             if (activeShiftId != null) doc.put("activeShiftId", activeShiftId)
+            if (who.isNotEmpty()) doc.put("sessionWho", who)
+            if (role.isNotEmpty()) doc.put("sessionRole", role)
             Cloud.upsertDoc(cfg, "sessions", id, doc)
             true
         } catch (e: Exception) { true }
@@ -114,11 +116,11 @@ object SessionRepo {
 
 /** نبض الجلسة كل 20 ثانية؛ عند إنهاء الجلسة من جهاز آخر يُستدعى onKicked. */
 @Composable
-fun SessionHeartbeat(session: Session, activeShiftId: String?, onKicked: () -> Unit) {
+fun SessionHeartbeat(session: Session, activeShiftId: String?, who: String, role: String, onKicked: () -> Unit) {
     val ctx = LocalContext.current
-    LaunchedEffect(session.uid, activeShiftId) {
+    LaunchedEffect(session.uid, activeShiftId, who) {
         while (true) {
-            if (!SessionRepo.beat(ctx, session, activeShiftId)) { onKicked(); break }
+            if (!SessionRepo.beat(ctx, session, activeShiftId, who, role)) { onKicked(); break }
             delay(20_000)
         }
     }
@@ -138,7 +140,7 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
 
     LaunchedEffect(tick) {
         while (true) {
-            try { SessionRepo.beat(ctx, session, null); items = SessionRepo.list(ctx, session); msg = null }
+            try { items = SessionRepo.list(ctx, session); msg = null }
             catch (e: Exception) { msg = "تعذر تحميل الجلسات. تحقق من الإنترنت." }
             loading = false
             delay(10_000)
@@ -166,6 +168,7 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
                     if (mine) Text("هذا الجهاز", fontSize = 11.sp, color = cs.primary, fontWeight = FontWeight.Bold)
                 }
                 Text(listOf(d.optString("os"), d.optString("browser")).filter { it.isNotEmpty() }.joinToString(" — "), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                if (d.optString("sessionWho").isNotEmpty()) Text("الجلسة: " + d.optString("sessionWho"), fontSize = 12.sp, color = cs.onSurfaceVariant)
                 Text("آخر نشاط: " + d.optString("lastActive").take(16).replace('T', ' ') + " (UTC)", fontSize = 11.sp, color = cs.onSurfaceVariant)
                 if (mine || canTerminate) {
                     Spacer(Modifier.height(8.dp))

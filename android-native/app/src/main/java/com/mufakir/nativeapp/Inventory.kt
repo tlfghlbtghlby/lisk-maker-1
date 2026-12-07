@@ -111,7 +111,7 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("المواد والمخزن", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
-            FilledTonalButton(onClick = { adding = true }, shape = RoundedCornerShape(16.dp)) {
+            if (LocalPerms.current.can("canAddNewProduct")) FilledTonalButton(onClick = { adding = true }, shape = RoundedCornerShape(16.dp)) {
                 Icon(Icons.Filled.Add, null); Spacer(Modifier.size(4.dp)); Text("مادة")
             }
         }
@@ -188,7 +188,7 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: 
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
-        dismissButton = { TextButton(onClick = onEdit) { Text("تعديل") } },
+        dismissButton = { if (LocalPerms.current.can("canEditProductPrice")) TextButton(onClick = onEdit) { Text("تعديل") } },
         title = { Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -207,8 +207,8 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: 
                 if (p.wholesale > 0) Text("سعر الجملة: " + num(p.wholesale) + " د.ع", fontSize = 13.sp)
                 if (p.superW > 0) Text("جملة الجملة: " + num(p.superW) + " د.ع", fontSize = 13.sp)
                 if (p.special > 0) Text("السعر الخاص: " + num(p.special) + " د.ع", fontSize = 13.sp)
-                Text("سعر الشراء: " + num(p.cost) + " د.ع", fontSize = 13.sp, color = cs.onSurfaceVariant)
-                if (p.cost > 0 && p.price > 0) Text("الربح للقطعة: " + num(p.price - p.cost) + " د.ع", fontSize = 13.sp, color = cs.primary)
+                if (LocalPerms.current.can("canViewCostPrice")) Text("سعر الشراء: " + num(p.cost) + " د.ع", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                if (LocalPerms.current.can("canViewCostPrice") && p.cost > 0 && p.price > 0) Text("الربح للقطعة: " + num(p.price - p.cost) + " د.ع", fontSize = 13.sp, color = cs.primary)
                 Text("المخزون: " + num(p.stock) + (if (p.unit.isNotEmpty()) " " + p.unit else ""), fontSize = 13.sp)
                 if (p.perCarton > 0) Text("القطع في الكرتون: " + num(p.perCarton), fontSize = 13.sp)
                 if (p.perDozen > 0) Text("القطع في الدرزن: " + num(p.perDozen), fontSize = 13.sp)
@@ -266,7 +266,7 @@ private fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: (
                 OutlinedTextField(cat, { cat = it }, label = { Text("الفئة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(extra, { extra = it }, label = { Text("باركودات إضافية (واحد بكل سطر)") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(cost, { cost = it }, label = { Text("الشراء") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                    if (LocalPerms.current.can("canViewCostPrice")) OutlinedTextField(cost, { cost = it }, label = { Text("الشراء") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                     OutlinedTextField(price, { price = it }, label = { Text("المفرد") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

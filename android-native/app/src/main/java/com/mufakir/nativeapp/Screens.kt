@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +98,33 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         if (sm != null && id != null && sm.shiftsList.none { it.id == id && it.active }) ShiftPrefs.set(ctx, session.uid, null)
         activeShift = ShiftPrefs.get(ctx, session.uid)
     }
+    val roleInit = remember(session.uid) { Roles.load(ctx, session.uid) }
+    var role by remember(session.uid) { mutableStateOf(roleInit.first) }
+    var supId by remember(session.uid) { mutableStateOf(roleInit.second) }
+    var roleDialog by remember { mutableStateOf(false) }
+    val rset = summary?.settingsRaw ?: org.json.JSONObject()
+    val perms = remember(role, supId, rset) { Roles.compute(role, supId, rset) }
+    // إن أُلغيت جلسة الدور الحالي من الإعدادات نرجع لجلسة متاحة
+    LaunchedEffect(role, rset) {
+        if (summary != null && !Roles.roleAllowed(role, rset)) {
+            val next = if (Roles.roleAllowed(Roles.EMPLOYEE, rset)) Roles.EMPLOYEE else Roles.ADMIN
+            role = next; supId = null; Roles.save(ctx, session.uid, next, null)
+        }
+    }
+    fun tabOk(i: Int) = when (i) { 1 -> perms.can("canSell"); 2 -> perms.can("canAccessInventory"); 3 -> perms.can("canViewCustomers"); else -> true }
+    fun subOk(k: String?) = when (k) {
+        null -> true
+        "invoices" -> perms.can("canViewInvoices")
+        "reservations" -> perms.can("canSell")
+        "accounting", "expenses", "reports" -> perms.can("canViewReports")
+        "shifts" -> perms.can("canAccessShifts") && session.shiftsOn
+        "reps" -> perms.can("canManageSalesReps")
+        "suppliers" -> perms.can("canAccessInventory") && perms.can("canManageSuppliers")
+        "staff", "offers", "backup", "settings" -> perms.can("canAccessSettings")
+        else -> true
+    }
+    LaunchedEffect(perms) { if (!tabOk(tab)) tab = 0; if (!subOk(sub)) sub = null }
+    val who = if (role == Roles.SUPERVISOR) Roles.label(role) + ": " + Roles.supervisorName(rset, supId) else Roles.label(role)
     androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
     LaunchedEffect(session.uid, reload) {
         loading = true; loadErr = null
@@ -116,13 +144,13 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         if (notes.isNotEmpty() && loadErr == null) loadErr = notes.joinToString("\n")
         loading = false
     }
-    SessionHeartbeat(session, activeShift, onKicked = onLogout)
+    SessionHeartbeat(session, activeShift, who, role, onKicked = onLogout)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NAV.forEachIndexed { i, item ->
-                    NavigationBarItem(
+                    if (tabOk(i)) NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
                         icon = { Icon(item.icon, contentDescription = item.label) },
@@ -133,15 +161,20 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
+            CompositionLocalProvider(LocalPerms provides perms) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
                 1 -> PosScreen(session, summary, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), summary?.reps ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ }, promotions = summary?.settingsRaw?.optJSONArray("promotions"), serialsOn = summary?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true)
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, canTerminate = true, onBack = { sub = null }, onLogout = onLogout) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, canTerminate = perms.can("canEndRemoteSessions"), onBack = { sub = null }, onLogout = onLogout) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, perms, who, onSwitchRole = { roleDialog = true }, shiftsOn = session.shiftsOn, onOpen = { sub = it })
+            }
             }
         }
     }
+    if (roleDialog) RoleSwitchDialog(session, rset, role, onDone = { r, sid ->
+        role = r; supId = sid; Roles.save(ctx, session.uid, r, sid); roleDialog = false
+    }, onClose = { roleDialog = false })
 }
 
 @Composable
@@ -281,9 +314,9 @@ private fun InvoiceRow(kind: String, title: String, time: String, amount: String
 private data class Section(val label: String, val icon: ImageVector, val key: String = "")
 
 @Composable
-private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, onOpen: (String) -> Unit) {
+private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, perms: Perms, who: String, onSwitchRole: () -> Unit, shiftsOn: Boolean, onOpen: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val sections = listOf(
+    val allSections = listOf(
         Section("سجل القوائم والفواتير", Icons.Filled.Receipt, "invoices"),
         Section("الحجوزات", Icons.Filled.Inbox, "reservations"),
         Section("المحاسبة", Icons.Filled.Calculate, "accounting"),
@@ -298,9 +331,29 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Section("الأجهزة المتصلة", Icons.Filled.Devices, "sessions"),
         Section("الإعدادات", Icons.Filled.Settings, "settings"),
     )
+    val sections = allSections.filter { sec ->
+        when (sec.key) {
+            "invoices" -> perms.can("canViewInvoices")
+            "reservations" -> perms.can("canSell")
+            "accounting", "expenses", "reports" -> perms.can("canViewReports")
+            "shifts" -> perms.can("canAccessShifts") && shiftsOn
+            "reps" -> perms.can("canManageSalesReps")
+            "suppliers" -> perms.can("canAccessInventory") && perms.can("canManageSuppliers")
+            "staff", "offers", "backup", "settings" -> perms.can("canAccessSettings")
+            else -> true
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(20.dp))
         Text("المزيد", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.primaryContainer).clickable { onSwitchRole() }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("الجلسة الحالية", fontSize = 11.sp, color = cs.onPrimaryContainer)
+                Text(who, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
+            }
+            Text("تبديل", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+        }
         Spacer(Modifier.height(16.dp))
         Text("المظهر", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
