@@ -3,5 +3,6 @@
     <style name="Theme.Mufakir" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ic_bg</item>
     </style>
+    <color name="ic_launcher_bg">#0D253D</color>
     <color name="ic_bg">#0B7A4B</color>
 </resources>
