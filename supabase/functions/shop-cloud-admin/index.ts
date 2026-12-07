@@ -97,6 +97,42 @@ async function applyOne(row: { uid: string; project_ref: string; access_token: s
 }
 const migrations_after = (migs: { version: number; name: string | null; sql: string }[], v: number) => migs.filter((m) => m.version > v);
 
+
+// ---- إدارة حسابات الزبائن (للمدير فقط بمفتاح الإدارة): بديل عن الكتابة المباشرة من التطبيقات ----
+const ADMIN_EMAIL = 'tlfghlbtghlby@gmail.com';
+const PROTECTED_UIDS = new Set([`user_${ADMIN_EMAIL.toLowerCase()}`, 'admin_master_001']);
+const RESERVED = new Set(['admin', 'admin_root', 'admin_master_001', ADMIN_EMAIL.toLowerCase(), ADMIN_EMAIL.toLowerCase().split('@')[0]]);
+const FEATURE_KEYS = ['enableShifts','enableSalesReps','enableSupervisor','enableEmployee','enableCustomerPriceChecker','enableTelegram','enableModernDesign','enableWholesalePrice','enableSpecialPrice','enableAccounting','enableStaff','enableCheckerPlus','enableSessions'];
+const EDITABLE_TEXT = ['displayName', 'storeName', 'phone'];
+
+const b64 = (u: Uint8Array) => { let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s); };
+async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210000 }, key, 256);
+  return `pbkdf2$210000$${b64(salt)}$${b64(new Uint8Array(bits))}`;
+}
+const stripUser = (r: any) => { if (!r) return r; const { password, passwordHash, ...rest } = r; return { ...rest, hasPassword: Boolean(passwordHash || password) }; };
+async function getDoc(collection: string, id: string) {
+  const { data } = await sb.from('documents').select('data').eq('collection', collection).eq('id', id).maybeSingle();
+  return (data as any)?.data ?? null;
+}
+async function putDoc(collection: string, id: string, data: unknown) {
+  const { error } = await sb.from('documents').upsert({ collection, id, data, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
+  if (error) throw new Error('store_failed');
+}
+const cleanTimers = (t: any) => {
+  const out: Record<string, any> = {};
+  if (!t || typeof t !== 'object') return out;
+  for (const k of FEATURE_KEYS) {
+    const w = t[k]; if (!w || typeof w !== 'object') continue;
+    const from = typeof w.from === 'string' && !isNaN(Date.parse(w.from)) ? w.from : undefined;
+    const to = typeof w.to === 'string' && !isNaN(Date.parse(w.to)) ? w.to : undefined;
+    if (from || to) out[k] = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  }
+  return out;
+};
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
@@ -146,6 +182,93 @@ Deno.serve(async (req) => {
         uid, supabase_email: cut(body?.supabaseEmail), play_email: cut(body?.playEmail), supabase_password: cut(body?.supabasePassword), updated_at: new Date().toISOString(),
       });
       if (error) return json({ error: 'store_failed' }, 500);
+      return json({ ok: true });
+    }
+
+    // ---- حسابات الزبائن ----
+    if (action === 'clients_list') {
+      const { data } = await sb.from('documents').select('id,data').eq('collection', 'users');
+      const list = ((data as any[]) || []).map((r) => stripUser(r.data)).filter(Boolean);
+      return json({ ok: true, clients: list });
+    }
+
+    if (action === 'client_create') {
+      const username = String(body?.username || '').trim().toLowerCase();
+      const password = String(body?.password || '');
+      if (!username || /[\s\/]/.test(username) || username.length > 60) return json({ error: 'bad_username', message: 'اسم المستخدم غير صالح.' }, 400);
+      if (RESERVED.has(username)) return json({ error: 'reserved', message: 'هذا الاسم محجوز للنظام.' }, 400);
+      if (password.length < 6) return json({ error: 'weak_password', message: 'يجب ألا تقل كلمة المرور عن 6 خانات.' }, 400);
+      const uid = 'user_' + username;
+      if (await getDoc('users', uid)) return json({ error: 'exists', message: 'اسم المستخدم مستخدم مسبقاً.' }, 409);
+      const now = new Date();
+      const rec = {
+        uid, username,
+        displayName: String(body?.displayName || username).slice(0, 120),
+        storeName: String(body?.storeName || '').slice(0, 120),
+        phone: String(body?.phone || '').slice(0, 40),
+        passwordHash: await hashPassword(password),
+        role: 'client', isActive: true, isPermanent: false,
+        trialExpiresAt: new Date(now.getTime() + 3 * 86400000).toISOString(),
+        createdAt: now.toISOString(),
+        requiresCloud: true,
+      };
+      await putDoc('users', uid, rec);
+      return json({ ok: true, client: stripUser(rec) });
+    }
+
+    if (action === 'client_update') {
+      const uid = String(body?.uid || '').slice(0, 120);
+      if (!uid || PROTECTED_UIDS.has(uid)) return json({ error: 'protected' }, 400);
+      const cur = await getDoc('users', uid);
+      if (!cur) return json({ error: 'not_found', message: 'الحساب غير موجود.' }, 404);
+      const f = (body?.fields && typeof body.fields === 'object') ? body.fields : {};
+      const next: any = { ...cur, updatedAt: new Date().toISOString() };
+      for (const k of EDITABLE_TEXT) if (typeof f[k] === 'string') next[k] = f[k].slice(0, 120);
+      if (typeof f.isActive === 'boolean') next.isActive = f.isActive;
+      if (typeof f.isPermanent === 'boolean') next.isPermanent = f.isPermanent;
+      if ('trialExpiresAt' in f) next.trialExpiresAt = f.trialExpiresAt && !isNaN(Date.parse(f.trialExpiresAt)) ? f.trialExpiresAt : null;
+      if (next.isPermanent) next.trialExpiresAt = null;
+      for (const k of FEATURE_KEYS) if (typeof f[k] === 'boolean') next[k] = f[k];
+      if ('featureTimers' in f) next.featureTimers = cleanTimers(f.featureTimers);
+      if (f.cloud === null) delete next.cloud;
+      else if (f.cloud && typeof f.cloud === 'object') next.cloud = { url: String(f.cloud.url || '').slice(0, 200), anonKey: String(f.cloud.anonKey || '').slice(0, 800), enabled: f.cloud.enabled === true, ...(f.cloud.delta === true ? { delta: true } : {}) };
+      const pw = typeof body?.newPassword === 'string' ? body.newPassword : '';
+      if (pw) {
+        if (pw.length < 6) return json({ error: 'weak_password', message: 'يجب ألا تقل كلمة المرور عن 6 خانات.' }, 400);
+        next.passwordHash = await hashPassword(pw); delete next.password;
+      }
+      await putDoc('users', uid, next);
+      // نسخ علامات الميزات ومددها إلى وثيقة المتجر ليراها التطبيق
+      const store = await getDoc('stores', `store_${uid}`);
+      if (store) {
+        const patch: Record<string, unknown> = {};
+        for (const k of FEATURE_KEYS) if (typeof next[k] === 'boolean') patch[k] = next[k];
+        patch.featureTimers = next.featureTimers || {};
+        await putDoc('stores', `store_${uid}`, { ...store, ...patch, settings: { ...(store.settings || {}), ...patch } });
+      }
+      return json({ ok: true, client: stripUser(next) });
+    }
+
+    if (action === 'client_extend') {
+      const uid = String(body?.uid || '').slice(0, 120);
+      const days = Math.floor(Number(body?.days));
+      if (!uid || PROTECTED_UIDS.has(uid) || !(days > 0 && days <= 3650)) return json({ error: 'bad_input' }, 400);
+      const cur = await getDoc('users', uid);
+      if (!cur) return json({ error: 'not_found' }, 404);
+      const base = cur.trialExpiresAt ? Date.parse(cur.trialExpiresAt) : Date.now();
+      const start = Math.max(isNaN(base) ? Date.now() : base, Date.now());
+      const next = { ...cur, isPermanent: false, trialExpiresAt: new Date(start + days * 86400000).toISOString(), updatedAt: new Date().toISOString() };
+      await putDoc('users', uid, next);
+      return json({ ok: true, client: stripUser(next) });
+    }
+
+    if (action === 'client_delete') {
+      const uid = String(body?.uid || '').slice(0, 120);
+      if (!uid || PROTECTED_UIDS.has(uid)) return json({ error: 'protected', message: 'لا يمكن حذف حساب المدير العام.' }, 400);
+      await sb.from('documents').delete().eq('collection', 'users').eq('id', uid);
+      await sb.from('documents').delete().eq('collection', 'stores').eq('id', `store_${uid}`);
+      await sb.from('shop_cloud_secrets').delete().eq('uid', uid);
+      await sb.from('shop_admin_creds').delete().eq('uid', uid);
       return json({ ok: true });
     }
 
