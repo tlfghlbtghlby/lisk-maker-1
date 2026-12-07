@@ -1731,6 +1731,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 </div>
               </div>
             )}
+            {(settings.enableSerialNumbers === true || trackSerials) && (
             <div className="space-y-1 sm:col-span-2 lg:col-span-3 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input type="checkbox" checked={trackSerials} disabled={isWeighted} onChange={(e) => setTrackSerials(e.target.checked)} />
@@ -1752,6 +1753,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 </>
               )}
             </div>
+            )}
             <div className="space-y-1 sm:col-span-2 lg:col-span-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">ملاحظات إضافية (اختياري)</label>
               <input

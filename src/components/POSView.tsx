@@ -1833,7 +1833,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     const counts = new Map<string, number>();
     cartItems.forEach((it) => {
       const pr = products.find((p) => p.id === it.productId);
-      if (!pr || !pr.trackSerials || pr.isWeighted) return;
+      if (!settings.enableSerialNumbers || !pr || !pr.trackSerials || pr.isWeighted) return;
       counts.set(pr.id, (counts.get(pr.id) || 0) + Math.round(it.deductedPieces ?? it.quantity));
     });
     return Array.from(counts.entries()).map(([pid, count]) => {

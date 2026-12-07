@@ -308,6 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [separateCartonPieces, setSeparateCartonPieces] = useState<boolean>(settings.separateCartonPieces === true);
   const [cartonHotkey, setCartonHotkey] = useState<string>(settings.cartonHotkey || 'c');
   const [enableProductExpiry, setEnableProductExpiry] = useState<boolean>(settings.enableProductExpiry === true);
+  const [enableSerialNumbers, setEnableSerialNumbers] = useState<boolean>(settings.enableSerialNumbers === true);
   const [enableUsdPricing, setEnableUsdPricing] = useState<boolean>(settings.enableUsdPricing === true);
   const [usdRateInput, setUsdRateInput] = useState<string>(String(settings.usdRate || 1500));
   const [trackExpiryBatches, setTrackExpiryBatches] = useState<boolean>(settings.trackExpiryBatches !== false);
@@ -525,6 +526,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setSeparateCartonPieces(settings.separateCartonPieces === true);
       setCartonHotkey(settings.cartonHotkey || 'c');
       setEnableProductExpiry(settings.enableProductExpiry === true);
+      setEnableSerialNumbers(settings.enableSerialNumbers === true);
       setEnableUsdPricing(settings.enableUsdPricing === true);
       setUsdRateInput(String(settings.usdRate || 1500));
       setTrackExpiryBatches(settings.trackExpiryBatches !== false);
@@ -653,6 +655,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       separateCartonPieces,
       cartonHotkey: (cartonHotkey || 'c').trim().slice(0, 1).toLowerCase() || 'c',
       enableProductExpiry,
+      enableSerialNumbers,
       enableUsdPricing,
       usdRate: parseFloat(usdRateInput) > 0 ? parseFloat(usdRateInput) : (settings.usdRate || 1500),
       trackExpiryBatches,
@@ -2257,6 +2260,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 type="checkbox"
                 checked={enableProductExpiry}
                 onChange={(e) => setEnableProductExpiry(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+              />
+            </label>
+            <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">الأرقام التسلسلية (IMEI / Serial)</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">لكل وحدة رقم خاص: يُدخل في نافذة المادة، ويُمسح أو يُختار عند البيع، ويُطبع في الفاتورة ويعود عند الإرجاع. مناسب للموبايلات والأجهزة.</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableSerialNumbers}
+                onChange={(e) => setEnableSerialNumbers(e.target.checked)}
                 className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
               />
             </label>

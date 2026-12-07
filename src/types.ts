@@ -809,6 +809,8 @@ export interface StoreSettings {
   /** حرف التبديل إلى مربع الكرتون */
   cartonHotkey?: string;
   enableProductExpiry?: boolean;
+  /** تفعيل ميزة الأرقام التسلسلية (IMEI/Serial) للمواد */
+  enableSerialNumbers?: boolean;
   enableUsdPricing?: boolean;
   /** سعر تصريف الدولار: كم دينارًا يساوي دولار واحد */
   usdRate?: number;
