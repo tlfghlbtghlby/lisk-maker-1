@@ -95,9 +95,9 @@ object Roles {
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
     }
 
-    fun roleAllowed(role: String, settings: JSONObject): Boolean = when (role) {
-        SUPERVISOR -> settings.optBoolean("enableSupervisor", true)
-        EMPLOYEE -> settings.optBoolean("enableEmployee", true)
+    fun roleAllowed(role: String, settings: JSONObject, off: Set<String> = emptySet()): Boolean = when (role) {
+        SUPERVISOR -> settings.optBoolean("enableSupervisor", true) && "enableSupervisor" !in off
+        EMPLOYEE -> settings.optBoolean("enableEmployee", true) && "enableEmployee" !in off
         else -> true
     }
 
@@ -168,14 +168,14 @@ fun RoleSwitchDialog(session: Session, settings: JSONObject, current: String, on
     val sups = Roles.supervisors(settings)
     val lctx = LocalContext.current
     val act = lctx as? FragmentActivity
-    val bioOk = target == Roles.SUPERVISOR && act != null && Roles.hasBio(lctx, settings, supId) && AppLock.available(lctx) && Roles.roleAllowed(Roles.SUPERVISOR, settings)
+    val bioOk = target == Roles.SUPERVISOR && act != null && Roles.hasBio(lctx, settings, supId) && AppLock.available(lctx) && Roles.roleAllowed(Roles.SUPERVISOR, settings, session.off)
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("تبديل الجلسة", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(Roles.EMPLOYEE, Roles.SUPERVISOR, Roles.ADMIN).filter { Roles.roleAllowed(it, settings) }.forEach { r ->
+                    listOf(Roles.EMPLOYEE, Roles.SUPERVISOR, Roles.ADMIN).filter { Roles.roleAllowed(it, settings, session.off) }.forEach { r ->
                         FilterChip(selected = target == r, onClick = { target = r; err = null; secret = "" }, label = { Text(Roles.label(r)) })
                     }
                 }

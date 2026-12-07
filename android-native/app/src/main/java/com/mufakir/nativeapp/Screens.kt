@@ -107,9 +107,9 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     val rset = summary?.settingsRaw ?: org.json.JSONObject()
     val perms = remember(role, supId, rset) { Roles.compute(role, supId, rset) }
     // إن أُلغيت جلسة الدور الحالي من الإعدادات نرجع لجلسة متاحة
-    LaunchedEffect(role, rset) {
-        if (summary != null && !Roles.roleAllowed(role, rset)) {
-            val next = if (Roles.roleAllowed(Roles.EMPLOYEE, rset)) Roles.EMPLOYEE else Roles.ADMIN
+    LaunchedEffect(role, rset, session.off) {
+        if (summary != null && !Roles.roleAllowed(role, rset, session.off)) {
+            val next = if (Roles.roleAllowed(Roles.EMPLOYEE, rset, session.off)) Roles.EMPLOYEE else Roles.ADMIN
             role = next; supId = null; Roles.save(ctx, session.uid, next, null)
         }
     }
@@ -120,6 +120,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         "reservations" -> perms.can("canSell")
         "accounting", "expenses", "reports" -> perms.can("canViewReports")
         "shifts" -> perms.can("canAccessShifts") && session.shiftsOn
+        "sessions" -> "enableSessions" !in session.off
         "reps" -> perms.can("canManageSalesReps")
         "suppliers" -> perms.can("canAccessInventory") && perms.can("canManageSuppliers")
         "staff", "offers", "backup", "settings" -> perms.can("canAccessSettings")
@@ -176,7 +177,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
                         if (a != null && supId != null) AppLock.prompt(a, "تأكيد البصمة", {
                             scope0.launch { try { StaffRepo.setSupervisorBio(session, supId!!, Roles.bioId(ctx), "هاتف أندرويد", want); reload++ } catch (e: Exception) { } }
                         })
-                    }, shiftsOn = session.shiftsOn, onOpen = { sub = it })
+                    }, shiftsOn = session.shiftsOn, sessionsOn = "enableSessions" !in session.off, onOpen = { sub = it })
             }
             }
         }
@@ -323,7 +324,7 @@ private fun InvoiceRow(kind: String, title: String, time: String, amount: String
 private data class Section(val label: String, val icon: ImageVector, val key: String = "")
 
 @Composable
-private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, perms: Perms, who: String, onSwitchRole: () -> Unit, bioOn: Boolean?, onBio: (Boolean) -> Unit, shiftsOn: Boolean, onOpen: (String) -> Unit) {
+private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, perms: Perms, who: String, onSwitchRole: () -> Unit, bioOn: Boolean?, onBio: (Boolean) -> Unit, shiftsOn: Boolean, sessionsOn: Boolean = true, onOpen: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val allSections = listOf(
         Section("سجل القوائم والفواتير", Icons.Filled.Receipt, "invoices"),
@@ -346,6 +347,7 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
             "reservations" -> perms.can("canSell")
             "accounting", "expenses", "reports" -> perms.can("canViewReports")
             "shifts" -> perms.can("canAccessShifts") && shiftsOn
+            "sessions" -> sessionsOn
             "reps" -> perms.can("canManageSalesReps")
             "suppliers" -> perms.can("canAccessInventory") && perms.can("canManageSuppliers")
             "staff", "offers", "backup", "settings" -> perms.can("canAccessSettings")

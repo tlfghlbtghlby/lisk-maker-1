@@ -8,6 +8,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +41,20 @@ class MainActivity : FragmentActivity() {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MufakirTheme(theme) {
                     var session by remember { mutableStateOf(SessionStore.load(this)) }
-                    val s = session
+                    // ميزات الحساب ومددها: تُحفظ داخل الجهاز وتُقيَّم كل نصف دقيقة دون حاجة لإنترنت
+                    var featTick by remember { mutableStateOf(0) }
+                    LaunchedEffect(session?.uid) {
+                        val u = session?.uid ?: return@LaunchedEffect
+                        while (true) {
+                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Features.refresh(applicationContext, u) }
+                            featTick++
+                            kotlinx.coroutines.delay(if (ok) 5 * 60_000L else 60_000L)
+                        }
+                    }
+                    LaunchedEffect(session?.uid) {
+                        while (true) { kotlinx.coroutines.delay(30_000L); featTick++ }
+                    }
+                    val s = remember(session, featTick) { session?.let { Features.apply(applicationContext, it) } }
                     if (s != null && locked) {
                         LockScreen(this, onUnlocked = { locked = false })
                     } else if (s == null) {

@@ -242,6 +242,7 @@ data class Session(
     val tgOk: Boolean = true, // ميزة التليجرام غير موقوفة من الإدارة
     val shiftsOn: Boolean = true, // ميزة الشفتات غير موقوفة من الإدارة
     val plusOk: Boolean = false, // قارئ الأسعار المتقدم (الحجوزات) مفعّل من الإدارة
+    val off: Set<String> = emptySet(), // ميزات موقوفة الآن (من الإدارة أو لانتهاء مدتها) — تُحسب ولا تُحفظ
 )
 
 object SessionStore {
