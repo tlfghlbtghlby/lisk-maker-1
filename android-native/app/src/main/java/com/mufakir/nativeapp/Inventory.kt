@@ -79,7 +79,7 @@ private fun Thumb(p: Prod, size: Int, version: Int) {
 }
 
 @Composable
-fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null) {
+fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null, serialsOn: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
@@ -163,7 +163,7 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
 
     sel?.let { p -> ProductDialog(p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }) }
     if (adding || editing != null) {
-        EditDialog(session, editing, onDone = { adding = false; editing = null; onSaved() }, onClose = { adding = false; editing = null })
+        EditDialog(session, editing, serialsOn, onDone = { adding = false; editing = null; onSaved() }, onClose = { adding = false; editing = null })
     }
 }
 
@@ -221,7 +221,7 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: 
 }
 
 @Composable
-private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: () -> Unit) {
+private fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -239,6 +239,8 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
     var pd by remember { mutableStateOf(s0(p?.perDozen ?: 0.0)) }
     var unit by remember { mutableStateOf(p?.unit ?: "") }
     var extra by remember { mutableStateOf((p?.extra ?: emptyList()).joinToString("\n")) }
+    var track by remember { mutableStateOf(p?.trackSerials ?: false) }
+    var serialsTxt by remember { mutableStateOf((p?.serials ?: emptyList()).joinToString("\n")) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
@@ -278,6 +280,16 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
                 }
                 OutlinedTextField(unit, { unit = it }, label = { Text("الوحدة (قطعة)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(stock, { stock = it }, label = { Text("المخزون") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
+                if (serialsOn || track) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = track, onCheckedChange = { track = it })
+                        Text("تتبّع بالأرقام التسلسلية (IMEI / Serial)", fontSize = 13.sp)
+                    }
+                    if (track) {
+                        OutlinedTextField(serialsTxt, { serialsTxt = it }, label = { Text("الأرقام المتاحة (رقم في كل سطر)") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
+                        Text("المتاح للبيع: " + serialsTxt.split("\n", ",", ";", "،").map { it.trim() }.filter { it.isNotEmpty() }.distinct().size, fontSize = 11.sp, color = cs.onSurfaceVariant)
+                    }
+                }
                 if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
             }
         },
@@ -291,6 +303,7 @@ private fun EditDialog(session: Session, p: Prod?, onDone: () -> Unit, onClose: 
                             ProdFields(
                                 name, code, extra.split("\n", ",").map { it.trim() }.filter { it.isNotEmpty() && it != code.trim() }.distinct(),
                                 cat, unit, n(cost), n(price), n(wh), n(sw), n(sp), n(pc), n(pd), n(stock),
+                                track, if (track || serialsTxt.isNotBlank()) serialsTxt.split("\n", ",", ";", "،").map { it.trim() }.filter { it.isNotEmpty() }.distinct() else null,
                             ),
                         )
                         onDone()

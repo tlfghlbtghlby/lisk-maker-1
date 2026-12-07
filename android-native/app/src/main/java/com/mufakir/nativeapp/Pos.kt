@@ -73,6 +73,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val cart = remember { mutableStateListOf<CartLine>() }
+    var serialAsk by remember { mutableStateOf<List<SerialNeed>?>(null) }
     var q by remember { mutableStateOf("") }
     var ptype by remember { mutableStateOf("retail") }
     var credit by remember { mutableStateOf(false) }
@@ -199,6 +200,28 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
             }
         }
 
+        fun sell(serialMap: Map<String, List<String>>) {
+            busy = true; err = null; msg = null
+            scope.launch {
+                val queue = {
+                    PendingSales.add(ctx, session.uid, cart.toList(), credit, if (credit) customer?.id else null, disc, paidNum, activeShiftId, repId)
+                    cart.clear(); discount = ""; paid = ""; customer = null; lastNo = null
+                    msg = "لا يوجد إنترنت: حُفظت القائمة على الجهاز وستُرسل تلقائياً عند عودة الاتصال"
+                    onSold()
+                }
+                try {
+                    if (sm?.offline == true) queue() else {
+                        val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId, serialMap)
+                        cart.clear(); discount = ""; paid = ""; customer = null
+                        msg = "تم حفظ القائمة $no"; lastNo = no
+                        onSold()
+                    }
+                } catch (e: java.io.IOException) { if (serialMap.isEmpty()) queue() else err = "انقطع الاتصال، أعد المحاولة." }
+                catch (e: Exception) { err = e.msg }
+                busy = false
+            }
+        }
+        serialAsk?.let { nd -> SerialDialog(nd, onConfirm = { m -> serialAsk = null; sell(m) }, onClose = { serialAsk = null }) }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(22.dp)).background(cs.surface).padding(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !credit, onClick = { credit = false }, label = { Text("نقدي") })
@@ -224,25 +247,10 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
             if (credit && total > 0) Text("الباقي دين: " + money(Math.max(0.0, total - Math.min(paidNum, total))) + " د.ع", fontSize = 12.sp, color = cs.onSurfaceVariant)
             Button(
                 onClick = {
-                    busy = true; err = null; msg = null
-                    scope.launch {
-                        val queue = {
-                            PendingSales.add(ctx, session.uid, cart.toList(), credit, if (credit) customer?.id else null, disc, paidNum, activeShiftId, repId)
-                            cart.clear(); discount = ""; paid = ""; customer = null; lastNo = null
-                            msg = "لا يوجد إنترنت: حُفظت القائمة على الجهاز وستُرسل تلقائياً عند عودة الاتصال"
-                            onSold()
-                        }
-                        try {
-                            if (sm?.offline == true) queue() else {
-                                val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId)
-                                cart.clear(); discount = ""; paid = ""; customer = null
-                                msg = "تم حفظ القائمة $no"; lastNo = no
-                                onSold()
-                            }
-                        } catch (e: java.io.IOException) { queue() }
-                        catch (e: Exception) { err = e.msg }
-                        busy = false
-                    }
+                    val needs = if (sm?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true) serialNeedsOf(cart.toList()) else emptyList()
+                    if (needs.isEmpty()) sell(emptyMap())
+                    else if (sm?.offline == true) err = "البيع بأرقام تسلسلية يحتاج اتصالاً بالإنترنت."
+                    else serialAsk = needs
                 },
                 enabled = !busy && cart.isNotEmpty(),
                 shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(52.dp),

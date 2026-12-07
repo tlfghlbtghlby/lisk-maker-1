@@ -350,7 +350,13 @@ data class Inv(
     val repId: String = "", val repCommission: Double = 0.0, val seal: String = "", val repName: String = "",
 )
 
-data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0, val disc: Double = 0.0, val gift: Boolean = false, val hidden: Boolean = false)
+data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0, val disc: Double = 0.0, val gift: Boolean = false, val hidden: Boolean = false, val serials: List<String> = emptyList())
+
+/** الأرقام التسلسلية المتاحة لمادة (قائمة نصوص). */
+fun serialsOf(p: JSONObject): List<String> {
+    val a = p.optJSONArray("serials") ?: return emptyList()
+    return (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
+}
 data class Exp(val date: String, val category: String, val amount: Double, val id: String = "", val desc: String = "", val shiftNo: Int = 0)
 data class Income(val date: String, val amount: Double, val profit: Double, val id: String = "", val category: String = "", val desc: String = "")
 data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
@@ -362,13 +368,15 @@ data class CartLine(val p: Prod, val qty: Double, val priceType: String, val uni
 
 data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double, val cost: Double = 0.0,
     val wholesale: Double = 0.0, val superW: Double = 0.0, val special: Double = 0.0,
-    val perCarton: Double = 0.0, val perDozen: Double = 0.0, val unit: String = "")
+    val perCarton: Double = 0.0, val perDozen: Double = 0.0, val unit: String = "",
+    val trackSerials: Boolean = false, val serials: List<String> = emptyList())
 
 /** حقول المادة القابلة للتعديل (0 في الأسعار/الأعداد الاختيارية = غير مفعّل). */
 data class ProdFields(
     val name: String, val code: String, val extra: List<String>, val category: String, val unit: String,
     val cost: Double, val price: Double, val wholesale: Double, val superW: Double, val special: Double,
     val perCarton: Double, val perDozen: Double, val stock: Double,
+    val trackSerials: Boolean = false, val serials: List<String>? = null,
 )
 
 data class RecentInvoice(val title: String, val date: String, val total: Double, val cash: Boolean)
@@ -385,6 +393,8 @@ object StoreRepo {
         fun opt(k: String, v: Double) { if (v > 0) o.put(k, v) else o.remove(k) }
         opt("superWholesalePrice", f.superW); opt("specialPrice", f.special)
         opt("piecesPerCarton", f.perCarton); opt("piecesPerDozen", f.perDozen)
+        if (f.trackSerials) o.put("trackSerials", true) else o.remove("trackSerials")
+        if (f.serials != null) { if (f.serials.isNotEmpty()) o.put("serials", JSONArray(f.serials)) else o.remove("serials") }
     }
 
     /** حفظ مادة: نقرأ البيانات الحالية أولاً ثم نعدّل المادة فقط حتى لا نمسح تغييرات أجهزة أخرى. */
@@ -485,6 +495,7 @@ object StoreRepo {
     suspend fun checkout(
         s: Session, lines: List<CartLine>, credit: Boolean, customer: Cust?, customerName: String,
         discount: Double, paid: Double, shiftId: String? = null, repId: String? = null,
+        serials: Map<String, List<String>> = emptyMap(),
     ): String {
         if (lines.isEmpty()) throw CloudException("السلة فارغة.")
         val cfg = s.cloud ?: CloudCfg.MAIN
@@ -554,7 +565,10 @@ object StoreRepo {
         val items = JSONArray()
         var subtotal = 0.0
         var totalCost = 0.0
+        val serialUsed = HashSet<String>()
         for (it in pr.items) {
+            val sl = serials[it.optString("productId")]
+            if (sl != null && sl.isNotEmpty() && !it.optBoolean("isGift", false) && serialUsed.add(it.optString("productId"))) it.put("serials", JSONArray(sl))
             val cost = if (it.optBoolean("isGift", false) && !giftCostCounted) 0.0 else it.optDouble("costPrice", 0.0)
             val lineNet = Math.max(0.0, it.optDouble("unitPrice", 0.0) * it.optDouble("quantity", 0.0) - it.optDouble("discount", 0.0))
             subtotal += lineNet
@@ -656,6 +670,11 @@ object StoreRepo {
         for ((id, d) in deduct) {
             val o = prodObjs[id] ?: continue
             o.put("stock", Math.max(0.0, round3(o.optDouble("stock", 0.0) - d))).put("updatedAt", iso)
+            val sold = serials[id]
+            if (sold != null && sold.isNotEmpty()) {
+                val left = serialsOf(o).filter { it !in sold }
+                if (left.isNotEmpty()) o.put("serials", JSONArray(left)) else o.remove("serials")
+            }
         }
         if (custObj != null && remaining > 0) custObj.put("totalDebt", newDebt).put("updatedAt", iso)
         // الكتابة
@@ -739,7 +758,8 @@ object StoreRepo {
             if (ex != null) for (k in 0 until ex.length()) ex.optString(k).takeIf { it.isNotEmpty() }?.let { extra.add(it) }
             items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st, p.optDouble("costPrice", 0.0),
                 p.optDouble("wholesalePrice", 0.0), p.optDouble("superWholesalePrice", 0.0), p.optDouble("specialPrice", 0.0),
-                p.optDouble("piecesPerCarton", 0.0), p.optDouble("piecesPerDozen", 0.0), p.optString("unit", "")))
+                p.optDouble("piecesPerCarton", 0.0), p.optDouble("piecesPerDozen", 0.0), p.optString("unit", ""),
+                p.optBoolean("trackSerials", false), serialsOf(p)))
         }
         var debtors = 0
         var debt = 0.0
@@ -780,7 +800,7 @@ object StoreRepo {
                 v.optString("type") == "credit", total, v.optDouble("paidAmount", 0.0), v.optDouble("remainingAmount", 0.0), v.optDouble("discount", 0.0), lines,
                 status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
                     InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0),
-                        o.optDouble("discount", 0.0), o.optBoolean("isGift", false), o.optBoolean("hiddenFromPrint", false)) } },
+                        o.optDouble("discount", 0.0), o.optBoolean("isGift", false), o.optBoolean("hiddenFromPrint", false), serialsOf(o)) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
                 v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0), v.optString("seal"),
                 if (v.optBoolean("showRepOnInvoice", true)) v.optString("salesRepName") else ""))

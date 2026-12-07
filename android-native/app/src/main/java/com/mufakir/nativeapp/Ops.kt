@@ -275,6 +275,18 @@ object Ops {
             val mult = if (it.optString("unitType") == "carton" && it.optDouble("piecesPerCarton", 0.0) > 0) it.optDouble("piecesPerCarton") else 1.0
             val p = tx.find("products", it.optString("productId"))
             if (p != null) { p.put("stock", Math.max(0.0, r3(p.optDouble("stock", 0.0) + qty * mult))).put("updatedAt", iso); tx.touch("products", p) }
+            // الأرقام التسلسلية: يُعاد آخر ما لم يُرجع منها إلى المتاح
+            val sold = serialsOf(it)
+            if (sold.isNotEmpty()) {
+                val back0 = serialsOf(JSONObject().put("serials", it.optJSONArray("returnedSerials") ?: JSONArray()))
+                val pool = sold.filter { x -> x !in back0 }
+                val back = pool.takeLast(Math.round(qty * mult).toInt())
+                if (p != null && back.isNotEmpty()) {
+                    val cur = serialsOf(p)
+                    p.put("serials", JSONArray(cur + back.filter { x -> x !in cur })); tx.touch("products", p)
+                }
+                it.put("returnedSerials", JSONArray(back0 + back))
+            }
             records.put(JSONObject().put("id", "ret_" + System.currentTimeMillis() + "_" + idx).put("productId", it.optString("productId"))
                 .put("productName", it.optString("productName", it.optString("name", "مادة"))).put("code", it.optString("code")).put("unit", it.optString("unit", "قطعة"))
                 .put("quantity", qty).put("unitPrice", up).put("costPrice", cost).put("refundAmount", refund)
