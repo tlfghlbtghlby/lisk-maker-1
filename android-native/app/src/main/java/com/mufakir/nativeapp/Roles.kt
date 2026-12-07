@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -107,6 +109,15 @@ object Roles {
         ctx.getSharedPreferences("mufakir_role", Context.MODE_PRIVATE).edit().putString("role_$uid", role).putString("sup_$uid", supId).apply()
     }
 
+    fun bioId(ctx: Context) = "native_" + SessionRepo.deviceId(ctx)
+
+    fun hasBio(ctx: Context, settings: JSONObject, supId: String?): Boolean {
+        val sup = supervisors(settings).firstOrNull { it.optString("id") == supId } ?: return false
+        val a = sup.optJSONArray("biometrics") ?: return false
+        val me = bioId(ctx)
+        return (0 until a.length()).any { a.optJSONObject(it)?.optString("id") == me }
+    }
+
     fun supervisorName(settings: JSONObject, supId: String?): String =
         supervisors(settings).firstOrNull { it.optString("id") == supId }?.optString("name")?.ifEmpty { null } ?: "المشرف"
 
@@ -155,6 +166,9 @@ fun RoleSwitchDialog(session: Session, settings: JSONObject, current: String, on
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val sups = Roles.supervisors(settings)
+    val lctx = LocalContext.current
+    val act = lctx as? FragmentActivity
+    val bioOk = target == Roles.SUPERVISOR && act != null && Roles.hasBio(lctx, settings, supId) && AppLock.available(lctx) && Roles.roleAllowed(Roles.SUPERVISOR, settings)
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("تبديل الجلسة", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
@@ -177,6 +191,7 @@ fun RoleSwitchDialog(session: Session, settings: JSONObject, current: String, on
                         visualTransformation = PasswordVisualTransformation(),
                     )
                 }
+                if (bioOk) TextButton(onClick = { AppLock.prompt(act!!, "دخول جلسة المشرف", { onDone(Roles.SUPERVISOR, supId) }, { err = it }) }) { Text("الدخول ببصمة هذا الجهاز") }
                 err?.let { Text(it, color = cs.error, fontSize = 12.sp) }
             }
         },

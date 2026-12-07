@@ -69,6 +69,18 @@ object StaffRepo {
         return RepEarn(l.size, qty, l.sumOf { it.total }, l.sumOf { it.repCommission }, since)
     }
 
+    /** تسجيل/إزالة بصمة هذا الجهاز للمشرف (اختياري؛ كلمة السر تبقى الأساس). */
+    suspend fun setSupervisorBio(s: Session, supId: String, bioId: String, label: String, on: Boolean) = edit(s) { st ->
+        val sups = st.optJSONArray("supervisors") ?: throw CloudException("المشرف غير موجود.")
+        var sup: JSONObject? = null
+        for (i in 0 until sups.length()) { val x = sups.optJSONObject(i); if (x?.optString("id") == supId) sup = x }
+        val m = sup ?: throw CloudException("المشرف غير موجود.")
+        val old = m.optJSONArray("biometrics") ?: JSONArray(); val na = JSONArray()
+        for (i in 0 until old.length()) { val x = old.optJSONObject(i); if (x?.optString("id") != bioId) na.put(old.get(i)) }
+        if (on) na.put(JSONObject().put("id", bioId).put("label", label).put("native", true).put("createdAt", isoNow()))
+        m.put("biometrics", na)
+    }
+
     private suspend fun edit(s: Session, f: (JSONObject) -> Unit) { val tx = Tx(s).init(); f(tx.settings()); tx.settingsChanged(); tx.commit() }
 
     suspend fun saveRep(s: Session, id: String?, name: String, phone: String, type: String, rate: Double, show: Boolean, active: Boolean) {

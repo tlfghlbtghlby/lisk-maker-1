@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -102,6 +103,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     var role by remember(session.uid) { mutableStateOf(roleInit.first) }
     var supId by remember(session.uid) { mutableStateOf(roleInit.second) }
     var roleDialog by remember { mutableStateOf(false) }
+    val scope0 = androidx.compose.runtime.rememberCoroutineScope()
     val rset = summary?.settingsRaw ?: org.json.JSONObject()
     val perms = remember(role, supId, rset) { Roles.compute(role, supId, rset) }
     // إن أُلغيت جلسة الدور الحالي من الإعدادات نرجع لجلسة متاحة
@@ -167,7 +169,14 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
                 1 -> PosScreen(session, summary, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), summary?.reps ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ }, promotions = summary?.settingsRaw?.optJSONArray("promotions"), serialsOn = summary?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true)
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, canTerminate = perms.can("canEndRemoteSessions"), onBack = { sub = null }, onLogout = onLogout) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, perms, who, onSwitchRole = { roleDialog = true }, shiftsOn = session.shiftsOn, onOpen = { sub = it })
+                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, canTerminate = perms.can("canEndRemoteSessions"), onBack = { sub = null }, onLogout = onLogout) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, perms, who, onSwitchRole = { roleDialog = true },
+                    bioOn = if (role == Roles.SUPERVISOR && supId != null && AppLock.available(ctx)) Roles.hasBio(ctx, rset, supId) else null,
+                    onBio = { want ->
+                        val a = ctx as? androidx.fragment.app.FragmentActivity
+                        if (a != null && supId != null) AppLock.prompt(a, "تأكيد البصمة", {
+                            scope0.launch { try { StaffRepo.setSupervisorBio(session, supId!!, Roles.bioId(ctx), "هاتف أندرويد", want); reload++ } catch (e: Exception) { } }
+                        })
+                    }, shiftsOn = session.shiftsOn, onOpen = { sub = it })
             }
             }
         }
@@ -314,7 +323,7 @@ private fun InvoiceRow(kind: String, title: String, time: String, amount: String
 private data class Section(val label: String, val icon: ImageVector, val key: String = "")
 
 @Composable
-private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, perms: Perms, who: String, onSwitchRole: () -> Unit, shiftsOn: Boolean, onOpen: (String) -> Unit) {
+private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: () -> Unit, perms: Perms, who: String, onSwitchRole: () -> Unit, bioOn: Boolean?, onBio: (Boolean) -> Unit, shiftsOn: Boolean, onOpen: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val allSections = listOf(
         Section("سجل القوائم والفواتير", Icons.Filled.Receipt, "invoices"),
@@ -353,6 +362,16 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
                 Text(who, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
             }
             Text("تبديل", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+        }
+        if (bioOn != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surface).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("بصمة المشرف على هذا الجهاز", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                    Text("اختياري: دخول جلسة المشرف بالبصمة. كلمة السر تبقى الأساس.", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                }
+                Switch(checked = bioOn, onCheckedChange = { onBio(it) })
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text("المظهر", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)

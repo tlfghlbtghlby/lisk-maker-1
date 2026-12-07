@@ -276,7 +276,7 @@ fun ShiftsScreen(session: Session, sm: StoreSummary?, activeId: String?, onBack:
                 Text("${active.name} · رقم ${active.number}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = fg)
                 Text("فتحه ${active.openedBy} · منذ ${active.start}", fontSize = 12.sp, color = fg)
                 Text("القوائم: ${l[0].toInt()} · المبيعات: ${mm(l[1])} د.ع", fontSize = 13.sp, color = fg)
-                Text("الواصل: ${mm(l[2])} · الدين: ${mm(l[3])} · الربح: ${mm(l[4])}", fontSize = 12.sp, color = fg)
+                Text("الواصل: ${mm(l[2])} · الدين: ${mm(l[3])}" + (if (LocalPerms.current.can("canViewCostPrice")) " · الربح: ${mm(l[4])}" else ""), fontSize = 12.sp, color = fg)
                 Text("ديون مستلمة: ${mm(l[5])}", fontSize = 12.sp, color = fg)
                 Text("النقد المتوقع تقريباً: ${mm(active.startingCash + l[2] + l[5])} د.ع", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg)
                 OutlinedButton(onClick = { closing = true; err = null }, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("إغلاق الشفت") }
@@ -294,7 +294,7 @@ fun ShiftsScreen(session: Session, sm: StoreSummary?, activeId: String?, onBack:
                         Text(mm(sh.sales), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
                     }
                     Text("${sh.start} ← ${sh.end}", fontSize = 11.sp, color = cs.onSurfaceVariant)
-                    Text("القوائم ${sh.invoicesCount} · الواصل ${mm(sh.paid)} · الدين ${mm(sh.remaining)} · الربح ${mm(sh.profit)}", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                    Text("القوائم ${sh.invoicesCount} · الواصل ${mm(sh.paid)} · الدين ${mm(sh.remaining)}" + (if (LocalPerms.current.can("canViewCostPrice")) " · الربح ${mm(sh.profit)}" else ""), fontSize = 11.sp, color = cs.onSurfaceVariant)
                     Text("النقد المتوقع: ${mm(sh.expectedCash)} · فتحه ${sh.openedBy}" + (if (sh.closedBy.isNotEmpty()) " · أغلقه ${sh.closedBy}" else ""), fontSize = 11.sp, color = cs.onSurfaceVariant)
                 }
             }
