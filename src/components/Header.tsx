@@ -58,6 +58,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
     deviceSessions,
     isActiveSessionsModalOpen,
     setIsActiveSessionsModalOpen,
+    featureOn,
     theme,
     toggleTheme,
     priceTypeOn
@@ -211,7 +212,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
             <ShiftHeaderButton />
 
             {/* Connected Devices & Sessions Button (زر الجلسات المتصلة) */}
-            {!modern && <button
+            {!modern && featureOn('enableSessions') && <button
               type="button"
               onClick={() => setIsActiveSessionsModalOpen(true)}
               className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer shadow-xs whitespace-nowrap"

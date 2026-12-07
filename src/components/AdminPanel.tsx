@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import ShopCloudAdmin from './ShopCloudAdmin';
+import ShopCredsAdmin from './ShopCredsAdmin';
+import { TIMER_FEATURES, cleanTimers, type FeatureTimers } from '../utils/featureTimers';
 import ShopCloudPush from './ShopCloudPush';
 import AppReleaseBox from './AppReleaseBox';
 import { shopAdminCall, getAdminKey } from '../utils/shopCloudPush';
@@ -90,6 +92,11 @@ export const AdminPanel: React.FC = () => {
   const [editEnableAccounting, setEditEnableAccounting] = useState(true);
   const [editEnableStaff, setEditEnableStaff] = useState(true);
   const [editEnableCheckerPlus, setEditEnableCheckerPlus] = useState(false);
+  const [editEnableSessions, setEditEnableSessions] = useState(true);
+  const [editTimers, setEditTimers] = useState<FeatureTimers>({});
+  const [timerKey, setTimerKey] = useState<string | null>(null);
+  const [tmFrom, setTmFrom] = useState('');
+  const [tmTo, setTmTo] = useState('');
   const [editAiEnabled, setEditAiEnabled] = useState(true);
   const [editAiDaily, setEditAiDaily] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -285,6 +292,8 @@ export const AdminPanel: React.FC = () => {
     setEditEnableAccounting(client.enableAccounting !== false);
     setEditEnableStaff(client.enableStaff !== false);
     setEditEnableCheckerPlus(client.enableCheckerPlus === true);
+    setEditEnableSessions(client.enableSessions !== false);
+    setEditTimers(((client as any).featureTimers as FeatureTimers) || {});
     setEditAiEnabled(true);
     setEditAiDaily('');
     getDocument('config', 'ai_scan_limits').then((d: any) => {
@@ -312,6 +321,45 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  const toLocalInput = (iso?: string) => {
+    if (!iso) return '';
+    const d = new Date(iso); if (isNaN(d.getTime())) return '';
+    const z = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+  };
+  const openTimer = (key: string) => {
+    const w = editTimers[key];
+    setTmFrom(toLocalInput(w?.from)); setTmTo(toLocalInput(w?.to)); setTimerKey(key);
+  };
+  const clockBtn = (key: string) => {
+    const w = editTimers[key];
+    const has = !!(w && (w.from || w.to));
+    return (
+      <button
+        type="button"
+        title={has ? 'مدة محددة — اضغط للتعديل' : 'تحديد مدة التفعيل (افتراضياً: مدى الحياة)'}
+        aria-label="تحديد مدة التفعيل"
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); openTimer(key); }}
+        className={`ms-auto shrink-0 p-1 rounded-md border ${has ? 'bg-amber-500/20 border-amber-500/60 text-amber-300' : 'border-slate-600 text-slate-400 hover:text-slate-200'}`}
+      >
+        <Clock className="w-3.5 h-3.5" />
+      </button>
+    );
+  };
+  const applyPreset = (days: number | 'life') => {
+    if (days === 'life') { setTmFrom(''); setTmTo(''); return; }
+    const now = new Date(); const end = new Date(now.getTime() + days * 86400000);
+    setTmFrom(toLocalInput(now.toISOString())); setTmTo(toLocalInput(end.toISOString()));
+  };
+  const saveTimer = () => {
+    if (!timerKey) return;
+    if (tmFrom && tmTo && Date.parse(tmTo) <= Date.parse(tmFrom)) { alert('وقت النهاية يجب أن يكون بعد البداية.'); return; }
+    const next = { ...editTimers };
+    if (!tmFrom && !tmTo) delete next[timerKey];
+    else next[timerKey] = { ...(tmFrom ? { from: new Date(tmFrom).toISOString() } : {}), ...(tmTo ? { to: new Date(tmTo).toISOString() } : {}) };
+    setEditTimers(next); setTimerKey(null);
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingClient) return;
@@ -336,6 +384,8 @@ export const AdminPanel: React.FC = () => {
         enableAccounting: editEnableAccounting,
         enableStaff: editEnableStaff,
         enableCheckerPlus: editEnableCheckerPlus,
+        enableSessions: editEnableSessions,
+        featureTimers: cleanTimers(editTimers),
       };
 
       if (editPassword && editPassword.trim().length >= 6) {
@@ -364,6 +414,8 @@ export const AdminPanel: React.FC = () => {
             enableAccounting: editEnableAccounting,
             enableStaff: editEnableStaff,
             enableCheckerPlus: editEnableCheckerPlus,
+            enableSessions: editEnableSessions,
+            featureTimers: cleanTimers(editTimers),
             settings: {
               ...currentSettings,
               enableShifts: editEnableShifts,
@@ -378,6 +430,8 @@ export const AdminPanel: React.FC = () => {
               enableAccounting: editEnableAccounting,
               enableStaff: editEnableStaff,
               enableCheckerPlus: editEnableCheckerPlus,
+              enableSessions: editEnableSessions,
+              featureTimers: cleanTimers(editTimers),
             }
           });
         }
@@ -1203,6 +1257,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-emerald-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-slate-200">الشفتات</span>
+                  {clockBtn('enableShifts')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1213,6 +1268,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-indigo-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-slate-200">نظام المندوبين والأرباح</span>
+                  {clockBtn('enableSalesReps')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1223,6 +1279,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-blue-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-slate-200">جلسة المشرف</span>
+                  {clockBtn('enableSupervisor')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1233,6 +1290,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-emerald-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-slate-200">جلسة الموظف (الكاشير)</span>
+                  {clockBtn('enableEmployee')}
                   </label>
 
                   <label className="sm:col-span-2 flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1243,6 +1301,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-amber-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-amber-300">قارئ أسعار المواد للزبائن (QR وبحث الأسعار)</span>
+                  {clockBtn('enableCustomerPriceChecker')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1253,6 +1312,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-sky-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-sky-300">بوت التليجرام (كل أنواع الإشعارات)</span>
+                  {clockBtn('enableTelegram')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1263,6 +1323,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-violet-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-violet-300">الطباعة العصرية الملونة</span>
+                  {clockBtn('enableModernDesign')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1273,6 +1334,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-emerald-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-emerald-300">سعر الجملة (وجملة الجملة)</span>
+                  {clockBtn('enableWholesalePrice')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1283,6 +1345,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-violet-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-violet-300">السعر الخاص</span>
+                  {clockBtn('enableSpecialPrice')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1294,6 +1357,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-teal-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-teal-300">خانة المحاسبة</span>
+                  {clockBtn('enableAccounting')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1305,6 +1369,18 @@ export const AdminPanel: React.FC = () => {
                       className="accent-purple-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-purple-300">الموظفون وحضورهم</span>
+                  {clockBtn('enableStaff')}
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={editEnableSessions}
+                      onChange={(e) => setEditEnableSessions(e.target.checked)}
+                      className="accent-sky-500 w-3.5 h-3.5"
+                    />
+                    <span className="font-bold text-sky-300">الجلسات النشطة</span>
+                    {clockBtn('enableSessions')}
                   </label>
 
                   <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 cursor-pointer hover:border-slate-600">
@@ -1316,6 +1392,7 @@ export const AdminPanel: React.FC = () => {
                       className="accent-indigo-500 w-3.5 h-3.5"
                     />
                     <span className="font-bold text-indigo-300">قارئ الأسعار المتقدم (حجوزات وصور)</span>
+                  {clockBtn('enableCheckerPlus')}
                   </label>
 
                   <div className="col-span-2 flex flex-wrap items-center gap-3 p-2 rounded-lg bg-slate-900/60 border border-violet-500/40">
@@ -1371,6 +1448,35 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <ShopCloudAdmin key={editingClient.uid} client={editingClient} onSaved={fetchClients} />
+              <ShopCredsAdmin key={'c_' + editingClient.uid} uid={editingClient.uid} />
+              {timerKey && (
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" dir="rtl" onClick={() => setTimerKey(null)}>
+                  <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
+                      <Clock className="w-4 h-4" />
+                      <span>مدة تفعيل: {TIMER_FEATURES.find((f) => f.key === timerKey)?.label}</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+                      <button type="button" onClick={() => applyPreset(1)} className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">يوم</button>
+                      <button type="button" onClick={() => applyPreset(2)} className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">يومين</button>
+                      <button type="button" onClick={() => applyPreset(365)} className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">سنة</button>
+                      <button type="button" onClick={() => applyPreset('life')} className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">مدى الحياة</button>
+                    </div>
+                    <label className="block text-[11px] text-slate-400">من
+                      <input type="datetime-local" value={tmFrom} onChange={(e) => setTmFrom(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100" />
+                    </label>
+                    <label className="block text-[11px] text-slate-400">إلى
+                      <input type="datetime-local" value={tmTo} onChange={(e) => setTmTo(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100" />
+                    </label>
+                    <div className="text-[10px] text-slate-500">بلا تاريخ = مدى الحياة إلى حين الإيقاف. تُطبَّق المدة عند الضغط على «حفظ» في نافذة التعديل.</div>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setTimerKey(null)} className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">إلغاء</button>
+                      <button type="button" onClick={saveTimer} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">تطبيق</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
 
               {/* Actions */}
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">

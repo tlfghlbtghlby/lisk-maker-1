@@ -3352,14 +3352,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 </div>
               </div>
 
-              <button
+              {featureOn('enableSessions') && <button
                 type="button"
                 onClick={() => setIsActiveSessionsModalOpen(true)}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Monitor className="w-3.5 h-3.5" />
                 <span>إدارة ومراقبة الجلسات</span>
-              </button>
+              </button>}
             </div>
           </div>
 

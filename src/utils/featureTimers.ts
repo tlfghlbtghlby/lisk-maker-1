@@ -1,0 +1,38 @@
+/** مدد تفعيل الميزات التي يحددها المدير العام: نافذة (من/إلى) لكل ميزة. غياب النافذة = مدى الحياة إلى حين الإيقاف. */
+export interface FeatureWindow { from?: string; to?: string }
+export type FeatureTimers = Record<string, FeatureWindow | undefined>;
+
+export const TIMER_FEATURES: { key: string; label: string }[] = [
+  { key: 'enableShifts', label: 'الشفتات' },
+  { key: 'enableSessions', label: 'الجلسات' },
+  { key: 'enableSalesReps', label: 'نظام المندوبين والأرباح' },
+  { key: 'enableSupervisor', label: 'جلسة المشرف' },
+  { key: 'enableEmployee', label: 'جلسة الموظف' },
+  { key: 'enableCustomerPriceChecker', label: 'قارئ أسعار الزبائن' },
+  { key: 'enableTelegram', label: 'التليجرام' },
+  { key: 'enableModernDesign', label: 'التصميم الحديث' },
+  { key: 'enableWholesalePrice', label: 'سعر الجملة' },
+  { key: 'enableSpecialPrice', label: 'السعر الخاص' },
+  { key: 'enableAccounting', label: 'خانة المحاسبة' },
+  { key: 'enableStaff', label: 'الموظفون وحضورهم' },
+  { key: 'enableCheckerPlus', label: 'قارئ الأسعار المتقدم' },
+];
+
+/** هل الميزة داخل نافذتها الزمنية الآن؟ (بلا نافذة = نعم) */
+export function featureTimerOk(timers: FeatureTimers | undefined | null, key: string, now: number = Date.now()): boolean {
+  const w = timers?.[key];
+  if (!w) return true;
+  if (w.from) { const f = Date.parse(w.from); if (!isNaN(f) && now < f) return false; }
+  if (w.to) { const t = Date.parse(w.to); if (!isNaN(t) && now > t) return false; }
+  return true;
+}
+
+/** تنظيف الخريطة: يحذف النوافذ الفارغة */
+export function cleanTimers(t: FeatureTimers): FeatureTimers {
+  const out: FeatureTimers = {};
+  for (const k of Object.keys(t || {})) {
+    const w = t[k];
+    if (w && (w.from || w.to)) out[k] = { ...(w.from ? { from: w.from } : {}), ...(w.to ? { to: w.to } : {}) };
+  }
+  return out;
+}

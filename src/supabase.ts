@@ -318,6 +318,9 @@ export interface UpdateClientInput {
   enableAccounting?: boolean;
   enableStaff?: boolean;
   enableCheckerPlus?: boolean;
+  enableSessions?: boolean;
+  /** مدد تفعيل الميزات (من/إلى لكل ميزة) */
+  featureTimers?: Record<string, { from?: string; to?: string } | undefined>;
   /** سحابة المحل المستقلة (url/anonKey/enabled). يضبطها المدير فقط */
   cloud?: { url: string; anonKey: string; enabled: boolean; delta?: boolean } | null;
 }

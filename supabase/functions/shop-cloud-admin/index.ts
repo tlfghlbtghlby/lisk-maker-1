@@ -133,6 +133,22 @@ Deno.serve(async (req) => {
       return json({ ok: true, accessToken: data?.access_token || '', ref: data?.project_ref || '' });
     }
 
+    if (action === 'save_creds' || action === 'get_creds') {
+      // بيانات حسابات المحل (إيميل Supabase، إيميل Google Play، كلمة مرور Supabase): مقفلة بمفتاح الإدارة فقط
+      const uid = String(body?.uid || '').slice(0, 120);
+      if (!uid) return json({ error: 'bad_input' }, 400);
+      if (action === 'get_creds') {
+        const { data } = await sb.from('shop_admin_creds').select('supabase_email,play_email,supabase_password').eq('uid', uid).maybeSingle();
+        return json({ ok: true, supabaseEmail: data?.supabase_email || '', playEmail: data?.play_email || '', supabasePassword: data?.supabase_password || '' });
+      }
+      const cut = (v: unknown) => String(v ?? '').slice(0, 300);
+      const { error } = await sb.from('shop_admin_creds').upsert({
+        uid, supabase_email: cut(body?.supabaseEmail), play_email: cut(body?.playEmail), supabase_password: cut(body?.supabasePassword), updated_at: new Date().toISOString(),
+      });
+      if (error) return json({ error: 'store_failed' }, 500);
+      return json({ ok: true });
+    }
+
     if (action === 'delete_token') {
       const uid = String(body?.uid || '').slice(0, 120);
       await sb.from('shop_cloud_secrets').delete().eq('uid', uid);

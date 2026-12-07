@@ -1,3 +1,4 @@
+import { featureTimerOk } from '../utils/featureTimers';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
@@ -177,7 +178,7 @@ interface AppContextType {
   /** إضافة/إنقاص مخصص (واحد أو عدة مواد دفعة واحدة) مع ملاحظة وتواريخ صلاحية وسعر تكلفة اختياري */
   applyStockChanges: (changes: StockChangeInput[], newProducts?: Product[]) => void;
   priceTypeOn: (t: PriceType) => boolean;
-  featureOn: (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff') => boolean;
+  featureOn: (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff' | 'enableSessions') => boolean;
   sendDebtReminder: (customerId: string) => Promise<{ ok: boolean; sent: number; error?: string }>;
   sendDebtRemindersToAll: (onProgress?: (done: number, total: number) => void) => Promise<{ total: number; sent: number; notLinked: number; failed: number; error?: string }>;
   addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'totalDebt'> & { initialDebt?: number }) => Customer;
@@ -801,6 +802,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [shifts, currentUser, currentDeviceId, settings.allowMultiDeviceShifts]);
 
 
+  // إعادة تقييم مدد تفعيل الميزات كل دقيقة (انتهاء المدة أو بدؤها دون إعادة تحميل)
+  const [, setTimerTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTimerTick((n) => n + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
+
   const [storeFeatures, setStoreFeatures] = useState<StoreFeatures>(() => {
     try {
       const cached = localStorage.getItem('cached_pos_features');
@@ -1124,10 +1132,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (sessionRole === 'admin' || currentUser?.role === 'admin') {
       return true;
     }
-    if ((action === 'canAccessShifts' || action === 'canManageShifts' || action === 'canConfigureShifts') && storeFeatures?.enableShifts === false) {
+    if ((action === 'canAccessShifts' || action === 'canManageShifts' || action === 'canConfigureShifts') && (storeFeatures?.enableShifts === false || !featureTimerOk((currentUser as any)?.featureTimers, 'enableShifts'))) {
       return false;
     }
-    if (action === 'canManageSalesReps' && storeFeatures?.enableSalesReps === false) {
+    if (action === 'canManageSalesReps' && (storeFeatures?.enableSalesReps === false || !featureTimerOk((currentUser as any)?.featureTimers, 'enableSalesReps'))) {
       return false;
     }
 
@@ -1523,8 +1531,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // ميزة مفعّلة لهذا المتجر؟ (يُلغيها مالك البرنامج من لوحة التحكم: في إعدادات المتجر أو في حساب العميل)
-  const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff'): boolean =>
-    (stateRef.current.settings as any)?.[key] !== false && (currentUser as any)?.[key] !== false;
+  const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff' | 'enableSessions'): boolean =>
+    (stateRef.current.settings as any)?.[key] !== false && (currentUser as any)?.[key] !== false && featureTimerOk((currentUser as any)?.featureTimers, key);
 
   // مستويات الأسعار التي يسمح بها مالك البرنامج لهذا المتجر (المفرد دائماً متاح؛ جملة الجملة تتبع الجملة)
   const priceTypeOn = (t: PriceType): boolean =>
@@ -3854,7 +3862,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     presetShiftId?: string,
     shiftCode?: string
   ): Promise<{ success: boolean; error?: string; shift?: Shift }> => {
-    if (storeFeatures?.enableShifts === false) {
+    if (storeFeatures?.enableShifts === false || !featureTimerOk((currentUser as any)?.featureTimers, 'enableShifts')) {
       return { success: false, error: 'ميزة الشفتات معطلة لهذا المتجر من قبل الإدارة.' };
     }
 
