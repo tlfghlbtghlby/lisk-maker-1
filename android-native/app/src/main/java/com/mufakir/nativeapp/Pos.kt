@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,11 +89,47 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
     var msg by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
 
+    // قوائم متعددة: كل قائمة لها رقمها وحالتها، والقوائم الأخرى تُحفظ هنا حتى نعود إليها
+    class ListSnap(val lines: List<CartLine>, val credit: Boolean, val customer: Cust?, val repId: String?, val discount: String, val paid: String, val ptype: String)
+    val held = remember { mutableStateMapOf<Int, ListSnap>() }
+    var activeNo by remember { mutableStateOf(1) }
+    fun snap() = ListSnap(cart.toList(), credit, customer, repId, discount, paid, ptype)
+    fun loadList(sn: ListSnap?) {
+        cart.clear()
+        if (sn != null) { cart.addAll(sn.lines); credit = sn.credit; customer = sn.customer; repId = sn.repId; discount = sn.discount; paid = sn.paid; ptype = sn.ptype }
+        else { credit = false; customer = null; repId = null; discount = ""; paid = "" }
+    }
+    fun switchTo(no: Int) {
+        if (no == activeNo) return
+        val target = held[no]
+        held[activeNo] = snap()
+        held.remove(no)
+        loadList(target); activeNo = no; msg = null; err = null
+    }
+    fun newList(): Int {
+        held[activeNo] = snap()
+        var n = 1
+        while (n == activeNo || held.containsKey(n)) n++
+        loadList(null); activeNo = n
+        return n
+    }
+    // بعد إتمام البيع: إن وُجدت قوائم أخرى نرجع لأصغرها بدل ترك قائمة فارغة
+    fun afterSale() {
+        if (held.isNotEmpty()) {
+            val n = held.keys.min()
+            val target = held[n]
+            held.remove(n)
+            loadList(target); activeNo = n
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(preload?.tag) {
         val pl = preload ?: return@LaunchedEffect
+        // لا نمسح ولا ندمج مع قائمة موجودة: إن كانت الحالية فيها مواد تُنشأ قائمة جديدة برقم تالٍ
+        val newNo = if (cart.isNotEmpty()) newList() else null
         cart.clear(); cart.addAll(pl.lines); credit = pl.credit
         customer = customers.firstOrNull { it.id == pl.customerId }
-        msg = "تم نسخ الحجز إلى السلة — راجعها ثم أتمّ البيع"
+        msg = if (newNo != null) "تم نسخ الحجز إلى قائمة جديدة رقم $newNo — قائمتك السابقة محفوظة كما هي" else "تم نسخ الحجز إلى القائمة — راجعها ثم أتمّ البيع"
         onPreloadUsed()
     }
 
@@ -144,6 +181,13 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 Text("لا يوجد شفت مفتوح — القوائم لن تُربط بشفت", Modifier.weight(1f), fontSize = 12.sp, color = cs.onTertiaryContainer)
                 Text("فتح شفت", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onTertiaryContainer)
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            (held.keys + activeNo).sorted().forEach { no ->
+                val n = if (no == activeNo) cart.size else (held[no]?.lines?.size ?: 0)
+                FilterChip(selected = no == activeNo, onClick = { switchTo(no) }, label = { Text("قائمة $no" + if (n > 0) " ($n)" else "", fontSize = 12.sp) })
+            }
+            FilterChip(selected = false, onClick = { newList() }, label = { Text("+ قائمة جديدة", fontSize = 12.sp) })
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -206,6 +250,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 val queue = {
                     PendingSales.add(ctx, session.uid, cart.toList(), credit, if (credit) customer?.id else null, disc, paidNum, activeShiftId, repId)
                     cart.clear(); discount = ""; paid = ""; customer = null; lastNo = null
+                    afterSale()
                     msg = "لا يوجد إنترنت: حُفظت القائمة على الجهاز وستُرسل تلقائياً عند عودة الاتصال"
                     onSold()
                 }
@@ -213,6 +258,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                     if (sm?.offline == true) queue() else {
                         val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId, serialMap)
                         cart.clear(); discount = ""; paid = ""; customer = null
+                        afterSale()
                         msg = "تم حفظ القائمة $no"; lastNo = no
                         onSold()
                     }
