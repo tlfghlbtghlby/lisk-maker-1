@@ -43,6 +43,9 @@ export interface Product {
   specialPrice?: number;
   stock: number;
   piecesPerCarton?: number;
+  /** تتبع كل وحدة برقم تسلسلي (IMEI / Serial): الأرقام المتاحة للبيع في serials */
+  trackSerials?: boolean;
+  serials?: string[];
   /** باركودات إضافية للمادة نفسها (الباركود الأساسي في code) */
   extraCodes?: string[];
   /** اسم الفئة الوسطية (الافتراضي «درزن»): مثل علبة، باكيت، شد... */
@@ -143,6 +146,9 @@ export interface InvoiceItem {
   isWeighted?: boolean;
   weightGrams?: number;
   returnedQuantity?: number;
+  /** الأرقام التسلسلية المباعة في هذا السطر، وما أُرجع منها */
+  serials?: string[];
+  returnedSerials?: string[];
   total: number;
   isCustomPrice?: boolean;
   notes?: string;

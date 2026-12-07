@@ -54,6 +54,7 @@ import { PhoneToPcScanner } from './PhoneToPcScanner';
 import { ChangeCalculatorModal } from './ChangeCalculatorModal';
 import { ProductThumbPreview } from './ProductImageModal';
 import { SessionBadgeButton } from './SessionBadgeButton';
+import SerialPickerModal, { SerialNeed } from './SerialPickerModal';
 import { useDeskMode } from '../utils/uiMode';
 import { cdPost, cdChannel, openCustomerDisplay } from '../utils/customerDisplay';
 
@@ -1825,7 +1826,31 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const previousCustomerDebt = selectedCustomer ? selectedCustomer.totalDebt : 0;
   const newCustomerDebt = previousCustomerDebt + remainingDebt - extraPaid;
 
+  // ===== الأرقام التسلسلية: يجب تحديد رقم لكل وحدة من المواد المتتبَّعة قبل إتمام البيع =====
+  const [serialModal, setSerialModal] = useState<{ needs: SerialNeed[]; rep?: string; print: boolean } | null>(null);
+  const serialAssignRef = useRef<Record<string, string[]>>({});
+  const computeSerialNeeds = (): SerialNeed[] => {
+    const counts = new Map<string, number>();
+    cartItems.forEach((it) => {
+      const pr = products.find((p) => p.id === it.productId);
+      if (!pr || !pr.trackSerials || pr.isWeighted) return;
+      counts.set(pr.id, (counts.get(pr.id) || 0) + Math.round(it.deductedPieces ?? it.quantity));
+    });
+    return Array.from(counts.entries()).map(([pid, count]) => {
+      const pr = products.find((p) => p.id === pid)!;
+      return { productId: pid, name: pr.name, count, available: pr.serials || [], selected: serialAssignRef.current[pid] || [] };
+    });
+  };
+
   const executeFinalizeInvoice = (repIdToUse?: string, andPrint = true) => {
+    const sNeeds = computeSerialNeeds();
+    if (sNeeds.length > 0) {
+      const ok = sNeeds.every((n) => {
+        const a = serialAssignRef.current[n.productId] || [];
+        return a.length === n.count && a.every((x) => n.available.includes(x));
+      });
+      if (!ok) { setSerialModal({ needs: sNeeds, rep: repIdToUse, print: andPrint }); return; }
+    }
     let finalCustomerId: string | undefined = selectedCustomerId || undefined;
     let finalCustomerName = customCustomerName.trim();
     let finalCustomerPhone = customerPhone.trim();
@@ -1873,7 +1898,15 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       customerId: finalCustomerId,
       customerName: finalCustomerName,
       customerPhone: finalCustomerPhone,
-      items: promoResult.items,
+      items: (() => {
+        const used = new Set<string>();
+        return promoResult.items.map((it) => {
+          const a = serialAssignRef.current[it.productId];
+          if (!a || used.has(it.productId)) return it;
+          used.add(it.productId);
+          return { ...it, serials: [...a] };
+        });
+      })(),
       showDiscountColumn: promoResult.showDiscountColumn,
       showGiftColumn: promoResult.showGiftColumn,
       discount: discountAmount,
@@ -1888,6 +1921,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       paymentMethod: saleType === 'direct' ? activeDraft.paymentMethod : undefined,
     });
 
+    serialAssignRef.current = {};
     setIsSelectRepModalOpen(false);
     setUnfoundList([]);
     cdPost({ kind: 'done', saleType: saleType === 'credit' ? 'credit' : 'cash', customerName: saleType === 'credit' ? finalCustomerName : undefined, at: Date.now() });
@@ -4492,6 +4526,18 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         </div>
       )}
 
+      {serialModal && (
+        <SerialPickerModal
+          needs={serialModal.needs}
+          onCancel={() => setSerialModal(null)}
+          onConfirm={(assign) => {
+            serialAssignRef.current = assign;
+            const m = serialModal;
+            setSerialModal(null);
+            setTimeout(() => executeFinalizeInvoice(m.rep, m.print), 0);
+          }}
+        />
+      )}
       {isSelectRepModalOpen && (
         <div 
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"

@@ -47,6 +47,8 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       refreshSessions();
+      const t = setInterval(() => { refreshSessions(); }, 10000);
+      return () => clearInterval(t);
     }
   }, [isOpen]);
 
@@ -67,6 +69,9 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
     if (res.success) {
       setNotice(`✅ تم بنجاح إنهاء جلسة (${session.deviceName}).`);
       setTimeout(() => setNotice(null), 3500);
+    } else {
+      setNotice('⚠️ تعذّر إنهاء الجلسة (تحقق من الاتصال بالإنترنت وحاول مرة أخرى).');
+      setTimeout(() => setNotice(null), 4500);
     }
   };
 

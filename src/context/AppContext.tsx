@@ -1322,6 +1322,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = async () => {
     const prevUid = currentUser?.uid;
+    // إزالة سجل جلسة هذا الجهاز من السحابة حتى لا يظهر كجلسة مفتوحة
+    try { if (prevUid) await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', currentSessionId); } catch (e) {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
@@ -2328,6 +2330,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updated }, currentSessionId, currentUser?.uid);
   };
 
+  // إرجاع أرقام تسلسلية إلى مخزون المادة (عند حذف/إرجاع فاتورة)
+  const restoreSerials = (productId: string, serials: string[]) => {
+    if (!serials || serials.length === 0) return;
+    setProducts(prev => {
+      const t = prev.find(p => p.id === productId);
+      if (!t) return prev;
+      const cur = t.serials || [];
+      const updated = prev.map(p => p.id === productId
+        ? { ...p, serials: [...cur, ...serials.filter(sn => !cur.includes(sn))], updatedAt: new Date().toISOString() }
+        : p);
+      try { localStorage.setItem('cached_pos_products', JSON.stringify(updated)); } catch {}
+      saveStoreToCloud({ products: updated });
+      return updated;
+    });
+  };
+
   const createInvoice = (data: CreateInvoiceInput) => {
     const now = new Date().toISOString();
     const newId = 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
@@ -2465,12 +2483,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deductionsMap.set(i.productId, (deductionsMap.get(i.productId) || 0) + delta);
     });
 
+    const soldSerialsMap = new Map<string, string[]>();
+    items.forEach((i: any) => {
+      if (Array.isArray(i.serials) && i.serials.length) soldSerialsMap.set(i.productId, [...(soldSerialsMap.get(i.productId) || []), ...i.serials]);
+    });
     const updatedProducts = products.map(p => {
       const deduct = deductionsMap.get(p.id);
-      if (deduct && deduct > 0) {
+      const sold = soldSerialsMap.get(p.id);
+      if ((deduct && deduct > 0) || sold) {
         return {
           ...p,
-          stock: Math.max(0, Math.round((p.stock - deduct) * 1000) / 1000),
+          stock: deduct && deduct > 0 ? Math.max(0, Math.round((p.stock - deduct) * 1000) / 1000) : p.stock,
+          ...(sold ? { serials: (p.serials || []).filter(sn => !sold.includes(sn)) } : {}),
           updatedAt: now,
         };
       }
@@ -2612,6 +2636,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logAudit('حذف فاتورة', `${inv.invoiceNumber} · ${inv.customerName || 'بلا زبون'} · ${inv.total}`, getActorLabel());
     emitTelegram('invoiceDeleted', ctx => ({ store: formatDeletedInvoice(inv, ctx) }));
     inv.items.forEach(i => adjustStock(i.productId, i.deductedPieces ?? i.quantity));
+    inv.items.forEach(i => restoreSerials(i.productId, (i.serials || []).filter(sn => !(i.returnedSerials || []).includes(sn))));
     const updated = invoices.filter(i => i.id !== id);
     setInvoices(updated);
     try {
@@ -2699,6 +2724,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const factor = (i.unitType === 'carton' && i.piecesPerCarton) ? i.piecesPerCarton : 1;
         adjustStock(i.productId, unreturned * factor);
       }
+      restoreSerials(i.productId, (i.serials || []).filter(sn => !(i.returnedSerials || []).includes(sn)));
     });
 
     let updatedCustomers = customers;
@@ -2714,7 +2740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...inv,
       status: 'returned' as const,
       isPartiallyReturned: false,
-      items: inv.items.map(it => ({ ...it, returnedQuantity: it.quantity })),
+      items: inv.items.map(it => ({ ...it, returnedQuantity: it.quantity, ...(it.serials?.length ? { returnedSerials: [...it.serials] } : {}) })),
       total: 0,
       paidAmount: 0,
       remainingAmount: 0,
@@ -2806,8 +2832,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         returnedBy: operatorName,
       });
 
+      // الأرقام التسلسلية: يُعاد آخر ما لم يُرجع منها
+      let serialPatch: any = {};
+      if (item.serials?.length) {
+        const pool = item.serials.filter(sn => !(item.returnedSerials || []).includes(sn));
+        const back = pool.slice(Math.max(0, pool.length - Math.round(qtyToReturn * pieceMultiplier)));
+        restoreSerials(item.productId, back);
+        serialPatch = { returnedSerials: [...(item.returnedSerials || []), ...back] };
+      }
       return {
         ...item,
+        ...serialPatch,
         returnedQuantity: currentReturned + qtyToReturn
       };
     });
@@ -4007,16 +4042,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('SHIFT_UPDATED', { shiftId, allShifts: updated }, currentSessionId, currentUser?.uid);
   };
 
-  const refreshSessions = async () => {};
+  // ===== جلسات الأجهزة: كل جهاز يملك وثيقة مستقلة collection=sessions id=sess_<uid>_<deviceId> =====
+  const sessionDocId = currentSessionId;
+  const SESSION_STALE_MS = 15 * 60 * 1000; // لا نعرض جلسة لم تنبض منذ 15 دقيقة
+
+  const checkAndBeat = useCallback(async (): Promise<void> => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    try {
+      const { data } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionDocId).maybeSingle();
+      const prev: any = data?.data || null;
+      if (prev?.terminated) {
+        // جهاز آخر أنهى هذه الجلسة: نخرج فوراً
+        try { await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', sessionDocId); } catch {}
+        await logoutRef.current?.();
+        return;
+      }
+      const info = detectSystemInfo();
+      const now = new Date().toISOString();
+      const doc = {
+        id: sessionDocId,
+        deviceId: currentDeviceId,
+        userId: uid,
+        deviceName: info.deviceName,
+        deviceType: info.deviceType,
+        os: info.os,
+        browser: info.browser,
+        location: info.location,
+        lastActive: now,
+        activeShiftId: activeShift?.id || null,
+        createdAt: prev?.createdAt || now,
+        terminated: false,
+      };
+      await supabase.from('documents').upsert(
+        { collection: 'sessions', id: sessionDocId, data: doc, updated_at: now },
+        { onConflict: 'collection,id' }
+      );
+    } catch (e) { /* وضع غير متصل: نتجاهل */ }
+  }, [currentUser?.uid, sessionDocId, currentDeviceId, activeShift?.id]);
+
+  const refreshSessions = async () => {
+    const uid = currentUser?.uid;
+    if (!uid) { setDeviceSessions([]); return; }
+    await checkAndBeat();
+    try {
+      const { data, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+      if (error) throw error;
+      const nowMs = Date.now();
+      const list: DeviceSession[] = (data || [])
+        .map((r: any) => r.data)
+        .filter((d: any) => d && d.userId === uid && !d.terminated && nowMs - new Date(d.lastActive).getTime() < SESSION_STALE_MS)
+        .map((d: any) => ({ ...d, isCurrentDevice: d.id === sessionDocId }))
+        .sort((a: any, b: any) => (b.isCurrentDevice ? 1 : 0) - (a.isCurrentDevice ? 1 : 0) || new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime());
+      setDeviceSessions(list);
+    } catch (e) {
+      console.warn('refreshSessions failed:', e);
+    }
+  };
 
   const terminateSession = async (sessionIdToTerminate: string): Promise<{ success: boolean }> => {
     if (sessionIdToTerminate === currentSessionId) {
       await logout();
       return { success: true };
     }
-    setDeviceSessions(prev => prev.filter(s => s.id !== sessionIdToTerminate));
-    return { success: true };
+    try {
+      const { data } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionIdToTerminate).maybeSingle();
+      const target: any = data?.data;
+      if (!target || target.userId !== currentUser?.uid) return { success: false };
+      const { error } = await supabase.from('documents').upsert(
+        { collection: 'sessions', id: sessionIdToTerminate, data: { ...target, terminated: true, terminatedAt: new Date().toISOString() }, updated_at: new Date().toISOString() },
+        { onConflict: 'collection,id' }
+      );
+      if (error) throw error;
+      setDeviceSessions(prev => prev.filter(s => s.id !== sessionIdToTerminate));
+      return { success: true };
+    } catch (e) {
+      console.warn('terminateSession failed:', e);
+      return { success: false };
+    }
   };
+
+  const logoutRef = useRef<(() => Promise<void>) | null>(null);
+  logoutRef.current = logout;
+
+  // نبض الجلسة: تسجيل الجهاز + فحص إنهاء الجلسة عن بُعد كل 20 ثانية وعند العودة للتبويب
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    checkAndBeat();
+    const t = setInterval(checkAndBeat, 20000);
+    const onVis = () => { if (document.visibilityState === 'visible') checkAndBeat(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+  }, [currentUser?.uid, checkAndBeat]);
 
   const [duplicateGroupsCache, setDuplicateGroupsCache] = useState<DuplicateProductGroup[]>([]);
   const refreshDuplicates = useCallback((): DuplicateProductGroup[] => {

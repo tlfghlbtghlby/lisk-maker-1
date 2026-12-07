@@ -124,6 +124,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [piecesPerDozen, setPiecesPerDozen] = useState<number | ''>(12);
   const [isWeighted, setIsWeighted] = useState(false);
   const [notes, setNotes] = useState('');
+  const [trackSerials, setTrackSerials] = useState(false);
+  const [serialsText, setSerialsText] = useState('');
   const [stockNote, setStockNote] = useState('');
   const [productionDate, setProductionDate] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
@@ -362,6 +364,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setMinStock(productToEdit.minStock ?? 5);
       setIsWeighted(!!productToEdit.isWeighted);
       setNotes(productToEdit.notes || '');
+      setTrackSerials(!!productToEdit.trackSerials);
+      setSerialsText((productToEdit.serials || []).join('\n'));
       setProductionDate(productToEdit.productionDate || '');
       setExpiryDate(productToEdit.expiryDate || '');
       setShelfAmount('');
@@ -399,6 +403,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setMinStock(5);
       setIsWeighted(false);
       setNotes('');
+      setTrackSerials(false);
+      setSerialsText('');
 
       if (!initial) {
         generateUniqueBarcode();
@@ -672,6 +678,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       piecesPerDozen: dozenOn && !isWeighted && typeof piecesPerDozen === 'number' && piecesPerDozen > 1 ? piecesPerDozen : 0,
       isWeighted,
       notes: notes.trim(),
+      trackSerials: trackSerials && !isWeighted ? true : undefined,
+      serials: (trackSerials && !isWeighted) || serialsText.trim() ? Array.from(new Set(serialsText.split(/[\n,;،]+/).map(x => x.trim()).filter(Boolean))) : undefined,
       ...(settings.enableProductExpiry === true ? { productionDate: productionDate || undefined, expiryDate: expiryDate || undefined } : {}),
       ...(trackBatches ? { expiryBatches: buildBatches() } : {}),
       stockNote: stockNote.trim(),
@@ -1723,6 +1731,27 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 </div>
               </div>
             )}
+            <div className="space-y-1 sm:col-span-2 lg:col-span-3 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={trackSerials} disabled={isWeighted} onChange={(e) => setTrackSerials(e.target.checked)} />
+                تتبّع بالأرقام التسلسلية (IMEI / Serial) — لكل وحدة رقم خاص يُختار عند البيع
+              </label>
+              {trackSerials && (
+                <>
+                  <textarea
+                    value={serialsText}
+                    onChange={(e) => setSerialsText(e.target.value)}
+                    rows={5}
+                    placeholder="رقم تسلسلي واحد في كل سطر (يمكنك المسح بالباركود ثم Enter)"
+                    className="w-full bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs"
+                    style={{ fontFamily: "'Segoe UI', Tahoma, Arial, sans-serif" }}
+                  />
+                  <div className="text-[11px] text-slate-500">
+                    المتاح للبيع: {Array.from(new Set(serialsText.split(/[\n,;،]+/).map(x => x.trim()).filter(Boolean))).length} رقم — المخزون المسجّل: {stock === '' ? 0 : stock}. الأرقام المباعة تُحذف تلقائياً وتعود عند الإرجاع.
+                  </div>
+                </>
+              )}
+            </div>
             <div className="space-y-1 sm:col-span-2 lg:col-span-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">ملاحظات إضافية (اختياري)</label>
               <input
