@@ -49,6 +49,27 @@ object Cloud {
         }
     }
 
+    /** وثائق مجموعة يبدأ معرّفها ببادئة (للجلسات). */
+    suspend fun listByPrefix(cfg: CloudCfg, collection: String, prefix: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        val body = get(cfg, "documents?collection=eq.${enc(collection)}&id=like.${enc(prefix + "*")}&select=data")
+        val arr = JSONArray(body)
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optJSONObject("data") }
+    }
+
+    /** حذف وثيقة. */
+    suspend fun deleteDoc(cfg: CloudCfg, collection: String, id: String) = withContext(Dispatchers.IO) {
+        val c = URL(cfg.url + "/rest/v1/documents?collection=eq.${enc(collection)}&id=eq.${enc(id)}").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "DELETE"
+            c.connectTimeout = 15000
+            c.readTimeout = 25000
+            c.setRequestProperty("apikey", cfg.key)
+            c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            val code = c.responseCode
+            if (code !in 200..299) throw CloudException("HTTP $code")
+        } finally { c.disconnect() }
+    }
+
     /** قراءة وثيقة واحدة؛ null إن لم توجد. */
     suspend fun getDoc(cfg: CloudCfg, collection: String, id: String): JSONObject? = withContext(Dispatchers.IO) {
         val body = get(cfg, "documents?collection=eq.${enc(collection)}&id=eq.${enc(id)}&select=data")

@@ -19,9 +19,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Switch
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -114,6 +116,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         if (notes.isNotEmpty() && loadErr == null) loadErr = notes.joinToString("\n")
         loading = false
     }
+    SessionHeartbeat(session, activeShift, onKicked = onLogout)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -135,7 +138,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
                 1 -> PosScreen(session, summary, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), summary?.reps ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ }, promotions = summary?.settingsRaw?.optJSONArray("promotions"))
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
+                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, canTerminate = true, onBack = { sub = null }, onLogout = onLogout) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, onOpen = { sub = it })
             }
         }
     }
@@ -292,6 +295,7 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Section("العروض والخصومات", Icons.Filled.LocalOffer, "offers"),
         Section("الموردون", Icons.Filled.LocalShipping, "suppliers"),
         Section("النسخ الاحتياطي والاستعادة", Icons.Filled.Backup, "backup"),
+        Section("الأجهزة المتصلة", Icons.Filled.Devices, "sessions"),
         Section("الإعدادات", Icons.Filled.Settings, "settings"),
     )
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -314,6 +318,20 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
                     Text(t.hint, fontSize = 11.sp, color = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant)
                 }
             }
+        }
+        Spacer(Modifier.height(12.dp))
+        val lctx = androidx.compose.ui.platform.LocalContext.current
+        var lockOn by remember { mutableStateOf(AppLock.enabled(lctx)) }
+        var lockMsg by remember { mutableStateOf<String?>(null) }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surface).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("قفل التطبيق بالبصمة", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Text(lockMsg ?: "يطلب بصمتك أو قفل الشاشة عند فتح التطبيق", fontSize = 11.sp, color = if (lockMsg != null) cs.error else cs.onSurfaceVariant)
+            }
+            Switch(checked = lockOn, onCheckedChange = { want ->
+                if (want && !AppLock.available(lctx)) lockMsg = "لا توجد بصمة أو قفل شاشة مفعّل في هذا الهاتف."
+                else { lockMsg = null; AppLock.setEnabled(lctx, want); lockOn = want }
+            })
         }
         Spacer(Modifier.height(12.dp))
         Text("الأقسام", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
