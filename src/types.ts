@@ -961,6 +961,8 @@ export interface RolePermissions {
   canAdjustStock?: boolean;
   /** تقارير أداء الموظفين (افتراضي: للمدير فقط) */
   canViewEmployeeReports?: boolean;
+  /** إنهاء جلسات الأجهزة الأخرى عن بُعد (افتراضي: للأدمن فقط) */
+  canEndRemoteSessions?: boolean;
 }
 
 export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
@@ -983,6 +985,7 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
   canReceiveDebtPayment: true,
   canManageSuppliers: true,
   canAdjustStock: true,
+  canEndRemoteSessions: false,
   canViewEmployeeReports: false,
 };
 
@@ -1006,6 +1009,7 @@ export const DEFAULT_SUPERVISOR_PERMISSIONS: RolePermissions = {
   canReceiveDebtPayment: true,
   canManageSuppliers: true,
   canAdjustStock: true,
+  canEndRemoteSessions: false,
   canViewEmployeeReports: false,
 };
 
@@ -1029,6 +1033,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: RolePermissions = {
   canReceiveDebtPayment: true,
   canManageSuppliers: true,
   canAdjustStock: true,
+  canEndRemoteSessions: true,
   canViewEmployeeReports: true,
 };
 

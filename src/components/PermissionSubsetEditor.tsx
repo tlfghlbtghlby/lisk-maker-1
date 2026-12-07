@@ -16,6 +16,7 @@ const LABELS: { key: keyof RolePermissions; label: string }[] = [
   { key: 'canManageSuppliers', label: 'الموردون والمرتجع للمورد' },
   { key: 'canAdjustStock', label: 'جرد وتعديل كميات المخزن' },
   { key: 'canViewEmployeeReports', label: 'تقارير الموظفين' },
+  { key: 'canEndRemoteSessions', label: 'إنهاء جلسات الأجهزة الأخرى' },
   { key: 'canAccessInventory', label: 'المخزن' },
   { key: 'canAccessShifts', label: 'الشفتات' },
   { key: 'canManageShifts', label: 'بدء وإنهاء الشفت' },

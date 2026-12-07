@@ -38,7 +38,8 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
     terminateSession,
     shifts,
     activeShift,
-    isCloudConnected
+    isCloudConnected,
+    hasPermission
   } = useApp();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -210,7 +211,7 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
                           </span>
                         )}
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
-                          {session.os || 'نظام التشغيل'} · {session.browser || 'المتصفح'}
+                          {session.os || 'نظام التشغيل'} · {session.browser || 'المتصفح'}{(session as any).sessionWho ? ` · جلسة ${(session as any).sessionWho}` : ''}
                         </span>
                       </div>
 
@@ -249,7 +250,7 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                    <button
+                    {(isCurrent || hasPermission('canEndRemoteSessions')) && <button
                       type="button"
                       onClick={() => handleTerminate(session)}
                       className="px-3 py-1.5 text-xs font-bold text-rose-700 hover:text-rose-900 hover:bg-rose-50 border border-rose-200 rounded-xl transition flex items-center gap-1.5 cursor-pointer"
@@ -257,7 +258,7 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       <span>{isCurrent ? 'تسجيل الخروج' : 'إنهاء الجلسة'}</span>
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );

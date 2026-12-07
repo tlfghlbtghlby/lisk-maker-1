@@ -4071,6 +4071,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         location: info.location,
         lastActive: now,
         activeShiftId: activeShift?.id || null,
+        sessionRole,
+        sessionWho: sessionRole === 'admin' ? 'أدمن' : sessionRole === 'supervisor' ? 'مشرف' : 'موظف',
         createdAt: prev?.createdAt || now,
         terminated: false,
       };
@@ -4079,7 +4081,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         { onConflict: 'collection,id' }
       );
     } catch (e) { /* وضع غير متصل: نتجاهل */ }
-  }, [currentUser?.uid, sessionDocId, currentDeviceId, activeShift?.id]);
+  }, [currentUser?.uid, sessionDocId, currentDeviceId, activeShift?.id, sessionRole]);
 
   const refreshSessions = async () => {
     const uid = currentUser?.uid;
