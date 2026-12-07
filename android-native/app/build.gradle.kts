@@ -17,6 +17,17 @@ android {
         versionName = "0.1." + (System.getenv("ANDROID_VERSION_CODE") ?: "1")
     }
 
+    // توقيع ثابت لكل البناءات: يسمح بتثبيت كل تحديث فوق النسخة السابقة دون حذفها
+    // (بدونه يولّد كل بناء على GitHub مفتاحاً جديداً فيرفضه الأندرويد كتحديث)
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../../android-signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
