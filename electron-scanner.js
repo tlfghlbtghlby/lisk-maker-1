@@ -32,6 +32,7 @@ public static class KH {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
   [DllImport("user32.dll")] static extern int ToUnicodeEx(uint vk, uint sc, byte[] st, StringBuilder b, int n, uint f, IntPtr l);
   [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] a, int size);
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint c, uint t);
   [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
 
   static Proc proc = Cb;
@@ -40,6 +41,7 @@ public static class KH {
   static volatile bool enabled = false;
   static List<char> held = new List<char>();
   static List<uint> heldVk = new List<uint>();
+  static List<bool> heldSh = new List<bool>();
   static HashSet<uint> swallowed = new HashSet<uint>();
   static long firstT = 0, lastT = 0;
   static System.Windows.Forms.Timer timer;
@@ -50,11 +52,18 @@ public static class KH {
 
   static IntPtr Next(IntPtr w, IntPtr l) { return CallNextHookEx(hook, 0, w, l); }
 
-  static void SendUni(char c) {
-    INPUT[] a = new INPUT[2];
-    a[0].type = 1; a[0].u.ki.sc = c; a[0].u.ki.fl = 0x4;
-    a[1].type = 1; a[1].u.ki.sc = c; a[1].u.ki.fl = 0x4 | 0x2;
-    SendInput(2, a, Marshal.SizeOf(typeof(INPUT)));
+  // إعادة ضغطة حقيقية (مفتاح + Shift إن لزم) ليترجمها التطبيق الهدف بلغة الإدخال الحالية عنده.
+  // لا نحقن حروف Unicode جاهزة: بعض التطبيقات تقرؤها خطأً فتظهر الحروف العربية رموزاً لاتينية.
+  static void Replay(uint vk, bool shift) {
+    bool physShift = (GetKeyState(0x10) & 0x8000) != 0;
+    bool toggle = shift != physShift;
+    List<INPUT> l = new List<INPUT>();
+    INPUT i;
+    if (toggle) { i = new INPUT(); i.type = 1; i.u.ki.vk = 0x10; i.u.ki.sc = (ushort)MapVirtualKey(0x10, 0); if (!shift) i.u.ki.fl = 0x2; l.Add(i); }
+    i = new INPUT(); i.type = 1; i.u.ki.vk = (ushort)vk; i.u.ki.sc = (ushort)MapVirtualKey(vk, 0); l.Add(i);
+    i = new INPUT(); i.type = 1; i.u.ki.vk = (ushort)vk; i.u.ki.sc = (ushort)MapVirtualKey(vk, 0); i.u.ki.fl = 0x2; l.Add(i);
+    if (toggle) { i = new INPUT(); i.type = 1; i.u.ki.vk = 0x10; i.u.ki.sc = (ushort)MapVirtualKey(0x10, 0); if (shift) i.u.ki.fl = 0x2; l.Add(i); }
+    SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT)));
   }
   static void SendVk(uint vk) {
     INPUT[] a = new INPUT[2];
@@ -67,9 +76,10 @@ public static class KH {
   static void Flush() {
     StopTimer();
     if (held.Count == 0) return;
-    char[] cs = held.ToArray();
-    held.Clear(); heldVk.Clear();
-    foreach (char c in cs) SendUni(c);
+    uint[] vs = heldVk.ToArray();
+    bool[] shs = heldSh.ToArray();
+    held.Clear(); heldVk.Clear(); heldSh.Clear();
+    for (int n = 0; n < vs.Length; n++) Replay(vs[n], shs[n]);
   }
 
   static void StopTimer() { if (timer != null) timer.Stop(); }
@@ -118,7 +128,7 @@ public static class KH {
         if (fast) {
           StringBuilder o = new StringBuilder("S ");
           for (int i = 0; i < held.Count; i++) { if (i > 0) o.Append(','); o.Append((int)held[i]); }
-          held.Clear(); heldVk.Clear();
+          held.Clear(); heldVk.Clear(); heldSh.Clear();
           swallowed.Add(0x0D);
           Console.Out.WriteLine(o.ToString());
           return (IntPtr)1;
@@ -137,20 +147,20 @@ public static class KH {
       }
 
       if (held.Count == 0) {
-        held.Add(ch); heldVk.Add(k.vk); firstT = t; lastT = t;
+        held.Add(ch); heldVk.Add(k.vk); heldSh.Add((GetKeyState(0x10) & 0x8000) != 0); firstT = t; lastT = t;
         swallowed.Add(k.vk);
         StartTimer(FIRST_MS);
         return (IntPtr)1;
       }
       if (t - lastT > GAP_MS) {   // فاصل طويل: السابق كتابة عادية
         Flush();
-        held.Add(ch); heldVk.Add(k.vk); firstT = t; lastT = t;
+        held.Add(ch); heldVk.Add(k.vk); heldSh.Add((GetKeyState(0x10) & 0x8000) != 0); firstT = t; lastT = t;
         swallowed.Add(k.vk);
         StartTimer(FIRST_MS);
         return (IntPtr)1;
       }
       if (held.Count >= MAX_LEN) { Flush(); return CallNextHookEx(hook, n, w, l); }
-      held.Add(ch); heldVk.Add(k.vk); lastT = t;
+      held.Add(ch); heldVk.Add(k.vk); heldSh.Add((GetKeyState(0x10) & 0x8000) != 0); lastT = t;
       swallowed.Add(k.vk);
       StartTimer(END_MS);
       return (IntPtr)1;
