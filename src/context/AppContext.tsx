@@ -1279,9 +1279,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const st = await fetchAccountStatus(u.uid);
           if (!st) return;
           if (st.isActive === false) { await expireSessionRef.current('disabled'); return; }
-          const changed = st.isPermanent !== u.isPermanent || (st.trialExpiresAt ?? null) !== (u.trialExpiresAt ?? null);
+          // الميزات ومددها تُحفظ في الجلسة المحلية، فتبقى سارية وتنتهي في وقتها حتى دون إنترنت
+          const feats = st.features || {};
+          const tm = st.featureTimers || {};
+          const featChanged = Object.keys(feats).some((k) => feats[k] !== u[k]) || JSON.stringify(tm) !== JSON.stringify(u.featureTimers || {});
+          const changed = featChanged || st.isPermanent !== u.isPermanent || (st.trialExpiresAt ?? null) !== (u.trialExpiresAt ?? null);
           if (changed) {
-            const merged = { ...u, isPermanent: st.isPermanent, trialExpiresAt: st.trialExpiresAt };
+            const merged = { ...u, ...feats, featureTimers: tm, isPermanent: st.isPermanent, trialExpiresAt: st.trialExpiresAt };
             try { localStorage.setItem('active_client_session', JSON.stringify(merged)); } catch {}
             setCurrentUser(merged);
             if (isSubscriptionExpired(merged)) await expireSessionRef.current('trial_expired');

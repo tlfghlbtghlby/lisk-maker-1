@@ -770,11 +770,13 @@ export function isSubscriptionExpired(user: any): boolean {
 }
 
 /** حالة الحساب في السحابة (null عند تعذر الاتصال أو عدم وجود السجل) */
-export async function fetchAccountStatus(uid: string): Promise<{ isActive?: boolean; isPermanent?: boolean; trialExpiresAt?: string | null } | null> {
+export async function fetchAccountStatus(uid: string): Promise<{ isActive?: boolean; isPermanent?: boolean; trialExpiresAt?: string | null; features?: Record<string, any>; featureTimers?: Record<string, any> } | null> {
   try {
     const rec = await getDocumentStrict('users', uid);
     if (!rec) return null;
-    return { isActive: rec.isActive, isPermanent: rec.isPermanent, trialExpiresAt: rec.trialExpiresAt ?? null };
+    const features: Record<string, any> = {};
+    for (const k of Object.keys(rec)) if (/^enable[A-Z]/.test(k)) features[k] = rec[k];
+    return { isActive: rec.isActive, isPermanent: rec.isPermanent, trialExpiresAt: rec.trialExpiresAt ?? null, features, featureTimers: rec.featureTimers || {} };
   } catch {
     return null;
   }

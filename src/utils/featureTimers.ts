@@ -18,8 +18,19 @@ export const TIMER_FEATURES: { key: string; label: string }[] = [
   { key: 'enableCheckerPlus', label: 'قارئ الأسعار المتقدم' },
 ];
 
+/** ساعة لا تتراجع أبداً (تعمل دون اتصال): تأخير ساعة الجهاز لا يمدّد مدة الميزة */
+export function monotonicFeatureNow(): number {
+  const now = Date.now();
+  try {
+    const last = Number(localStorage.getItem('ft_last_seen') || 0);
+    const eff = Math.max(now, last);
+    if (eff !== last) localStorage.setItem('ft_last_seen', String(eff));
+    return eff;
+  } catch { return now; }
+}
+
 /** هل الميزة داخل نافذتها الزمنية الآن؟ (بلا نافذة = نعم) */
-export function featureTimerOk(timers: FeatureTimers | undefined | null, key: string, now: number = Date.now()): boolean {
+export function featureTimerOk(timers: FeatureTimers | undefined | null, key: string, now: number = monotonicFeatureNow()): boolean {
   const w = timers?.[key];
   if (!w) return true;
   if (w.from) { const f = Date.parse(w.from); if (!isNaN(f) && now < f) return false; }
@@ -36,3 +47,6 @@ export function cleanTimers(t: FeatureTimers): FeatureTimers {
   }
   return out;
 }
+
+/** حقول الميزات التي تُزامَن من حساب السحابة إلى الجلسة المحلية */
+export const FEATURE_SYNC_KEYS = ['enableShifts','enableSalesReps','enableSupervisor','enableEmployee','enableCustomerPriceChecker','enableTelegram','enableModernDesign','enableWholesalePrice','enableSpecialPrice','enableAccounting','enableStaff','enableCheckerPlus','enableSessions'] as const;
