@@ -157,7 +157,10 @@ object Cloud {
             val row = JSONObject().put("collection", collection).put("id", id).put("data", data).put("updated_at", iso)
             c.outputStream.use { it.write(row.toString().toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
-            if (code !in 200..299) throw CloudException("HTTP $code")
+            if (code !in 200..299) {
+                val err = try { c.errorStream?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null } ?: ""
+                throw CloudException("HTTP $code $err")
+            }
         } finally { c.disconnect() }
     }
 

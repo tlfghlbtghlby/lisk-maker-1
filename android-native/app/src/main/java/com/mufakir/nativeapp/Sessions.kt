@@ -89,6 +89,9 @@ object SessionRepo {
 
     /** نوع التطبيق في وثيقة الجلسة: android | windows | web (التطبيق الأصلي دائماً android). */
     const val PLATFORM = "android"
+
+    /** رسالة رفض الخادم لحد الأجهزة (تُعرض عند الخروج). */
+    @Volatile var limitMessage: String? = null
     object BuildConfigVersion { fun name(ctx: android.content.Context): String = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" } }
 
     fun platformLabel(p: String): String = when (p) {
@@ -120,7 +123,16 @@ object SessionRepo {
             if (role.isNotEmpty()) doc.put("sessionRole", role)
             Cloud.upsertDoc(cfg, "sessions", id, doc)
             true
-        } catch (e: Exception) { true }
+        } catch (e: Exception) {
+            // رفض الخادم لحد الأجهزة: DEVICE_LIMIT:<platform>:<limit>
+            val m = Regex("DEVICE_LIMIT:(android|web|windows):(\\d+)").find(e.message ?: "")
+            if (m != null) {
+                val lim = m.groupValues[2].toInt()
+                limitMessage = if (lim == 0) "تسجيل الدخول من (تطبيق أندرويد) غير مسموح لهذا الحساب. يرجى مراجعة الإدارة."
+                else "بلغ هذا الحساب الحد الأقصى للأجهزة المسموحة من نوع (تطبيق أندرويد): $lim. أنهِ جلسة أحد الأجهزة من جهاز آخر مسجل أو راجع الإدارة."
+                false
+            } else true
+        }
     }
 
     suspend fun remove(ctx: Context, s: Session) {
@@ -150,7 +162,10 @@ fun SessionHeartbeat(session: Session, activeShiftId: String?, who: String, role
     val ctx = LocalContext.current
     LaunchedEffect(session.uid, activeShiftId, who) {
         while (true) {
-            if (!SessionRepo.beat(ctx, session, activeShiftId, who, role)) { onKicked(); break }
+            if (!SessionRepo.beat(ctx, session, activeShiftId, who, role)) {
+                SessionRepo.limitMessage?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show(); SessionRepo.limitMessage = null }
+                onKicked(); break
+            }
             delay(20_000)
         }
     }
