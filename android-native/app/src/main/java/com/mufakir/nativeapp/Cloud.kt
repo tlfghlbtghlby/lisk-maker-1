@@ -159,7 +159,7 @@ object Cloud {
             val code = c.responseCode
             if (code !in 200..299) {
                 val err = try { c.errorStream?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null } ?: ""
-                throw CloudException("HTTP $code $err")
+                throw CloudException(if (err.contains("DEVICE_LIMIT")) "HTTP $code $err" else "HTTP $code")
             }
         } finally { c.disconnect() }
     }
