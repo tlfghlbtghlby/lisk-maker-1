@@ -321,6 +321,8 @@ export interface UpdateClientInput {
   enableSessions?: boolean;
   /** مدد تفعيل الميزات (من/إلى لكل ميزة) */
   featureTimers?: Record<string, { from?: string; to?: string } | undefined>;
+  /** أقصى عدد للأجهزة المسجلة لكل نوع (android/web/windows): غير موجود = بلا حد، 0 = ممنوع */
+  deviceLimits?: Partial<Record<'android' | 'web' | 'windows', number>>;
   /** سحابة المحل المستقلة (url/anonKey/enabled). يضبطها المدير فقط */
   cloud?: { url: string; anonKey: string; enabled: boolean; delta?: boolean } | null;
 }

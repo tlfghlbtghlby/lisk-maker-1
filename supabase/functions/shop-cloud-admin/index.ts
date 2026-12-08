@@ -240,6 +240,18 @@ Deno.serve(async (req) => {
       if (next.isPermanent) next.trialExpiresAt = null;
       for (const k of FEATURE_KEYS) if (typeof f[k] === 'boolean') next[k] = f[k];
       if ('featureTimers' in f) next.featureTimers = cleanTimers(f.featureTimers);
+      if ('deviceLimits' in f) {
+        // حدود الأجهزة لكل نوع: أعداد صحيحة 0..999 فقط، وغير الموجود = بلا حد
+        const dl: Record<string, number> = {};
+        const src = (f.deviceLimits && typeof f.deviceLimits === 'object') ? f.deviceLimits : {};
+        for (const k of ['android', 'web', 'windows']) {
+          const raw = (src as any)[k];
+          if (raw === null || raw === undefined || raw === '') continue;
+          const n = Math.floor(Number(raw));
+          if (Number.isFinite(n) && n >= 0) dl[k] = Math.min(999, n);
+        }
+        next.deviceLimits = dl;
+      }
       if (f.cloud === null) delete next.cloud;
       else if (f.cloud && typeof f.cloud === 'object') next.cloud = { url: String(f.cloud.url || '').slice(0, 200), anonKey: String(f.cloud.anonKey || '').slice(0, 800), enabled: f.cloud.enabled === true, ...(f.cloud.delta === true ? { delta: true } : {}) };
       const pw = typeof body?.newPassword === 'string' ? body.newPassword : '';

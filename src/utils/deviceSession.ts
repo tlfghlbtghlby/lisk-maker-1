@@ -1,5 +1,69 @@
 import { DeviceSession } from '../types';
 
+/** نوع التطبيق الذي سُجّلت منه الجلسة: تطبيق أندرويد، تطبيق ويندوز، أو المتصفح (ويب) */
+export type DevicePlatform = 'android' | 'windows' | 'web';
+
+export const DEVICE_PLATFORMS: DevicePlatform[] = ['android', 'web', 'windows'];
+
+export const PLATFORM_LABELS: Record<DevicePlatform, string> = {
+  android: 'تطبيق أندرويد',
+  web: 'ويب (متصفح)',
+  windows: 'تطبيق ويندوز',
+};
+
+/** حدود الأجهزة لكل نوع: غير موجود = بلا حد، 0 = ممنوع، رقم = العدد الأقصى للأجهزة المسجلة */
+export type DeviceLimits = Partial<Record<DevicePlatform, number>>;
+
+/** يحدّد نوع التطبيق الحالي. التطبيق الأصلي لأندرويد (Capacitor أو Kotlin) = android، وتطبيق Electron = windows، وغير ذلك = ويب */
+export const detectPlatform = (): DevicePlatform => {
+  if (typeof window === 'undefined') return 'web';
+  const w = window as any;
+  try {
+    if (w.Capacitor?.isNativePlatform?.() && String(w.Capacitor?.getPlatform?.() || '').toLowerCase() === 'android') return 'android';
+  } catch {}
+  if (w.electronAPI || w.electron) return 'windows';
+  return 'web';
+};
+
+/** ينظّف حدود الأجهزة القادمة من السحابة: أعداد صحيحة بين 0 و 999 فقط، وما سواها يُعتبر بلا حد */
+export const sanitizeDeviceLimits = (raw: any): DeviceLimits => {
+  const out: DeviceLimits = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const k of DEVICE_PLATFORMS) {
+    const v = raw[k];
+    if (v === null || v === undefined || v === '') continue;
+    const n = Math.floor(Number(v));
+    if (Number.isFinite(n) && n >= 0) out[k] = Math.min(999, n);
+  }
+  return out;
+};
+
+/** الجلسة تُعتبر متصلة الآن إذا نبضت خلال آخر دقيقتين (النبض كل 20 ثانية) */
+export const SESSION_ONLINE_MS = 2 * 60 * 1000;
+export const isSessionOnline = (lastActive: string | undefined | null): boolean => {
+  const t = lastActive ? new Date(lastActive).getTime() : 0;
+  return t > 0 && Date.now() - t < SESSION_ONLINE_MS;
+};
+
+/** نص "آخر ظهور" بالعربية: قبل دقائق/ساعات/أيام، ثم التاريخ الكامل */
+export const formatLastSeen = (lastActive: string | undefined | null): string => {
+  const t = lastActive ? new Date(lastActive).getTime() : 0;
+  if (!t) return 'غير معروف';
+  const diff = Math.max(0, Date.now() - t);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return 'قبل لحظات';
+  if (min < 60) return `قبل ${min} دقيقة`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `قبل ${hr} ساعة`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `قبل ${day} يوم`;
+  return new Date(t).toLocaleString('ar-IQ', { dateStyle: 'medium', timeStyle: 'short' });
+};
+
+/** منصة الجلسة؛ الجلسات القديمة المسجلة قبل إضافة الحقل تُعد ويب إلى أن تنبض من جديد */
+export const platformOf = (s: { platform?: string } | null | undefined): DevicePlatform =>
+  s?.platform === 'android' || s?.platform === 'windows' ? s.platform : 'web';
+
 export const getOrCreateDeviceId = (): string => {
   try {
     const existing = localStorage.getItem('pos_device_id');

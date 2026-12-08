@@ -443,6 +443,11 @@ export interface DeviceSession {
   activeShiftId?: string | null;
   activeShiftName?: string | null;
   createdAt: string;
+  /** android | windows | web: نوع التطبيق الذي سُجّلت منه الجلسة */
+  platform?: 'android' | 'windows' | 'web';
+  /** أنهى المالك هذه الجلسة عن بُعد ولم يتصل الجهاز بعد ليخرج بنفسه */
+  terminated?: boolean;
+  terminatedAt?: string;
 }
 
 export interface DuplicateProductGroup {

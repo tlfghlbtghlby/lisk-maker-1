@@ -18,8 +18,10 @@ import {
   CreateClientInput,
   UpdateClientInput,
   getDocument,
-  setDocument
+  setDocument,
+  supabase
 } from '../supabase';
+import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen, type DevicePlatform } from '../utils/deviceSession';
 import { UserProfile, ADMIN_EMAIL } from '../types';
 import { 
   ShieldCheck, 
@@ -99,6 +101,9 @@ export const AdminPanel: React.FC = () => {
   const [tmTo, setTmTo] = useState('');
   const [editAiEnabled, setEditAiEnabled] = useState(true);
   const [editAiDaily, setEditAiDaily] = useState('');
+  // الأجهزة المسجلة لكل حساب (من وثائق الجلسات) وحدود الأجهزة لكل نوع: فارغ = بلا حد، 0 = ممنوع
+  const [sessionsByUid, setSessionsByUid] = useState<Record<string, any[]>>({});
+  const [editDeviceLimits, setEditDeviceLimits] = useState<Record<DevicePlatform, string>>({ android: '', web: '', windows: '' });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [actionLoadingUid, setActionLoadingUid] = useState<string | null>(null);
 
@@ -124,9 +129,35 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  // كل الجلسات المسجلة (جهاز = وثيقة)، مجمّعة حسب الحساب؛ بصفحات كي لا يقصّ حد الصفوف الأعداد
+  const fetchSessions = async () => {
+    try {
+      const map: Record<string, any[]> = {};
+      const PAGE = 1000;
+      for (let from = 0; from < 20000; from += PAGE) {
+        const { data, error } = await supabase.from('documents').select('data').eq('collection', 'sessions').order('id').range(from, from + PAGE - 1);
+        if (error) throw error;
+        for (const r of data || []) {
+          const d: any = (r as any).data;
+          if (d?.userId) (map[d.userId] ||= []).push(d);
+        }
+        if (!data || data.length < PAGE) break;
+      }
+      setSessionsByUid(map);
+    } catch (e) {
+      console.warn('Could not load device sessions:', e);
+    }
+  };
+
   useEffect(() => {
     fetchClients();
+    fetchSessions();
   }, []);
+
+  /** الأجهزة المسجلة فعلاً لحساب (بدون الجلسات المنتهاة التي تنتظر خروج أجهزتها) */
+  const devicesOf = (uid: string) => (sessionsByUid[uid] || []).filter((d) => !d.terminated);
+  const countByPlatform = (uid: string, p: DevicePlatform) => devicesOf(uid).filter((d) => platformOf(d) === p).length;
+  const PLATFORM_SHORT: Record<DevicePlatform, string> = { android: 'أندرويد', web: 'ويب', windows: 'ويندوز' };
 
   // تحويل أي كلمات مرور قديمة (نصية) إلى تجزئات مشفرة في السحابة
   const handleSecurePasswords = async () => {
@@ -296,6 +327,13 @@ export const AdminPanel: React.FC = () => {
     setEditTimers(((client as any).featureTimers as FeatureTimers) || {});
     setEditAiEnabled(true);
     setEditAiDaily('');
+    const dl: any = (client as any).deviceLimits || {};
+    setEditDeviceLimits({
+      android: dl.android === undefined || dl.android === null ? '' : String(dl.android),
+      web: dl.web === undefined || dl.web === null ? '' : String(dl.web),
+      windows: dl.windows === undefined || dl.windows === null ? '' : String(dl.windows),
+    });
+    fetchSessions();
     getDocument('config', 'ai_scan_limits').then((d: any) => {
       const o = d?.perStore?.[client.uid];
       if (o) {
@@ -386,6 +424,16 @@ export const AdminPanel: React.FC = () => {
         enableCheckerPlus: editEnableCheckerPlus,
         enableSessions: editEnableSessions,
         featureTimers: cleanTimers(editTimers),
+        deviceLimits: (() => {
+          const out: Record<string, number> = {};
+          for (const p of DEVICE_PLATFORMS) {
+            const raw = editDeviceLimits[p].trim();
+            if (raw === '') continue;
+            const n = Math.floor(Number(raw));
+            if (Number.isFinite(n) && n >= 0) out[p] = Math.min(999, n);
+          }
+          return out;
+        })(),
       };
 
       if (editPassword && editPassword.trim().length >= 6) {
@@ -818,6 +866,7 @@ export const AdminPanel: React.FC = () => {
                 <th className="py-2.5 px-3">الهاتف</th>
                 <th className="py-2.5 px-3 text-center">رمز الحساب (كلمة المرور)</th>
                 <th className="py-2.5 px-3 text-center">الاشتراك والصلاحية</th>
+                <th className="py-2.5 px-3 text-center">الأجهزة المسجلة</th>
                 <th className="py-2.5 px-3 text-center">حالة الحساب</th>
                 <th className="py-2.5 px-3 text-center">الإجراءات والتحكم</th>
               </tr>
@@ -825,7 +874,7 @@ export const AdminPanel: React.FC = () => {
             <tbody className="divide-y divide-slate-800">
               {filteredClients.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     لا توجد حسابات زبائن مسجلة بعد. استخدم النموذج أعلاه لإنشاء حساب جديد أو اضغط زر الترحيل لنقل حساباتك القديمة.
                   </td>
                 </tr>
@@ -942,6 +991,39 @@ export const AdminPanel: React.FC = () => {
                             )}
                           </div>
                         </div>
+                      </td>
+
+                      <td className="py-2.5 px-3 text-center">
+                        {(() => {
+                          const devs = devicesOf(client.uid);
+                          const online = devs.filter((d) => isSessionOnline(d.lastActive)).length;
+                          const lim: any = (client as any).deviceLimits || {};
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(client)}
+                              className="inline-flex flex-col items-center gap-1 cursor-pointer"
+                              title="عدد الأجهزة المسجلة وحدودها — اضغط للتعديل"
+                            >
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-sky-500/20 text-sky-300 border border-sky-500/40">
+                                {devs.length} جهاز{online > 0 ? ` · ${online} متصل` : ''}
+                              </span>
+                              <span className="flex flex-wrap justify-center gap-1">
+                                {DEVICE_PLATFORMS.map((p) => {
+                                  const n = countByPlatform(client.uid, p);
+                                  const l = lim[p];
+                                  if (n === 0 && l === undefined) return null;
+                                  const full = l !== undefined && n >= l;
+                                  return (
+                                    <span key={p} className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${full ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>
+                                      {PLATFORM_SHORT[p]} {n}{l !== undefined ? `/${l}` : ''}
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            </button>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-2.5 px-3 text-center">
@@ -1418,6 +1500,54 @@ export const AdminPanel: React.FC = () => {
                     </label>
                   </div>
                 </div>
+              </div>
+
+              {/* Registered devices + per-platform limits */}
+              <div className="bg-slate-800/60 p-3 rounded-xl border border-sky-500/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-sky-300">الأجهزة المسجلة وحدودها</span>
+                  <span className="text-[11px] font-bold text-slate-300">
+                    المجموع: {editingClient ? devicesOf(editingClient.uid).length : 0} جهاز
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  حدّد أقصى عدد أجهزة لكل نوع. اتركه فارغاً = بلا حد، و0 = ممنوع تماماً لهذا النوع. الحد يمنع تسجيل جهاز جديد فقط، ولا يُخرج الأجهزة المسجلة حالياً.
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {DEVICE_PLATFORMS.map((p) => {
+                    const used = editingClient ? countByPlatform(editingClient.uid, p) : 0;
+                    return (
+                      <label key={p} className="flex flex-col gap-1 p-2 rounded-lg bg-slate-900/60 border border-slate-700/60 text-[11px] font-bold text-slate-300">
+                        <span>{PLATFORM_LABELS[p]}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="999"
+                          value={editDeviceLimits[p]}
+                          onChange={(e) => setEditDeviceLimits((prev) => ({ ...prev, [p]: e.target.value }))}
+                          placeholder="بلا حد"
+                          className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-center text-white font-mono"
+                        />
+                        <span className="text-[10px] font-normal text-slate-400">مسجل الآن: {used}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {editingClient && (sessionsByUid[editingClient.uid] || []).length > 0 && (
+                  <div className="space-y-1 max-h-36 overflow-y-auto">
+                    {(sessionsByUid[editingClient.uid] || [])
+                      .slice()
+                      .sort((a, b) => new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime())
+                      .map((d) => (
+                        <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-900/50 border border-slate-700/50 text-[11px]">
+                          <span className="font-bold text-slate-200">{d.deviceName} · {PLATFORM_LABELS[platformOf(d)]}</span>
+                          <span className={d.terminated ? 'text-amber-300' : isSessionOnline(d.lastActive) ? 'text-emerald-300' : 'text-slate-400'}>
+                            {d.terminated ? 'أُنهيت — بانتظار خروج الجهاز' : isSessionOnline(d.lastActive) ? 'متصل الآن' : `آخر ظهور: ${formatLastSeen(d.lastActive)}`}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
 
               {/* Status Radio */}

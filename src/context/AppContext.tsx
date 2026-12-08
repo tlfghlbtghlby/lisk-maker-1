@@ -33,7 +33,7 @@ import {
   StoreFeatures, 
   DEFAULT_STORE_FEATURES 
 } from '../types';
-import { getOrCreateDeviceId, getOrCreateSessionId, detectSystemInfo } from '../utils/deviceSession';
+import { getOrCreateDeviceId, getOrCreateSessionId, detectSystemInfo, detectPlatform, platformOf, sanitizeDeviceLimits, PLATFORM_LABELS, DeviceLimits } from '../utils/deviceSession';
 import { findDuplicateGroups } from '../utils/duplicateCleaner';
 import { getPiecePrice } from '../utils/pricing';
 import {
@@ -271,6 +271,10 @@ interface AppContextType {
   currentDeviceId: string;
   currentSessionId: string;
   deviceSessions: DeviceSession[];
+  /** جلسات أنهاها المالك ولم يتصل جهازها بعد ليخرج (لا تُحسب ضمن الأجهزة المسجلة) */
+  terminatedSessions: DeviceSession[];
+  /** حدود الأجهزة التي حددتها الإدارة لهذا الحساب */
+  deviceLimits: DeviceLimits;
   refreshSessions: () => Promise<void>;
   terminateSession: (sessionId: string) => Promise<{ success: boolean }>;
   isDuplicatesModalOpen: boolean;
@@ -550,6 +554,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser]);
 
   const [deviceSessions, setDeviceSessions] = useState<DeviceSession[]>([]);
+  const [terminatedSessions, setTerminatedSessions] = useState<DeviceSession[]>([]);
+  const [deviceLimits, setDeviceLimits] = useState<DeviceLimits>({});
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState(false);
   const [isActiveSessionsModalOpen, setIsActiveSessionsModalOpen] = useState(false);
 
@@ -1242,8 +1248,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // إخراج فوري عند انتهاء الاشتراك أو تعطيل الحساب (دون مسح بيانات الجهاز غير المرفوعة)
-  const expireSession = async (reason: 'trial_expired' | 'disabled') => {
-    try { sessionStorage.setItem('auth_logout_reason', reason); } catch {}
+  const expireSession = async (reason: 'trial_expired' | 'disabled' | 'device_limit', detail?: string) => {
+    try { sessionStorage.setItem('auth_logout_reason', reason); if (detail) sessionStorage.setItem('auth_logout_detail', detail); } catch {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
@@ -4056,13 +4062,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ===== جلسات الأجهزة: كل جهاز يملك وثيقة مستقلة collection=sessions id=sess_<uid>_<deviceId> =====
   const sessionDocId = currentSessionId;
-  const SESSION_STALE_MS = 15 * 60 * 1000; // لا نعرض جلسة لم تنبض منذ 15 دقيقة
+
+  // الجلسة لا تختفي أبداً بانقطاع اتصالها: تبقى في القائمة مع "آخر ظهور" إلى أن ينهيها المالك،
+  // حتى يستطيع إخراج جهاز أطفئ أو فُصل عن الإنترنت بعد تسجيل الدخول (يخرج الجهاز فور اتصاله التالي).
+
+  /** حدود الأجهزة من حساب الزبون في السحابة (يرمي خطأ عند تعذر القراءة كي لا يُتجاوز الحد بالخطأ) */
+  const loadDeviceLimits = async (uid: string): Promise<DeviceLimits> => {
+    const rec = await getDocumentStrict('users', uid);
+    return sanitizeDeviceLimits(rec?.deviceLimits);
+  };
 
   const checkAndBeat = useCallback(async (): Promise<void> => {
     const uid = currentUser?.uid;
     if (!uid) return;
     try {
-      const { data } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionDocId).maybeSingle();
+      const { data, error: readErr } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionDocId).maybeSingle();
+      if (readErr) return; // تعذرت القراءة: لا نكتب فوق سجل قد يكون منتهياً من المالك
       const prev: any = data?.data || null;
       if (prev?.terminated) {
         // جهاز آخر أنهى هذه الجلسة: نخرج فوراً
@@ -4071,6 +4086,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       const info = detectSystemInfo();
+      const platform = detectPlatform();
+
+      // جهاز جديد غير مسجل بعد: نتحقق من حد الأجهزة لنوعه قبل تسجيله (المدير العام بلا حدود)
+      if (!prev && (currentUser as any)?.role !== 'admin') {
+        const limits = await loadDeviceLimits(uid);
+        setDeviceLimits(limits);
+        const limit = limits[platform];
+        if (limit !== undefined) {
+          const { data: rows, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+          if (error) throw error;
+          const used = (rows || [])
+            .map((r: any) => r.data)
+            .filter((d: any) => d && d.userId === uid && !d.terminated && d.id !== sessionDocId && platformOf(d) === platform).length;
+          if (used >= limit) {
+            const label = PLATFORM_LABELS[platform];
+            const msg = limit === 0
+              ? `تسجيل الدخول من (${label}) غير مسموح لهذا الحساب. يرجى مراجعة الإدارة.`
+              : `بلغ هذا الحساب الحد الأقصى للأجهزة المسموحة من نوع (${label}): ${limit}. أنهِ جلسة أحد الأجهزة من جهاز آخر مسجل أو راجع الإدارة لزيادة العدد.`;
+            await expireSessionRef.current('device_limit', msg);
+            return;
+          }
+        }
+      }
+
       const now = new Date().toISOString();
       const doc = {
         id: sessionDocId,
@@ -4078,6 +4117,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userId: uid,
         deviceName: info.deviceName,
         deviceType: info.deviceType,
+        platform,
         os: info.os,
         browser: info.browser,
         location: info.location,
@@ -4097,18 +4137,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshSessions = async () => {
     const uid = currentUser?.uid;
-    if (!uid) { setDeviceSessions([]); return; }
+    if (!uid) { setDeviceSessions([]); setTerminatedSessions([]); return; }
     await checkAndBeat();
     try {
       const { data, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
       if (error) throw error;
-      const nowMs = Date.now();
-      const list: DeviceSession[] = (data || [])
+      const all: DeviceSession[] = (data || [])
         .map((r: any) => r.data)
-        .filter((d: any) => d && d.userId === uid && !d.terminated && nowMs - new Date(d.lastActive).getTime() < SESSION_STALE_MS)
-        .map((d: any) => ({ ...d, isCurrentDevice: d.id === sessionDocId }))
-        .sort((a: any, b: any) => (b.isCurrentDevice ? 1 : 0) - (a.isCurrentDevice ? 1 : 0) || new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime());
-      setDeviceSessions(list);
+        .filter((d: any) => d && d.userId === uid)
+        .map((d: any) => ({ ...d, platform: platformOf(d), isCurrentDevice: d.id === sessionDocId }));
+      const byRecent = (a: any, b: any) => (b.isCurrentDevice ? 1 : 0) - (a.isCurrentDevice ? 1 : 0) || new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime();
+      setDeviceSessions(all.filter((d) => !d.terminated).sort(byRecent));
+      setTerminatedSessions(all.filter((d) => d.terminated).sort(byRecent));
+      try { setDeviceLimits(await loadDeviceLimits(uid)); } catch { /* نُبقي آخر حدود معروفة */ }
     } catch (e) {
       console.warn('refreshSessions failed:', e);
     }
@@ -4123,12 +4164,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { data } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionIdToTerminate).maybeSingle();
       const target: any = data?.data;
       if (!target || target.userId !== currentUser?.uid) return { success: false };
+      const terminatedAt = new Date().toISOString();
       const { error } = await supabase.from('documents').upsert(
-        { collection: 'sessions', id: sessionIdToTerminate, data: { ...target, terminated: true, terminatedAt: new Date().toISOString() }, updated_at: new Date().toISOString() },
+        { collection: 'sessions', id: sessionIdToTerminate, data: { ...target, terminated: true, terminatedAt }, updated_at: terminatedAt },
         { onConflict: 'collection,id' }
       );
       if (error) throw error;
+      // تُنقل إلى قائمة "بانتظار خروج الجهاز": يخرج الجهاز بنفسه عند اتصاله التالي ثم يحذف سجله
       setDeviceSessions(prev => prev.filter(s => s.id !== sessionIdToTerminate));
+      setTerminatedSessions(prev => [{ ...target, platform: platformOf(target), terminated: true, terminatedAt }, ...prev.filter(s => s.id !== sessionIdToTerminate)]);
       return { success: true };
     } catch (e) {
       console.warn('terminateSession failed:', e);
@@ -4334,6 +4378,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentDeviceId,
         currentSessionId,
         deviceSessions,
+        terminatedSessions,
+        deviceLimits,
         refreshSessions,
         terminateSession,
         isDuplicatesModalOpen,
