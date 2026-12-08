@@ -164,6 +164,21 @@ object Cloud {
         } finally { c.disconnect() }
     }
 
+    /** قراءة حساب المستخدم الحالي من الخادم (account-status) بإثبات الهوية بتجزئة كلمة المرور؛ يرجع للقراءة المباشرة القديمة مؤقتاً. */
+    suspend fun getOwnAccount(uid: String, pwHash: String): JSONObject? {
+        if (pwHash.isNotEmpty()) {
+            try {
+                val (code, txt) = postJsonText(CloudCfg.MAIN.url + "/functions/v1/account-status", CloudCfg.MAIN.key,
+                    JSONObject().put("action", "own").put("uid", uid).put("passwordHash", pwHash))
+                if (code in 200..299) {
+                    val j = JSONObject(txt)
+                    if (j.optBoolean("ok")) j.optJSONObject("record")?.let { return it }
+                }
+            } catch (e: Exception) { /* المسار القديم */ }
+        }
+        return getDoc(CloudCfg.MAIN, "users", uid)
+    }
+
     /** بحث عن حساب بحقل داخل data (اسم المستخدم/الهاتف/البريد). */
     suspend fun findUser(field: String, value: String): JSONObject? = withContext(Dispatchers.IO) {
         val body = get(
@@ -246,6 +261,7 @@ data class Session(
     val shiftsOn: Boolean = true, // ميزة الشفتات غير موقوفة من الإدارة
     val plusOk: Boolean = false, // قارئ الأسعار المتقدم (الحجوزات) مفعّل من الإدارة
     val off: Set<String> = emptySet(), // ميزات موقوفة الآن (من الإدارة أو لانتهاء مدتها) — تُحسب ولا تُحفظ
+    val pwHash: String = "", // تجزئة كلمة المرور: تُثبت هوية الجهاز عند قراءة الحساب من الخادم (account-status)
 )
 
 object SessionStore {
@@ -255,7 +271,8 @@ object SessionStore {
             .putString("uid", s.uid).putString("role", s.role)
             .putString("name", s.displayName).putString("store", s.storeName)
             .putString("curl", s.cloud?.url).putString("ckey", s.cloud?.key)
-            .putBoolean("cdelta", s.cloud?.delta == true).putBoolean("tgok", s.tgOk).putBoolean("shon", s.shiftsOn).putBoolean("plus", s.plusOk).apply()
+            .putBoolean("cdelta", s.cloud?.delta == true).putBoolean("tgok", s.tgOk).putBoolean("shon", s.shiftsOn).putBoolean("plus", s.plusOk)
+            .putString("pwh", s.pwHash).apply()
     }
     fun load(ctx: Context): Session? {
         val sp = ctx.getSharedPreferences(P, 0)
@@ -269,6 +286,7 @@ object SessionStore {
             sp.getBoolean("tgok", true),
             sp.getBoolean("shon", true),
             sp.getBoolean("plus", false),
+            pwHash = sp.getString("pwh", "") ?: "",
         )
     }
     fun clear(ctx: Context) { ctx.getSharedPreferences(P, 0).edit().clear().apply() }
@@ -325,7 +343,7 @@ object Auth {
         if (user.optBoolean("requiresCloud", false) && priv == null)
             throw CloudException("لم تُربط لهذا الحساب سحابة خاصة بعد. راجع الإدارة.")
         val uid = user.optString("uid").ifEmpty { "user_$id" }
-        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv, user.optBoolean("enableTelegram", true), user.optBoolean("enableShifts", true), user.optBoolean("enableCheckerPlus", false))
+        return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv, user.optBoolean("enableTelegram", true), user.optBoolean("enableShifts", true), user.optBoolean("enableCheckerPlus", false), pwHash = user.optString("passwordHash", ""))
     }
 
     private fun parseIso(s: String): Long = try {

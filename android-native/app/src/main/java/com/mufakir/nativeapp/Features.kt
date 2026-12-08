@@ -89,7 +89,7 @@ object Features {
 
     /** جلب الحساب من السحابة وحفظه محلياً (يفشل بصمت دون إنترنت فتبقى النسخة المحفوظة). */
     suspend fun refresh(ctx: Context, uid: String): Boolean = try {
-        val u = Cloud.getDoc(CloudCfg.MAIN, "users", uid)
+        val u = Cloud.getOwnAccount(uid, SessionStore.load(ctx)?.pwHash ?: "")
         if (u != null) { save(ctx, uid, u); true } else false
     } catch (e: Exception) { false }
 }

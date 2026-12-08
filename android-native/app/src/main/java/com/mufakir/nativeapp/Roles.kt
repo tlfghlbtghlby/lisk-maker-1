@@ -127,7 +127,7 @@ object Roles {
         suspend fun accountPass(): Boolean {
             if (s.isEmpty()) return false
             return try {
-                val u = Cloud.getDoc(CloudCfg.MAIN, "users", session.uid) ?: return false
+                val u = Cloud.getOwnAccount(session.uid, session.pwHash) ?: return false
                 Passwords.check(u, s)
             } catch (e: Exception) { false }
         }

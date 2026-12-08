@@ -115,7 +115,7 @@ object ShiftRepo {
         val entered = code.trim()
         var ok = entered.isNotEmpty() && entered == p.code.trim()
         if (!ok && entered.isNotEmpty()) {
-            val u = Cloud.getDoc(CloudCfg.MAIN, "users", s.uid)
+            val u = Cloud.getOwnAccount(s.uid, s.pwHash)
             ok = u != null && Passwords.check(u, entered)
         }
         if (!ok) throw CloudException("الرمز السري الخاص بالشفت (${p.name}) غير صحيح.")
