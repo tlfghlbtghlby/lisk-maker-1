@@ -73,6 +73,16 @@ fun AdminApp(activity: FragmentActivity) {
     var tools by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
     val k = key
+    // زر الرجوع: يرجع خطوة، ومن الشاشة الرئيسية «اضغط مرة أخرى للخروج»
+    androidx.activity.compose.BackHandler(enabled = !creating && (tools || settings || selected != null)) {
+        when { tools -> tools = false; settings -> settings = false; else -> selected = null }
+    }
+    var lastBack by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler(enabled = !creating && !(tools || settings || selected != null)) {
+        val now = System.currentTimeMillis()
+        if (now - lastBack < 2000) activity.finish()
+        else { lastBack = now; android.widget.Toast.makeText(activity, "اضغط مرة أخرى للخروج من التطبيق", android.widget.Toast.LENGTH_SHORT).show() }
+    }
     when {
         k == null -> KeyScreen(onSaved = { Vault.save(activity, it); key = it })
         tools -> ToolsScreen(k, onBack = { tools = false })
