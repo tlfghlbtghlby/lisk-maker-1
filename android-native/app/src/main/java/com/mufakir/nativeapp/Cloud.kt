@@ -283,7 +283,22 @@ object Auth {
         val pass = password.trim()
         if (id.isEmpty() || pass.isEmpty()) throw CloudException("أدخل اسم المستخدم وكلمة المرور.")
         val main = CloudCfg.MAIN
-        var user: JSONObject? = try {
+        // التحقق من جهة الخادم (account-login): لا تُجلب بيانات الحساب إلا بعد صحة كلمة المرور
+        var serverOk = false
+        var user: JSONObject? = null
+        try {
+            val (code, txt) = Cloud.postJsonText(main.url + "/functions/v1/account-login", main.key,
+                JSONObject().put("identifier", id).put("password", pass))
+            val j = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
+            when {
+                code in 200..299 && j.optBoolean("ok") && j.optJSONObject("record") != null -> { user = j.getJSONObject("record"); serverOk = true }
+                code == 403 && j.optString("error") == "invalid" -> throw CloudException(GENERIC)
+                code == 400 && j.optString("error") == "invalid" -> throw CloudException(GENERIC)
+                code == 429 -> throw CloudException(j.optString("message", "محاولات خاطئة كثيرة. حاول لاحقاً."))
+                code == 400 && j.optString("error") == "no_credential" -> throw CloudException(j.optString("message", "لا توجد كلمة مرور لهذا الحساب. راجع الإدارة."))
+            }
+        } catch (e: CloudException) { throw e } catch (e: Exception) { /* الدالة غير متاحة: المسار القديم مؤقتاً */ }
+        if (!serverOk) user = try {
             Cloud.getDoc(main, "users", "user_$id") ?: Cloud.getDoc(main, "users", id)
         } catch (e: Exception) { throw CloudException("تعذر الاتصال بالسحابة. تحقق من الإنترنت.") }
         if (user == null) {
@@ -292,8 +307,10 @@ object Auth {
             } catch (e: Exception) { throw CloudException("تعذر الاتصال بالسحابة. تحقق من الإنترنت.") }
         }
         if (user == null || user.optString("role") == "admin") throw CloudException(GENERIC)
-        if (!Passwords.hasCredential(user)) throw CloudException("لا توجد كلمة مرور لهذا الحساب. راجع الإدارة.")
-        if (!Passwords.check(user, pass)) throw CloudException(GENERIC)
+        if (!serverOk) {
+            if (!Passwords.hasCredential(user)) throw CloudException("لا توجد كلمة مرور لهذا الحساب. راجع الإدارة.")
+            if (!Passwords.check(user, pass)) throw CloudException(GENERIC)
+        }
         if (user.has("isActive") && !user.optBoolean("isActive", true)) throw CloudException("هذا الحساب معطّل من قبل الإدارة.")
         if (!user.optBoolean("isPermanent", false)) {
             val exp = user.optString("trialExpiresAt", "")
