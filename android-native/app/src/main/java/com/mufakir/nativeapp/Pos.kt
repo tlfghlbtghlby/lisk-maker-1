@@ -69,7 +69,7 @@ private fun priceFor(p: Prod, type: String): Double = when (type) {
 }
 
 @Composable
-fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: List<Cust>, reps: List<Pair<String, String>>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}) {
+fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: List<Cust>, reps: List<Pair<String, String>>, activeShiftId: String?, onOpenShifts: () -> Unit, onSold: () -> Unit, preload: Preload? = null, onPreloadUsed: () -> Unit = {}, onAdded: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -88,6 +88,9 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+    var notFound by remember { mutableStateOf<String?>(null) }   // باركود ممسوح غير موجود: نعرض «إضافتها؟»
+    var addCode by remember { mutableStateOf<String?>(null) }    // نافذة إضافة المادة مفتوحة بهذا الباركود
+    var pendingCode by remember { mutableStateOf<String?>(null) } // بعد الإضافة: تُضاف للقائمة عند وصولها
 
     // قوائم متعددة: كل قائمة لها رقمها وحالتها، والقوائم الأخرى تُحفظ هنا حتى نعود إليها
     class ListSnap(val lines: List<CartLine>, val credit: Boolean, val customer: Cust?, val repId: String?, val discount: String, val paid: String, val ptype: String)
@@ -150,9 +153,29 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
             GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { b: Barcode ->
                 val v = b.rawValue ?: return@addOnSuccessListener
                 val hit = all.firstOrNull { it.code == v || it.extra.contains(v) }
-                if (hit != null) add(hit) else { q = v; err = "لا توجد مادة بهذا الباركود." }
+                if (hit != null) add(hit) else { q = ""; notFound = v }
             }.addOnFailureListener { err = "تعذر تشغيل الماسح." }
         } catch (e: Exception) { err = "تعذر تشغيل الماسح." }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(all) {
+        val pc = pendingCode ?: return@LaunchedEffect
+        val hit = all.firstOrNull { it.code == pc || it.extra.contains(pc) }
+        if (hit != null) { add(hit); pendingCode = null }
+    }
+    notFound?.let { code ->
+        val canAdd = LocalPerms.current.can("canAddNewProduct")
+        AlertDialog(
+            onDismissRequest = { notFound = null },
+            title = { Text("المادة غير موجودة", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = { Text(if (canAdd) "الباركود $code غير موجود في مخزنك. هل تريد إضافتها؟" else "الباركود $code غير موجود في مخزنك، وليست لديك صلاحية إضافة مواد.") },
+            confirmButton = { if (canAdd) TextButton(onClick = { addCode = code; notFound = null }) { Text("إضافة المادة") } else TextButton(onClick = { notFound = null }) { Text("حسناً") } },
+            dismissButton = { if (canAdd) TextButton(onClick = { notFound = null }) { Text("إلغاء") } },
+        )
+    }
+    addCode?.let { code ->
+        EditDialog(session, null, sm?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true,
+            onDone = { pendingCode = code; addCode = null; onAdded() }, onClose = { addCode = null }, initialCode = code)
     }
 
     val results = remember(q, all) {

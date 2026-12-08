@@ -221,12 +221,12 @@ private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: 
 }
 
 @Composable
-private fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: () -> Unit, onClose: () -> Unit) {
+internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: () -> Unit, onClose: () -> Unit, initialCode: String = "") {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(p?.name ?: "") }
-    var code by remember { mutableStateOf(p?.code ?: "") }
+    var code by remember { mutableStateOf(p?.code ?: initialCode) }
     var cat by remember { mutableStateOf(p?.category ?: "") }
     var cost by remember { mutableStateOf(if (p != null && p.cost != 0.0) num(p.cost).replace(",", "") else "") }
     var price by remember { mutableStateOf(if (p != null) num(p.price).replace(",", "") else "") }
@@ -243,6 +243,31 @@ private fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: (
     var serialsTxt by remember { mutableStateOf((p?.serials ?: emptyList()).joinToString("\n")) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    var looking by remember { mutableStateOf(false) }
+    var lookupMsg by remember { mutableStateOf<String?>(null) }
+    var lastLooked by remember { mutableStateOf("") }
+    val canCost = LocalPerms.current.can("canViewCostPrice")
+
+    // مادة جديدة: عند كتابة/مسح الباركود نبحث في الكتالوج المشترك ثم البيانات العالمية (كما في تطبيق الويب)
+    androidx.compose.runtime.LaunchedEffect(code) {
+        if (p != null) return@LaunchedEffect
+        val c = code.trim()
+        if (c.length < 3 || c == lastLooked) return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        looking = true; lookupMsg = null
+        val hit = try { ProductLookup.find(c) } catch (e: Exception) { null }
+        looking = false; lastLooked = c
+        if (hit != null) {
+            if (name.isBlank()) name = hit.name
+            if (cat.isBlank() && !hit.category.isNullOrBlank() && hit.category != "عام") cat = hit.category
+            if (unit.isBlank() && !hit.unit.isNullOrBlank()) unit = hit.unit
+            if (pc.isBlank() && (hit.perCarton ?: 0.0) > 1) pc = num(hit.perCarton!!).replace(",", "")
+            if (price.isBlank() && hit.retail != null) price = num(hit.retail).replace(",", "")
+            if (canCost && cost.isBlank() && hit.cost != null) cost = num(hit.cost).replace(",", "")
+            lookupMsg = (if (hit.source == "catalog") "✅ وُجدت في الكتالوج المشترك" else "✅ وُجدت في البيانات العالمية") +
+                if (!hit.translated) " — تعذّرت ترجمة الاسم فبقي بلغته الأصلية، عدّله يدوياً" else ""
+        } else lookupMsg = "لم يُعثر على اسم المادة تلقائياً. اكتبها يدوياً."
+    }
 
     fun n(s: String) = s.trim().replace(",", "").toDoubleOrNull() ?: 0.0
     val numKb = KeyboardOptions(keyboardType = KeyboardType.Decimal)
@@ -263,6 +288,8 @@ private fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: (
                         }) { Icon(Icons.Filled.QrCodeScanner, "مسح") }
                     },
                 )
+                if (looking) Text("جارٍ البحث في الكتالوج والبيانات العالمية…", fontSize = 12.sp, color = cs.primary)
+                else if (lookupMsg != null) Text(lookupMsg!!, fontSize = 12.sp, color = cs.primary)
                 OutlinedTextField(cat, { cat = it }, label = { Text("الفئة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(extra, { extra = it }, label = { Text("باركودات إضافية (واحد بكل سطر)") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

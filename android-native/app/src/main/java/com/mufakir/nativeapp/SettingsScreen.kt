@@ -158,6 +158,11 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
     var msg by remember { mutableStateOf<String?>(null) }
     var tgMsg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var oldPw by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var newPw2 by remember { mutableStateOf("") }
+    var pwBusy by remember { mutableStateOf(false) }
+    var pwMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     fun run(block: suspend () -> Unit) { busy = true; msg = null; scope.launch { try { block(); onChanged() } catch (e: Exception) { msg = e.msg }; busy = false } }
     val tg = st.optJSONObject("telegram")
     val mapped = st.optJSONObject("tgImageMap")?.length() ?: 0
@@ -207,6 +212,29 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
             Text(session.displayName + " · " + session.storeName, fontSize = 13.sp)
             Text("السحابة: " + (if (session.cloud == null) "الرئيسية" else "خاصة بالمتجر" + if (session.cloud.delta) " (مزامنة بالتغييرات)" else ""), fontSize = 12.sp, color = cs.onSurfaceVariant)
             Text("إصدار التطبيق: " + try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { "" }, fontSize = 12.sp, color = cs.onSurfaceVariant)
+        }
+        Card3("تغيير كلمة المرور") {
+            Text("يتحقق الخادم من كلمة المرور القديمة. بعد 5 محاولات خاطئة يُقفل الحساب 15 دقيقة.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+            OutlinedTextField(oldPw, { oldPw = it }, label = { Text("كلمة المرور القديمة") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(newPw, { newPw = it }, label = { Text("كلمة المرور الجديدة (6 فأكثر)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(newPw2, { newPw2 = it }, label = { Text("تأكيد كلمة المرور الجديدة") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            if (pwMsg != null) Text(pwMsg!!.second, fontSize = 12.sp, color = if (pwMsg!!.first) cs.primary else cs.error)
+            Button(enabled = !pwBusy && oldPw.isNotEmpty() && newPw.isNotEmpty(), shape = RoundedCornerShape(14.dp), onClick = {
+                when {
+                    newPw.trim().length < 6 -> pwMsg = false to "يجب ألا تقل كلمة المرور الجديدة عن 6 خانات"
+                    newPw != newPw2 -> pwMsg = false to "تأكيد كلمة المرور غير مطابق"
+                    else -> { pwBusy = true; pwMsg = null; scope.launch {
+                        pwMsg = try {
+                            val (code, text) = Cloud.postJsonText(CloudCfg.MAIN.url + "/functions/v1/change-password", CloudCfg.MAIN.key,
+                                JSONObject().put("uid", session.uid).put("oldPassword", oldPw.trim()).put("newPassword", newPw.trim()))
+                            val j = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+                            if (code in 200..299 && j.optBoolean("ok")) { oldPw = ""; newPw = ""; newPw2 = ""; true to "تم حفظ كلمة المرور الجديدة ✅" }
+                            else false to j.optString("message").ifEmpty { "تعذر تغيير كلمة المرور" }
+                        } catch (e: Exception) { false to "تعذر الاتصال بالخادم" }
+                        pwBusy = false
+                    } }
+                }
+            }) { Text(if (pwBusy) "جارٍ الحفظ…" else "تغيير كلمة المرور") }
         }
         Spacer(Modifier.height(24.dp))
     }
