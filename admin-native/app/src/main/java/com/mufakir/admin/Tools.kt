@@ -51,11 +51,12 @@ fun ToolsScreen(key: String, onBack: () -> Unit) {
         AlertsCard(key)
         CloudPushCard(key)
         AiLimitsCard(key)
+        ReleaseCard(key)
     }
 }
 
 @Composable
-private fun ToolCard(title: String, content: @Composable () -> Unit) {
+internal fun ToolCard(title: String, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

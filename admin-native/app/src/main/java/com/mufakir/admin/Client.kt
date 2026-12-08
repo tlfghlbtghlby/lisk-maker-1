@@ -208,7 +208,6 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
             OutlinedTextField(cKey, { cKey = it }, label = { Text("مفتاح السحابة (anon)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             SecretField(token, { token = it }, "رمز السحابة (Access Token)")
             Row(verticalAlignment = Alignment.CenterVertically) { Text("السحابة مفعّلة", Modifier.weight(1f)); Switch(cOn, { cOn = it }) }
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("مزامنة التغييرات (delta)", Modifier.weight(1f)); Switch(cDelta, { cDelta = it }) }
             Text("احفظ التعديلات أولاً ليُحفظ الرابط، ثم يُتحقق من الرمز ويُحفظ على الخادم.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 run {
@@ -220,6 +219,9 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
                 run { Api.call(key, "delete_token") { put("uid", uid) }; token = ""; "حُذف رمز الوصول." }
             }) { Text("حذف الرمز المحفوظ") }
         }
+
+        if (cUrl.isNotBlank()) CloudOpsSection(key, uid, cDelta, cOn, onDelta = { cDelta = it; onChanged() })
+        DevicesSection(key, c)
 
         Section("حسابات المحل المحفوظة") {
             OutlinedTextField(sbEmail, { sbEmail = it }, label = { Text("إيميل حساب Supabase") }, singleLine = true, modifier = Modifier.fillMaxWidth())
