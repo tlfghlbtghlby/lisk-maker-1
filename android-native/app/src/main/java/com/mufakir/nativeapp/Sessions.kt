@@ -48,7 +48,8 @@ import java.util.TimeZone
 
 /** جلسات الأجهزة: نفس صيغة تطبيق الويب (collection=sessions, id=sess_<uid>_<deviceId>) ليرى الكمبيوتر والهاتف بعضهما. */
 object SessionRepo {
-    private const val STALE_MS = 15 * 60 * 1000L
+    /** الجلسة "متصلة الآن" إذا نبضت خلال آخر دقيقتين (النبض كل 20 ثانية). الجلسة لا تُخفى أبداً بانقطاع اتصالها. */
+    private const val ONLINE_MS = 2 * 60 * 1000L
 
     fun deviceId(ctx: Context): String {
         val sp = ctx.getSharedPreferences("mufakir_device", Context.MODE_PRIVATE)
@@ -68,6 +69,33 @@ object SessionRepo {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(s.take(19))?.time ?: 0L
     } catch (e: Exception) { 0L }
 
+    fun isOnline(lastActive: String): Boolean {
+        val t = parseMs(lastActive)
+        return t > 0 && System.currentTimeMillis() - t < ONLINE_MS
+    }
+
+    /** "آخر ظهور" بالعربية: قبل دقائق/ساعات/أيام. */
+    fun lastSeenText(lastActive: String): String {
+        val t = parseMs(lastActive)
+        if (t <= 0) return "غير معروف"
+        val min = (System.currentTimeMillis() - t).coerceAtLeast(0L) / 60000
+        return when {
+            min < 1 -> "قبل لحظات"
+            min < 60 -> "قبل $min دقيقة"
+            min < 60 * 24 -> "قبل ${min / 60} ساعة"
+            else -> "قبل ${min / (60 * 24)} يوم"
+        }
+    }
+
+    /** نوع التطبيق في وثيقة الجلسة: android | windows | web (التطبيق الأصلي دائماً android). */
+    const val PLATFORM = "android"
+
+    fun platformLabel(p: String): String = when (p) {
+        "android" -> "تطبيق أندرويد"
+        "windows" -> "تطبيق ويندوز"
+        else -> "ويب (متصفح)"
+    }
+
     /** يسجّل نبضة هذا الجهاز. يعيد false إن أُنهيت جلسته من جهاز آخر (يجب الخروج). أخطاء الشبكة تُتجاهل (true). */
     suspend fun beat(ctx: Context, s: Session, activeShiftId: String?, who: String = "", role: String = ""): Boolean {
         return try {
@@ -80,7 +108,7 @@ object SessionRepo {
             }
             val now = iso()
             val doc = JSONObject().put("id", id).put("deviceId", deviceId(ctx)).put("userId", s.uid)
-                .put("deviceName", "هاتف أندرويد (التطبيق الأصلي)").put("deviceType", "mobile")
+                .put("deviceName", "هاتف أندرويد (التطبيق الأصلي)").put("deviceType", "mobile").put("platform", PLATFORM)
                 .put("os", "Android " + android.os.Build.VERSION.RELEASE).put("browser", "تطبيق المفكر الأصلي")
                 .put("location", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
                 .put("lastActive", now).put("createdAt", prev?.optString("createdAt")?.ifEmpty { null } ?: now)
@@ -98,9 +126,9 @@ object SessionRepo {
     }
 
     suspend fun list(ctx: Context, s: Session): List<JSONObject> {
-        val now = System.currentTimeMillis()
+        // لا نُخفي الجلسة بانقطاع اتصالها: تبقى مع "آخر ظهور" إلى أن ينهيها المالك.
         return Cloud.listByPrefix(CloudCfg.MAIN, "sessions", "sess_${s.uid}_")
-            .filter { it.optString("userId") == s.uid && !it.optBoolean("terminated", false) && now - parseMs(it.optString("lastActive")) < STALE_MS }
+            .filter { it.optString("userId") == s.uid && !it.optBoolean("terminated", false) }
             .sortedByDescending { it.optString("lastActive") }
     }
 
@@ -155,7 +183,7 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
             IconButton(onClick = { tick++ }) { Icon(Icons.Filled.Refresh, "تحديث") }
         }
         Spacer(Modifier.height(8.dp))
-        Text("الأجهزة المسجّلة بهذا الحساب الآن (الكمبيوتر والهاتف). إنهاء جلسة جهاز يُخرجه تلقائياً خلال ثوانٍ.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+        Text("الأجهزة المسجّلة بهذا الحساب (${items.size}). يبقى الجهاز مسجلاً حتى لو انقطع اتصاله، إلى أن تنهي جلسته؛ ويخرج فور اتصاله التالي بالإنترنت.", fontSize = 12.sp, color = cs.onSurfaceVariant)
         msg?.let { Spacer(Modifier.height(8.dp)); Text(it, fontSize = 12.sp, color = cs.error) }
         Spacer(Modifier.height(12.dp))
         if (loading) Text("جارٍ التحميل…", color = cs.onSurfaceVariant)
@@ -167,9 +195,14 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
                     Text(d.optString("deviceName"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (mine) cs.onPrimaryContainer else cs.onSurface)
                     if (mine) Text("هذا الجهاز", fontSize = 11.sp, color = cs.primary, fontWeight = FontWeight.Bold)
                 }
-                Text(listOf(d.optString("os"), d.optString("browser")).filter { it.isNotEmpty() }.joinToString(" — "), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                Text(SessionRepo.platformLabel(d.optString("platform")) + " — " + listOf(d.optString("os"), d.optString("browser")).filter { it.isNotEmpty() }.joinToString(" — "), fontSize = 12.sp, color = cs.onSurfaceVariant)
                 if (d.optString("sessionWho").isNotEmpty()) Text("الجلسة: " + d.optString("sessionWho"), fontSize = 12.sp, color = cs.onSurfaceVariant)
-                Text("آخر نشاط: " + d.optString("lastActive").take(16).replace('T', ' ') + " (UTC)", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                val online = SessionRepo.isOnline(d.optString("lastActive"))
+                Text(
+                    if (online) "● متصل الآن" else "○ غير متصل — آخر ظهور: " + SessionRepo.lastSeenText(d.optString("lastActive")),
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    color = if (online) cs.primary else cs.onSurfaceVariant,
+                )
                 if (mine || canTerminate) {
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(onClick = { confirm = d }, shape = RoundedCornerShape(12.dp)) { Text(if (mine) "تسجيل الخروج من هذا الجهاز" else "إنهاء جلسة هذا الجهاز") }
@@ -183,7 +216,7 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(if (mine) "تسجيل الخروج؟" else "إنهاء الجلسة؟") },
-            text = { Text(if (mine) "سيُسجَّل خروجك من هذا الجهاز." else "سيُسجَّل خروج «" + d.optString("deviceName") + "» عن بُعد.") },
+            text = { Text(if (mine) "سيُسجَّل خروجك من هذا الجهاز." else "سيُسجَّل خروج «" + d.optString("deviceName") + "» عن بُعد." + if (SessionRepo.isOnline(d.optString("lastActive"))) "" else "\n\nهذا الجهاز غير متصل حالياً؛ سيخرج تلقائياً عند اتصاله بالإنترنت المرة القادمة.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
