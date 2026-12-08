@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -96,7 +98,7 @@ fun KeyScreen(onSaved: (String) -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("أدخل مفتاح الإدارة مرة واحدة. يُحفظ مشفّراً داخل الجهاز ولا يُرسل إلا إلى خادمك.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
-        OutlinedTextField(key, { key = it; err = null }, label = { Text("مفتاح الإدارة") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        SecretField(key, { key = it; err = null }, "مفتاح الإدارة")
         err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
         Spacer(Modifier.height(12.dp))
         Button(
@@ -241,5 +243,23 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
             }) { Text(if (busy) "…" else "إنشاء") }
         },
         dismissButton = { TextButton(onClick = { if (!busy) onClose() }) { Text("إلغاء") } },
+    )
+}
+
+
+/** حقل سرّي بعلامة عين لإظهار/إخفاء القيمة. */
+@Composable
+fun SecretField(value: String, onChange: (String) -> Unit, label: String) {
+    var show by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange,
+        label = { Text(label) }, singleLine = true,
+        visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { show = !show }) {
+                Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, if (show) "إخفاء" else "إظهار")
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
     )
 }

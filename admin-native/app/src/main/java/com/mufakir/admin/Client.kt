@@ -133,7 +133,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
             OutlinedTextField(store, { store = it }, label = { Text("اسم المتجر") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(name, { name = it }, label = { Text("اسم صاحب الحساب") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(phone, { phone = it }, label = { Text("الهاتف") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(newPass, { newPass = it }, label = { Text("كلمة مرور جديدة (اتركها فارغة لعدم التغيير)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            SecretField(newPass, { newPass = it }, "كلمة مرور جديدة (اتركها فارغة لعدم التغيير)")
         }
 
         Section("الاشتراك") {
@@ -206,7 +206,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
         Section("سحابة المحل") {
             OutlinedTextField(cUrl, { cUrl = it }, label = { Text("رابط السحابة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(cKey, { cKey = it }, label = { Text("مفتاح السحابة (anon)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(token, { token = it }, label = { Text("رمز السحابة (Access Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            SecretField(token, { token = it }, "رمز السحابة (Access Token)")
             Row(verticalAlignment = Alignment.CenterVertically) { Text("السحابة مفعّلة", Modifier.weight(1f)); Switch(cOn, { cOn = it }) }
             Row(verticalAlignment = Alignment.CenterVertically) { Text("مزامنة التغييرات (delta)", Modifier.weight(1f)); Switch(cDelta, { cDelta = it }) }
             Text("احفظ التعديلات أولاً ليُحفظ الرابط، ثم يُتحقق من الرمز ويُحفظ على الخادم.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -224,7 +224,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
         Section("حسابات المحل المحفوظة") {
             OutlinedTextField(sbEmail, { sbEmail = it }, label = { Text("إيميل حساب Supabase") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(playEmail, { playEmail = it }, label = { Text("إيميل Google Play (الرمز)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sbPass, { sbPass = it }, label = { Text("كلمة مرور حساب Supabase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            SecretField(sbPass, { sbPass = it }, "كلمة مرور حساب Supabase")
             Text("تُحفظ في جدول مقفل على الخادم، وكلمة المرور تُخزَّن كنص ظاهر هناك.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 run {
