@@ -139,6 +139,90 @@ const cleanTimers = (t: any) => {
   return out;
 };
 
+
+// ---------- سحابة المحل: نقل وترحيل إلى نظام التغييرات (يعمل على الخادم لا على الهاتف) ----------
+const ITEM_COLS = ['products', 'customers', 'invoices', 'shifts', 'payments'] as const;
+const META_KEYS = ['settings', 'trash', 'tombstones', 'features', 'offers'] as const;
+const TOMB_SECTION: Record<string, string> = { products: 'products', customers: 'customers', invoices: 'invoices', shifts: 'shifts' };
+const DELTA_CHUNK = 100;
+
+export function docCounts(d: any): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of ITEM_COLS) out[c] = Array.isArray(d?.[c]) ? d[c].length : 0;
+  return out;
+}
+
+/** صفوف نظام التغييرات من وثيقة المحل الكاملة (ترحيل أول مرة: كل شيء يُكتب) */
+export function buildDeltaRows(payload: any): { collection: string; id: string; data: any }[] {
+  const rows: { collection: string; id: string; data: any }[] = [];
+  const tombs: Record<string, Record<string, string>> = payload?.tombstones || {};
+  for (const col of ITEM_COLS) {
+    const arr: any[] = Array.isArray(payload?.[col]) ? payload[col] : [];
+    const seen = new Set<string>();
+    for (const it of arr) {
+      if (!it || it.id === undefined || it.id === null) continue;
+      const id = String(it.id);
+      if (seen.has(id)) continue; // معرّف مكرر داخل الوثيقة: الأول يكفي (الجدول مفتاحه collection+id)
+      seen.add(id);
+      rows.push({ collection: `r_${col}`, id, data: it });
+    }
+    void TOMB_SECTION; void tombs;
+  }
+  for (const k of META_KEYS) {
+    if (payload?.[k] === undefined) continue;
+    rows.push({ collection: 'r_meta', id: k, data: { v: payload[k] } });
+  }
+  return rows;
+}
+
+function shopClientOf(user: any): { cl: any; cfg: any } | null {
+  const c = user?.cloud;
+  if (!c || !c.url || !c.anonKey) return null;
+  if (!refOf(String(c.url))) return null;
+  return { cl: createClient(String(c.url).replace(/\/+$/, ''), String(c.anonKey), { auth: { persistSession: false } }), cfg: c };
+}
+
+async function readShopStoreDoc(cl: any, uid: string): Promise<any> {
+  let lastErr = '';
+  for (let i = 0; i < 3; i++) {
+    const r = await cl.from('documents').select('data').eq('collection', 'stores').eq('id', `store_${uid}`).maybeSingle();
+    if (!r.error) return r.data?.data ?? null;
+    lastErr = r.error.message;
+    await new Promise((res) => setTimeout(res, 1500 * (i + 1)));
+  }
+  throw new Error(`تعذرت قراءة وثيقة المحل من سحابته: ${lastErr}`);
+}
+
+/** يقارن ما في وثيقة المحل بصفوف r_* في سحابته؛ يرجع الفروقات والمعرّفات الزائدة (بقايا قديمة) */
+async function deltaVerify(cl: any, doc: any) {
+  const want = docCounts(doc);
+  const got: Record<string, number> = {};
+  const extra: Record<string, string[]> = {};
+  const missing: Record<string, number> = {};
+  for (const c of ITEM_COLS) {
+    const ids = new Set<string>((Array.isArray(doc?.[c]) ? doc[c] : []).filter((x: any) => x && x.id != null).map((x: any) => String(x.id)));
+    let n = 0; const ex: string[] = []; const have = new Set<string>();
+    for (let from = 0; ; from += 1000) {
+      const r = await cl.from('documents').select('id,data->>_deleted').eq('collection', `r_${c}`).order('id', { ascending: true }).range(from, from + 999);
+      if (r.error) throw new Error(`تعذر فحص r_${c}: ${r.error.message}`);
+      const page: any[] = r.data || [];
+      for (const row of page) {
+        if (String(row._deleted) === 'true') continue; // علامة حذف صريحة: ليست مادة حية
+        n++; have.add(String(row.id));
+        if (!ids.has(String(row.id))) ex.push(String(row.id));
+      }
+      if (page.length < 1000) break;
+    }
+    got[c] = n; extra[c] = ex;
+    let miss = 0; for (const id of ids) if (!have.has(id)) miss++;
+    missing[c] = miss;
+  }
+  const ok = ITEM_COLS.every((c) => extra[c].length === 0 && missing[c] === 0);
+  return { ok, want, got, extra, missing };
+}
+
+const fmtCnt = (c: Record<string, number>) => `${c.invoices} فاتورة · ${c.products} مادة · ${c.customers} زبون · ${c.shifts} وردية · ${c.payments} دفعة`;
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
@@ -362,6 +446,167 @@ Deno.serve(async (req) => {
       if (error) return json({ error: 'save_failed', message: String(error.message).slice(0, 200) }, 500);
       return json({ ok: true, version: ver });
     }
+
+    // ---------- الجلسات والأجهزة (لوحة الإدارة تقرأها عبر الخادم) ----------
+    if (action === 'sessions_list') {
+      const uid = body?.uid ? String(body.uid).slice(0, 120) : null;
+      const out: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        let q = sb.from('documents').select('id,data').eq('collection', 'sessions').order('id', { ascending: true }).range(from, from + 999);
+        if (uid) q = q.like('id', `sess_${uid}\\_%`);
+        const { data } = await q;
+        const page: any[] = (data as any[]) || [];
+        for (const r of page) {
+          const d = r.data || {};
+          if (uid && d.userId !== uid) continue;
+          out.push({ id: r.id, userId: d.userId, deviceName: d.deviceName, platform: d.platform || null, appVersion: d.appVersion || null, supportsDelta: d.supportsDelta === true, lastActive: d.lastActive, terminated: d.terminated === true, os: d.os || null });
+        }
+        if (page.length < 1000) break;
+      }
+      return json({ ok: true, sessions: out });
+    }
+
+    if (action === 'session_terminate') {
+      const id = String(body?.id || '').slice(0, 200);
+      if (!id.startsWith('sess_')) return json({ error: 'bad_input' }, 400);
+      const cur = await getDoc('sessions', id);
+      if (!cur) return json({ error: 'not_found' }, 404);
+      await putDoc('sessions', id, { ...cur, terminated: true, terminatedAt: new Date().toISOString() });
+      return json({ ok: true });
+    }
+
+    // ---------- حدود قراءة الصور بالذكاء الاصطناعي ----------
+    if (action === 'ai_limits_get') {
+      const cfg = (await getDoc('config', 'ai_scan_limits')) || {};
+      let stats: any = null;
+      try { const r = await sb.rpc('ai_scan_stats', { p_global_hours: cfg.globalWindow === '5h' ? 5 : 24 }); stats = r.data ?? null; } catch { /* */ }
+      return json({ ok: true, limits: cfg, stats });
+    }
+
+    if (action === 'ai_limits_set') {
+      const cur = (await getDoc('config', 'ai_scan_limits')) || {};
+      const next: any = { ...cur };
+      const clamp = (v: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+      if (typeof body?.enabled === 'boolean') next.enabled = body.enabled;
+      if (body?.perStoreDaily !== undefined) next.perStoreDaily = clamp(body.perStoreDaily, 1000);
+      if (body?.globalLimit !== undefined) next.globalLimit = clamp(body.globalLimit, 20000);
+      if (body?.globalWindow === 'day' || body?.globalWindow === '5h') next.globalWindow = body.globalWindow;
+      if (body?.uid) {
+        const per = { ...(cur.perStore || {}) };
+        const uid = String(body.uid).slice(0, 120);
+        const enabled = body.storeEnabled !== false;
+        const hasDaily = body.storeDaily !== undefined && body.storeDaily !== null && body.storeDaily !== '';
+        if (enabled && !hasDaily) delete per[uid];
+        else per[uid] = { enabled, ...(hasDaily ? { daily: clamp(body.storeDaily, 1000) } : {}) };
+        next.perStore = per;
+      }
+      await putDoc('config', 'ai_scan_limits', next);
+      return json({ ok: true, limits: next });
+    }
+
+    // ---------- سحابة المحل المستقلة ----------
+    if (action === 'shop_test') {
+      const uid = String(body?.uid || '').slice(0, 120);
+      const user = await getDoc('users', uid);
+      const sc = shopClientOf(user);
+      if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة (رابط ومفتاح) لهذا المحل.' });
+      const t = await sc.cl.from('documents').select('id').limit(1);
+      if (t.error) return json({ ok: false, message: `الاتصال فشل: ${t.error.message}` });
+      const si = await sc.cl.from('schema_info').select('version').eq('id', 1).maybeSingle();
+      const sq = await sc.cl.from('documents').select('seq').limit(1);
+      return json({ ok: true, schemaVersion: si.data?.version ?? null, deltaReady: !sq.error, enabled: sc.cfg.enabled === true, delta: sc.cfg.delta === true });
+    }
+
+    if (action === 'shop_migrate') {
+      // نسخ وثيقة المحل من السحابة الرئيسية إلى سحابته الخاصة مع تحقق من تطابق الأعداد
+      const uid = String(body?.uid || '').slice(0, 120);
+      const user = await getDoc('users', uid);
+      const sc = shopClientOf(user);
+      if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
+      const src = await getDoc('stores', `store_${uid}`);
+      if (!src) return json({ ok: false, message: 'لا توجد بيانات لهذا المحل في السحابة الرئيسية (لا شيء لنقله).' }, 400);
+      const before = docCounts(src);
+      const up = await sc.cl.from('documents').upsert({ collection: 'stores', id: `store_${uid}`, data: src, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
+      if (up.error) return json({ ok: false, message: `فشل الرفع إلى سحابة المحل: ${up.error.message}` }, 400);
+      const back = await readShopStoreDoc(sc.cl, uid);
+      const after = docCounts(back);
+      const same = JSON.stringify(before) === JSON.stringify(after);
+      return json({ ok: same, before, after, message: same ? `نُقلت وتطابقت ✅ (${fmtCnt(after)})` : `عدم تطابق! الأصل: ${fmtCnt(before)} / الجديد: ${fmtCnt(after)}. لا تفعّل.` });
+    }
+
+    if (action === 'delta_migrate') {
+      const uid = String(body?.uid || '').slice(0, 120);
+      const user = await getDoc('users', uid);
+      const sc = shopClientOf(user);
+      if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
+      const chk = await sc.cl.from('documents').select('seq').limit(1);
+      if (chk.error) return json({ ok: false, message: 'قاعدة المحل لم تُجهَّز لنظام التغييرات (التعديل 5 غير مطبَّق). نفّذ «رفع تعديلات السحابات» أولاً.' }, 400);
+      const doc = await readShopStoreDoc(sc.cl, uid);
+      if (!doc) return json({ ok: false, message: 'لا توجد وثيقة للمحل في سحابته الخاصة (لا شيء لترحيله).' }, 400);
+      const rows = buildDeltaRows(doc);
+      // مهلة الدالة محدودة: نكتب على دفعات زمنية ونعيد next ليكمل التطبيق من حيث توقفنا (الكتابة upsert فتتكرر بأمان)
+      const startAt = Math.max(0, Math.floor(Number(body?.offset)) || 0);
+      const t0 = Date.now();
+      let pushed = startAt;
+      for (let i = startAt; i < rows.length; i += DELTA_CHUNK) {
+        if (Date.now() - t0 > 80000) return json({ ok: false, partial: true, next: i, pushed: i, total: rows.length, message: `جارٍ الترحيل… ${i} من ${rows.length}` });
+        const chunk = rows.slice(i, i + DELTA_CHUNK);
+        const r = await sc.cl.from('documents').upsert(chunk, { onConflict: 'collection,id' });
+        if (r.error) return json({ ok: false, pushed, message: `فشل الترحيل بعد ${pushed} صف: ${r.error.message}. لم يُفعَّل شيء، ويمكن إعادة المحاولة.` }, 400);
+        pushed = Math.min(rows.length, i + chunk.length);
+      }
+      const v = await deltaVerify(sc.cl, doc);
+      const bad = ITEM_COLS.filter((c) => v.extra[c].length || v.missing[c]);
+      return json({
+        ok: v.ok, pushed, want: v.want, got: v.got, extra: v.extra, missing: v.missing,
+        message: v.ok ? `تطابقت الأعداد ✅ (${fmtCnt(v.want)}). يمكنك الآن التفعيل.`
+          : `عدم تطابق في: ${bad.map((c) => `${c} (الأصل ${v.want[c]} / الجديد ${v.got[c]}${v.extra[c].length ? `، زائد ${v.extra[c].length}` : ''}${v.missing[c] ? `، ناقص ${v.missing[c]}` : ''})`).join('، ')}. لا تفعّل.`,
+      });
+    }
+
+    if (action === 'delta_cleanup') {
+      // حذف الصفوف الزائدة (بقايا ترحيل قديم) التي ليست في وثيقة المحل. يُرجع ما حُذف.
+      const uid = String(body?.uid || '').slice(0, 120);
+      const user = await getDoc('users', uid);
+      const sc = shopClientOf(user);
+      if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
+      if (sc.cfg.delta === true) return json({ ok: false, message: 'التغييرات مفعّلة: أوقفها أولاً قبل التنظيف.' }, 400);
+      const doc = await readShopStoreDoc(sc.cl, uid);
+      if (!doc) return json({ ok: false, message: 'لا توجد وثيقة للمحل.' }, 400);
+      const v = await deltaVerify(sc.cl, doc);
+      const removed: Record<string, number> = {};
+      for (const c of ITEM_COLS) {
+        removed[c] = 0;
+        for (let i = 0; i < v.extra[c].length; i += 100) {
+          const ids = v.extra[c].slice(i, i + 100);
+          const r = await sc.cl.from('documents').delete().eq('collection', `r_${c}`).in('id', ids);
+          if (r.error) return json({ ok: false, removed, message: `فشل الحذف: ${r.error.message}` }, 400);
+          removed[c] += ids.length;
+        }
+      }
+      return json({ ok: true, removed, message: 'حُذفت الصفوف الزائدة. أعد «ترحيل إلى نظام التغييرات» للتحقق.' });
+    }
+
+    if (action === 'delta_set') {
+      // التفعيل يُرفض ما لم تتطابق الأعداد الآن (التحقق على الخادم لا على الواجهة)
+      const uid = String(body?.uid || '').slice(0, 120);
+      const on = body?.on === true;
+      const user = await getDoc('users', uid);
+      const sc = shopClientOf(user);
+      if (!user || !sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
+      if (on) {
+        if (sc.cfg.enabled !== true) return json({ ok: false, message: 'فعّل سحابة المحل أولاً.' }, 400);
+        const doc = await readShopStoreDoc(sc.cl, uid);
+        if (!doc) return json({ ok: false, message: 'لا توجد وثيقة للمحل.' }, 400);
+        const v = await deltaVerify(sc.cl, doc);
+        if (!v.ok) return json({ ok: false, want: v.want, got: v.got, message: 'لا يمكن التفعيل: الأعداد غير متطابقة. أعد الترحيل.' }, 400);
+      }
+      const cloud = { ...user.cloud };
+      if (on) cloud.delta = true; else delete cloud.delta;
+      await putDoc('users', uid, { ...user, cloud, updatedAt: new Date().toISOString() });
+      return json({ ok: true, delta: on });
+    }
+
     return json({ error: 'unknown_action' }, 400);
   } catch (e) {
     console.error('shop_cloud_admin_failed', String(e).slice(0, 300));
