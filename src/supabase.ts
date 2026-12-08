@@ -553,12 +553,50 @@ export async function setupAdminPassword(newPassword: string) {
 }
 
 // دالة تسجيل الدخول عبر Supabase الموحدة سحابياً
+// تسجيل الدخول من جهة الخادم (دالة account-login): التحقق من كلمة المرور يتم هناك ولا تُجلب بيانات الحساب لغير صاحبها.
+// unavailable = تعذر الوصول للدالة (انقطاع/غير منشورة) فيُستعمل المسار القديم مؤقتاً.
+type ServerLogin =
+  | { status: 'ok'; record: any }
+  | { status: 'invalid' | 'locked' | 'no_credential'; message?: string }
+  | { status: 'unavailable' };
+async function serverLogin(identifier: string, password: string): Promise<ServerLogin> {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 20000);
+    const res = await fetch(`${supabaseUrl}/functions/v1/account-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ identifier, password }),
+      signal: ctl.signal,
+    });
+    clearTimeout(t);
+    let j: any = null;
+    try { j = await res.json(); } catch { /* */ }
+    if (res.ok && j?.ok && j.record) return { status: 'ok', record: j.record };
+    if (res.status === 403 && j?.error === 'invalid') return { status: 'invalid' };
+    if (res.status === 429) return { status: 'locked', message: j?.message };
+    if (res.status === 400 && j?.error === 'no_credential') return { status: 'no_credential', message: j?.message };
+    if (res.status === 400 && j?.error === 'invalid') return { status: 'invalid' };
+    return { status: 'unavailable' };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
 export async function loginWithEmailOrUsername(identifier: string, password: string) {
   const cleanId = identifier.trim().toLowerCase();
   const cleanPass = password.trim();
 
   // ----- المدير: عبر البريد الإلكتروني المحدد فقط -----
   if (cleanId === ADMIN_EMAIL.toLowerCase()) {
+    const sv = await serverLogin(cleanId, cleanPass);
+    if (sv.status === 'ok') {
+      const adminSession = buildAdminSession(sv.record);
+      saveSession(adminSession);
+      return adminSession;
+    }
+    if (sv.status === 'invalid') throw new Error('كلمة المرور غير صحيحة لحساب المدير العام.');
+    if (sv.status === 'locked') throw new Error(sv.message || 'محاولات خاطئة كثيرة. حاول لاحقاً.');
     let adminRecord: any = null;
     let online = true;
     try {
@@ -610,7 +648,13 @@ export async function loginWithEmailOrUsername(identifier: string, password: str
     throw new Error(GENERIC_LOGIN_ERROR);
   }
 
-  let userData = await getDocument('users', 'user_' + cleanId);
+  const svc = await serverLogin(cleanId, cleanPass);
+  if (svc.status === 'invalid') throw new Error(GENERIC_LOGIN_ERROR);
+  if (svc.status === 'locked') throw new Error(svc.message || 'محاولات خاطئة كثيرة. حاول لاحقاً.');
+  if (svc.status === 'no_credential') throw new Error(svc.message || 'لا توجد كلمة مرور لهذا الحساب. يرجى مراجعة الإدارة لتعيين كلمة مرور.');
+  const verifiedByServer = svc.status === 'ok';
+
+  let userData = verifiedByServer ? svc.record : await getDocument('users', 'user_' + cleanId);
   if (!userData) {
     userData = await getDocument('users', cleanId);
   }
@@ -628,12 +672,13 @@ export async function loginWithEmailOrUsername(identifier: string, password: str
     throw new Error(GENERIC_LOGIN_ERROR);
   }
 
-  if (!hasAnyCredential(userData)) {
-    throw new Error('لا توجد كلمة مرور لهذا الحساب. يرجى مراجعة الإدارة لتعيين كلمة مرور.');
-  }
-
-  if (!(await checkRecordPassword(userData, cleanPass))) {
-    throw new Error(GENERIC_LOGIN_ERROR);
+  if (!verifiedByServer) {
+    if (!hasAnyCredential(userData)) {
+      throw new Error('لا توجد كلمة مرور لهذا الحساب. يرجى مراجعة الإدارة لتعيين كلمة مرور.');
+    }
+    if (!(await checkRecordPassword(userData, cleanPass))) {
+      throw new Error(GENERIC_LOGIN_ERROR);
+    }
   }
 
   if (userData.isActive === false) {
