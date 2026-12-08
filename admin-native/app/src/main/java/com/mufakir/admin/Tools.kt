@@ -77,32 +77,48 @@ private fun CloudPushCard(key: String) {
     fun run(action: String) {
         busy = true; head = null; lines = emptyList()
         scope.launch {
+            // دفعات من 20 محلاً: لا ينقطع الطلب مهما كثرت المحلات
+            val acc = ArrayList<String>()
+            var offset = 0; var total = 0; var changed = 0; var failed = 0; var latest: Any? = null
             try {
-                val r = Api.call(key, action)
-                if (action == "status") {
-                    val a = r.optJSONArray("shops")
-                    lines = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it) }.map { s ->
-                        val st = s.optString("store")
-                        val er = s.optString("error")
-                        val pend = s.optInt("pending", 0)
-                        st + ": " + when {
-                            er.isNotEmpty() -> "تعذر الفحص — $er"
-                            pend > 0 -> "ينقصه $pend تعديل (إصداره ${s.opt("version")})"
-                            else -> "محدّث"
+                while (true) {
+                    val r = Api.call(key, action) { put("offset", offset); put("limit", 20) }
+                    total = r.optInt("total", total); latest = r.opt("latest")
+                    if (action == "status") {
+                        val a = r.optJSONArray("shops")
+                        for (n in 0 until (a?.length() ?: 0)) {
+                            val s = a!!.optJSONObject(n) ?: continue
+                            val er = s.optString("error"); val pend = s.optInt("pending", 0)
+                            if (er.isNotEmpty()) failed++
+                            acc.add(s.optString("store") + ": " + when {
+                                er.isNotEmpty() -> "تعذر الفحص — $er"
+                                pend > 0 -> "ينقصه $pend تعديل (إصداره ${s.opt("version")})"
+                                else -> "محدّث"
+                            })
+                        }
+                    } else {
+                        val a = r.optJSONArray("results")
+                        for (n in 0 until (a?.length() ?: 0)) {
+                            val s = a!!.optJSONObject(n) ?: continue
+                            val st = s.optString("store")
+                            if (s.optBoolean("ok")) {
+                                val did = (s.optJSONArray("applied")?.length() ?: 0) > 0
+                                if (did) changed++
+                                acc.add(st + ": " + (if (did) "رُفع (${s.opt("from")} ← ${s.opt("to")})" else "لا جديد"))
+                            } else { failed++; acc.add(st + ": فشل — " + s.optString("error")) }
                         }
                     }
-                    head = if (a != null && a.length() > 0) "آخر إصدار ${r.opt("latest")}" else r.optString("message").ifEmpty { "لا محلات" }
+                    lines = acc.toList()
+                    val nx = if (r.isNull("next")) -1 else r.optInt("next", -1)
+                    head = "جارٍ المعالجة… ${acc.size} من $total"
                     ok = true
-                } else {
-                    val a = r.optJSONArray("results")
-                    lines = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it) }.map { s ->
-                        val st = s.optString("store")
-                        if (s.optBoolean("ok")) st + ": " + (if ((s.optJSONArray("applied")?.length() ?: 0) > 0) "رُفع (${s.opt("from")} ← ${s.opt("to")})" else "لا جديد")
-                        else st + ": فشل — " + s.optString("error")
-                    }
-                    head = r.optString("message")
-                    ok = r.optInt("failed", 0) == 0
+                    if (nx < 0) break
+                    offset = nx
                 }
+                ok = failed == 0
+                head = if (total == 0) "لا يوجد محل له رمز وصول محفوظ."
+                else if (action == "status") "آخر إصدار $latest · الفحص $total محل" + (if (failed > 0) " · تعذر $failed" else "")
+                else if (failed > 0) "فشل $failed محل، راجع التفاصيل." else if (changed > 0) "رُفعت التعديلات على $changed محل." else "ليس هناك تعديلات نحتاج إلى رفعها."
             } catch (e: ApiError) { head = e.message; ok = false }
             busy = false
         }
