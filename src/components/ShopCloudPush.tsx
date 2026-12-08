@@ -10,14 +10,22 @@ export default function ShopCloudPush() {
   const run = async (action: 'status' | 'apply') => {
     setBusy(true); setOut(null); setAdminKey(key.trim());
     try {
-      const r = await shopAdminCall({ action });
-      if (action === 'status') {
-        const lines = (r.shops || []).map((s: any) => `${s.store}: ${s.error ? 'تعذر الفحص — ' + s.error : s.pending ? `ينقصه ${s.pending} تعديل (إصداره ${s.version})` : 'محدّث'}`);
-        setOut({ ok: true, text: r.shops?.length ? `آخر إصدار ${r.latest}` : (r.message || 'لا محلات'), lines });
-      } else {
-        const lines = (r.results || []).map((s: any) => `${s.store}: ${s.ok ? (s.applied.length ? `رُفع (${s.from} ← ${s.to})` : 'لا جديد') : 'فشل — ' + s.error}`);
-        setOut({ ok: !r.failed, text: r.message, lines });
+      // دفعات من 20 محلاً حتى لا ينقطع الطلب مهما كثرت المحلات
+      const lines: string[] = []; let offset = 0, total = 0, changed = 0, failed = 0, latest: any = null;
+      for (;;) {
+        const r = await shopAdminCall({ action, offset, limit: 20 });
+        total = r.total ?? total; latest = r.latest;
+        if (action === 'status') {
+          for (const s of r.shops || []) { if (s.error) failed++; lines.push(`${s.store}: ${s.error ? 'تعذر الفحص — ' + s.error : s.pending ? `ينقصه ${s.pending} تعديل (إصداره ${s.version})` : 'محدّث'}`); }
+        } else {
+          for (const s of r.results || []) { if (!s.ok) failed++; else if (s.applied.length) changed++; lines.push(`${s.store}: ${s.ok ? (s.applied.length ? `رُفع (${s.from} ← ${s.to})` : 'لا جديد') : 'فشل — ' + s.error}`); }
+        }
+        setOut({ ok: true, text: `جارٍ المعالجة… ${lines.length} من ${total}`, lines: [...lines] });
+        if (r.next == null) break;
+        offset = r.next;
       }
+      const text = !total ? 'لا يوجد محل له رمز وصول محفوظ.' : action === 'status' ? `آخر إصدار ${latest} · فُحص ${total} محل` : failed ? `فشل ${failed} محل، راجع التفاصيل.` : changed ? `رُفعت التعديلات على ${changed} محل.` : 'ليس هناك تعديلات نحتاج إلى رفعها.';
+      setOut({ ok: !failed, text, lines });
     } catch (e: any) { setOut({ ok: false, text: e?.message || 'تعذر الاتصال' }); }
     setBusy(false);
   };

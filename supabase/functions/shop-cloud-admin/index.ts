@@ -286,13 +286,20 @@ Deno.serve(async (req) => {
 
     if (action === 'status' || action === 'apply') {
       const only = body?.uid ? String(body.uid).slice(0, 120) : null;
-      let q = sb.from('shop_cloud_secrets').select('uid,project_ref,access_token');
+      let q = sb.from('shop_cloud_secrets').select('uid,project_ref,access_token').order('uid', { ascending: true });
       if (only) q = q.eq('uid', only);
-      const { data: rows } = await q;
+      const { data: allRows } = await q;
+      // دفعات: يرسل التطبيق offset/limit فنعالج جزءاً فقط ونعيد next للدفعة التالية (بلا offset/limit نعالج الكل كما قبل)
+      const total = ((allRows as any[]) || []).length;
+      const hasPage = body?.limit !== undefined;
+      const offset = Math.max(0, Math.floor(Number(body?.offset)) || 0);
+      const limit = Math.max(1, Math.min(50, Math.floor(Number(body?.limit)) || 20));
+      const rows = hasPage ? ((allRows as any[]) || []).slice(offset, offset + limit) : allRows;
+      const next = hasPage && offset + limit < total ? offset + limit : null;
       const migs = await loadMigrations();
       const latest = migs.length ? migs[migs.length - 1].version : 0;
       const list = (rows as any[]) || [];
-      if (!list.length) return json({ ok: true, latest, shops: [], results: [], changed: 0, failed: 0, message: 'لا يوجد محل له رمز وصول محفوظ.' });
+      if (!list.length) return json({ ok: true, latest, total, next: null, shops: [], results: [], changed: 0, failed: 0, message: 'لا يوجد محل له رمز وصول محفوظ.' });
 
       if (action === 'status') {
         // نفحص المحلات بالتوازي (5 معاً) بدل واحداً بعد واحد
@@ -301,14 +308,14 @@ Deno.serve(async (req) => {
           const cur = await currentVersion(row.project_ref, row.access_token);
           return { uid: row.uid, store: info.name, version: cur.version < 0 ? null : cur.version, pending: cur.version < 0 ? null : migrations_after(migs, cur.version).length, error: cur.error };
         });
-        return json({ ok: true, latest, shops });
+        return json({ ok: true, latest, total, next, shops });
       }
 
       const results = await inBatches(list, 5, (row: any) => applyOne(row, migs));
       const changed = results.filter((r) => r.applied.length > 0).length;
       const failed = results.filter((r) => !r.ok).length;
       return json({
-        ok: true, latest, results, changed, failed,
+        ok: true, latest, total, next, results, changed, failed,
         message: failed ? `فشل ${failed} محل، راجع التفاصيل.` : changed ? `رُفعت التعديلات على ${changed} محل.` : 'ليس هناك تعديلات نحتاج إلى رفعها.',
       });
     }
