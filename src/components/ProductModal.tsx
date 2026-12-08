@@ -775,7 +775,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
                 {foundSuccessSource === 'community'
-                  ? 'تم العثور على اسم وتصنيف المادة من قاعدة بيانات المتاجر المشتركة!'
+                  ? 'تم العثور على اسم وتصنيف المادة من كتالوج المواد!'
                   : foundSuccessSource === 'web'
                     ? 'لم تُوجد في القواعد المعتادة، فبحثنا عنها في جوجل وترجمنا اسمها للعربية. راجع الاسم قبل الحفظ.'
                     : 'تم جلب اسم المادة وترجمتها تلقائياً من قواعد البيانات العالمية!'}
@@ -834,10 +834,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
-                  title="البحث في وثائق المتاجر المشتركة في Supabase أولاً"
+                  title="البحث في كتالوج المواد أولاً"
                 >
                   <Store className="w-3 h-3" />
-                  <span>المتاجر الأخرى أولاً</span>
+                  <span>الكتالوج أولاً</span>
                 </button>
               </div>
             </div>
