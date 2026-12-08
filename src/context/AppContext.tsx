@@ -3,7 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef,
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
 import { refreshShopCloudCfg } from '../utils/shopCloud';
-import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
+import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
 import { 
   Product, 
   Customer, 
@@ -1452,7 +1452,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let cancelled = false;
     let storeSub: { unsubscribe: () => void } | null = null;
     const startCloud = async () => {
-      await refreshShopCloudCfg(currentUid, () => getDocumentStrict('users', currentUid), 2500);
+      await refreshShopCloudCfg(currentUid, () => getOwnAccount(currentUid), 2500);
       if (cancelled) return;
       loadInitialData();
 
@@ -4068,7 +4068,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   /** حدود الأجهزة من حساب الزبون في السحابة (يرمي خطأ عند تعذر القراءة كي لا يُتجاوز الحد بالخطأ) */
   const loadDeviceLimits = async (uid: string): Promise<DeviceLimits> => {
-    const rec = await getDocumentStrict('users', uid);
+    const rec = await getOwnAccount(uid);
     return sanitizeDeviceLimits(rec?.deviceLimits);
   };
 

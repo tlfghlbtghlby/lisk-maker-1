@@ -72,6 +72,36 @@ export async function getDocumentStrict(collectionName: string, docId: string): 
   return data ? data.data : null;
 }
 
+/** قراءة وثيقة حساب المستخدم الحالي من الخادم (دالة account-status) بإثبات الهوية بتجزئة جلسته؛ ترجع للقراءة المباشرة القديمة مؤقتاً عند الفشل. */
+export async function getOwnAccount(uid: string): Promise<any | null> {
+  try {
+    const sess = getActiveLocalSession();
+    if (sess && sess.uid === uid && isPasswordHash(sess.passwordHash)) {
+      const res = await fetch(`${supabaseUrl}/functions/v1/account-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+        body: JSON.stringify({ action: 'own', uid, passwordHash: sess.passwordHash }),
+      });
+      if (res.ok) { const j = await res.json(); if (j?.ok && j.record) return j.record; }
+    }
+  } catch { /* نرجع للمسار القديم */ }
+  return getDocumentStrict('users', uid);
+}
+
+/** إعداد سحابة المحل العامة (لصفحة فاحص الأسعار) من الخادم؛ undefined = تعذر الوصول للدالة. */
+export async function getShopCloudPublic(uid: string): Promise<{ url: string; anonKey: string; enabled: boolean; delta?: boolean } | null | undefined> {
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/account-status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ action: 'shop', uid }),
+    });
+    if (!res.ok) return undefined;
+    const j = await res.json();
+    return j?.ok ? (j.cloud || null) : undefined;
+  } catch { return undefined; }
+}
+
 // قراءة وثيقة من السحابة الرئيسية دائماً (حتى لو كان للمحل سحابة مستقلة): للنقل والمقارنة فقط
 export async function getMainDocument(collectionName: string, docId: string) {
   const { data, error } = await supabase.from('documents').select('data').eq('collection', collectionName).eq('id', docId).maybeSingle();
@@ -736,7 +766,7 @@ export async function verifyAccountPassword(
   // 2) أحدث نسخة من السحابة (مثلاً بعد تغيير كلمة المرور من جهاز آخر)
   if (user.uid) {
     try {
-      const record = await getDocumentStrict('users', user.uid);
+      const record = await getOwnAccount(user.uid);
       if (record) return await checkRecordPassword(record, clean);
     } catch {
       /* لا اتصال: نكتفي بنتيجة التحقق المحلي */
@@ -809,7 +839,7 @@ export function isSubscriptionExpired(user: any): boolean {
 /** حالة الحساب في السحابة (null عند تعذر الاتصال أو عدم وجود السجل) */
 export async function fetchAccountStatus(uid: string): Promise<{ isActive?: boolean; isPermanent?: boolean; trialExpiresAt?: string | null; features?: Record<string, any>; featureTimers?: Record<string, any> } | null> {
   try {
-    const rec = await getDocumentStrict('users', uid);
+    const rec = await getOwnAccount(uid);
     if (!rec) return null;
     const features: Record<string, any> = {};
     for (const k of Object.keys(rec)) if (/^enable[A-Z]/.test(k)) features[k] = rec[k];
