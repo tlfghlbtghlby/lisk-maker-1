@@ -29,6 +29,12 @@ const refOf = (url: string): string | null => {
   return m ? m[1].toLowerCase() : null;
 };
 
+async function inBatches<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  return out;
+}
+
 async function mgmt(ref: string, token: string, query: string): Promise<{ ok: boolean; status: number; data: any }> {
   // إعادة المحاولة عند أعطال بوابة Supabase المؤقتة (502/503/504) أو انقطاع الاتصال
   let last: { ok: boolean; status: number; data: any } = { ok: false, status: 0, data: 'no_response' };
@@ -46,7 +52,7 @@ async function mgmt(ref: string, token: string, query: string): Promise<{ ok: bo
       let data: any = text;
       try { data = JSON.parse(text); } catch { /* نص */ }
       last = { ok: res.ok, status: res.status, data };
-      if (![502, 503, 504].includes(res.status)) return last;
+      if (![502, 503, 504, 544].includes(res.status) && !/connection timeout|terminated/i.test(String(text).slice(0, 400))) return last;
     } catch (e) {
       last = { ok: false, status: 0, data: 'network: ' + String(e).slice(0, 120) };
     }
@@ -289,17 +295,16 @@ Deno.serve(async (req) => {
       if (!list.length) return json({ ok: true, latest, shops: [], results: [], changed: 0, failed: 0, message: 'لا يوجد محل له رمز وصول محفوظ.' });
 
       if (action === 'status') {
-        const shops = [];
-        for (const row of list) {
+        // نفحص المحلات بالتوازي (5 معاً) بدل واحداً بعد واحد
+        const shops = await inBatches(list, 5, async (row: any) => {
           const info = await shopInfo(row.uid);
           const cur = await currentVersion(row.project_ref, row.access_token);
-          shops.push({ uid: row.uid, store: info.name, version: cur.version < 0 ? null : cur.version, pending: cur.version < 0 ? null : migrations_after(migs, cur.version).length, error: cur.error });
-        }
+          return { uid: row.uid, store: info.name, version: cur.version < 0 ? null : cur.version, pending: cur.version < 0 ? null : migrations_after(migs, cur.version).length, error: cur.error };
+        });
         return json({ ok: true, latest, shops });
       }
 
-      const results = [];
-      for (const row of list) results.push(await applyOne(row, migs));
+      const results = await inBatches(list, 5, (row: any) => applyOne(row, migs));
       const changed = results.filter((r) => r.applied.length > 0).length;
       const failed = results.filter((r) => !r.ok).length;
       return json({
