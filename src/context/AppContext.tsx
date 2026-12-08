@@ -4118,6 +4118,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deviceName: info.deviceName,
         deviceType: info.deviceType,
         platform,
+        appVersion: CURRENT_APP_VERSION,
+        supportsDelta: true,
         os: info.os,
         browser: info.browser,
         location: info.location,

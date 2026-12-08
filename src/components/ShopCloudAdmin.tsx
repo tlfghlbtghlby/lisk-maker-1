@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { updateClientAccount, getMainDocument } from '../supabase';
+import { updateClientAccount, getMainDocument, supabase } from '../supabase';
+import { supportsDelta } from '../utils/deviceSession';
 import { makeShopClient, setShopCloudCfg, probeShopCloud } from '../utils/shopCloud';
 import { shopAdminCall, getAdminKey } from '../utils/shopCloudPush';
 import { deltaPush, deltaReset, ITEM_COLS } from '../utils/deltaSync';
@@ -29,6 +30,20 @@ export default function ShopCloudAdmin({ client, onSaved }: { client: any; onSav
   const [token, setToken] = useState('');
   const uid: string = client.uid;
   const docId = `store_${uid}`;
+  // الأجهزة المسجلة لهذا المحل التي لا تدعم نظام التغييرات (قبل التفعيل يجب ألا يبقى منها شيء)
+  const [oldDevices, setOldDevices] = useState<string[] | null>(null);
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from('documents').select('data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+        if (error || off) return;
+        const list = (data || []).map((r: any) => r.data).filter((d: any) => d && d.userId === uid && !d.terminated);
+        setOldDevices(list.filter((d: any) => !supportsDelta(d)).map((d: any) => String(d.deviceName || 'جهاز')));
+      } catch { /* */ }
+    })();
+    return () => { off = true; };
+  }, [uid]);
 
   // عرض الرمز المحفوظ لهذا المحل (يتطلب مفتاح الإدارة)
   useEffect(() => {
@@ -183,6 +198,12 @@ export default function ShopCloudAdmin({ client, onSaved }: { client: any; onSav
       </div>
       <div className="pt-1 border-t border-sky-200 dark:border-sky-800 space-y-1.5">
         <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">⚡ المزامنة بالتغييرات (للمحلات الكبيرة): ترفع التعديل فقط بدل الوثيقة كلها. تحتاج «رفع تعديلات السحابات» (التعديل 5) ثم الترحيل ثم التفعيل. جميع أجهزة المحل يجب أن تكون على هذا الإصدار.</div>
+        {oldDevices && oldDevices.length > 0 && (
+          <div data-testid="delta-old-devices" className="text-[11px] font-bold rounded-lg px-3 py-2 border text-rose-800 bg-rose-50 border-rose-300">
+            ⚠ {oldDevices.length} جهاز مسجل لا يدعم نظام التغييرات: {oldDevices.slice(0, 6).join('، ')}. حدّثه أو أنهِ جلسته قبل التفعيل، وإلا سيرى المحل فارغاً.
+          </div>
+        )}
+        {oldDevices && oldDevices.length === 0 && <div className="text-[11px] font-bold text-emerald-700">✓ كل الأجهزة المسجلة تدعم نظام التغييرات.</div>}
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!!busy || !enabled} onClick={migrateDelta} data-testid="cloud-delta-migrate" className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-white cursor-pointer disabled:opacity-50">{busy === 'dmig' ? 'جارٍ الترحيل…' : 'ترحيل إلى نظام التغييرات'}</button>
           <button type="button" disabled={!!busy || !enabled || delta} onClick={() => setDeltaMode(true)} data-testid="cloud-delta-enable" className="px-3 py-1.5 rounded-lg text-xs font-black bg-emerald-600 text-white cursor-pointer disabled:opacity-50">تفعيل المزامنة بالتغييرات</button>

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DeviceSession } from '../types';
-import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen } from '../utils/deviceSession';
+import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen, supportsDelta, versionLabel } from '../utils/deviceSession';
 
 interface ActiveSessionsModalProps {
   isOpen: boolean;
@@ -243,6 +243,9 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
                         )}
                         <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">
                           {PLATFORM_LABELS[platformOf(session)]}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${supportsDelta(session) ? 'bg-slate-100 text-slate-700 border-slate-300' : 'bg-rose-100 text-rose-800 border-rose-300'}`} title={supportsDelta(session) ? 'يدعم المزامنة بالتغييرات' : 'قديم: لا يدعم المزامنة بالتغييرات'}>
+                          {versionLabel(session)}{supportsDelta(session) ? '' : ' ⚠'}
                         </span>
                         {isSessionOnline(session.lastActive) ? (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black flex items-center gap-1">

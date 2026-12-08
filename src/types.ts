@@ -445,6 +445,9 @@ export interface DeviceSession {
   createdAt: string;
   /** android | windows | web: نوع التطبيق الذي سُجّلت منه الجلسة */
   platform?: 'android' | 'windows' | 'web';
+  /** إصدار التطبيق الذي كتب الجلسة، وsupportsDelta=true يعني أنه يفهم نظام التغييرات (الإصدار 2.5.0 فما فوق). الغائب = إصدار أقدم */
+  appVersion?: string;
+  supportsDelta?: boolean;
   /** أنهى المالك هذه الجلسة عن بُعد ولم يتصل الجهاز بعد ليخرج بنفسه */
   terminated?: boolean;
   terminatedAt?: string;

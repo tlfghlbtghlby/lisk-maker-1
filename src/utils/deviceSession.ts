@@ -60,6 +60,11 @@ export const formatLastSeen = (lastActive: string | undefined | null): string =>
   return new Date(t).toLocaleString('ar-IQ', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
+/** هل يفهم هذا الجهاز نظام التغييرات؟ الجلسات القديمة لا تحمل الحقل فتُعدّ غير داعمة */
+export const supportsDelta = (s: { supportsDelta?: boolean } | null | undefined): boolean => s?.supportsDelta === true;
+
+export const versionLabel = (s: { appVersion?: string } | null | undefined): string => (s?.appVersion ? `v${s.appVersion}` : 'إصدار قديم');
+
 /** منصة الجلسة؛ الجلسات القديمة المسجلة قبل إضافة الحقل تُعد ويب إلى أن تنبض من جديد */
 export const platformOf = (s: { platform?: string } | null | undefined): DevicePlatform =>
   s?.platform === 'android' || s?.platform === 'windows' ? s.platform : 'web';

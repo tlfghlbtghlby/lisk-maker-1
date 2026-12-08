@@ -21,7 +21,7 @@ import {
   setDocument,
   supabase
 } from '../supabase';
-import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen, type DevicePlatform } from '../utils/deviceSession';
+import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen, supportsDelta, versionLabel, type DevicePlatform } from '../utils/deviceSession';
 import { UserProfile, ADMIN_EMAIL } from '../types';
 import { 
   ShieldCheck, 
@@ -1540,7 +1540,7 @@ export const AdminPanel: React.FC = () => {
                       .sort((a, b) => new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime())
                       .map((d) => (
                         <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-900/50 border border-slate-700/50 text-[11px]">
-                          <span className="font-bold text-slate-200">{d.deviceName} · {PLATFORM_LABELS[platformOf(d)]}</span>
+                          <span className="font-bold text-slate-200">{d.deviceName} · {PLATFORM_LABELS[platformOf(d)]} · <span className={supportsDelta(d) ? 'text-slate-400' : 'text-rose-400'}>{versionLabel(d)}{supportsDelta(d) ? '' : ' ⚠ لا يدعم التغييرات'}</span></span>
                           <span className={d.terminated ? 'text-amber-300' : isSessionOnline(d.lastActive) ? 'text-emerald-300' : 'text-slate-400'}>
                             {d.terminated ? 'أُنهيت — بانتظار خروج الجهاز' : isSessionOnline(d.lastActive) ? 'متصل الآن' : `آخر ظهور: ${formatLastSeen(d.lastActive)}`}
                           </span>
