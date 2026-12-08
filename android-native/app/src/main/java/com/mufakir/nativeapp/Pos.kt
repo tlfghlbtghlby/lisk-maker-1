@@ -200,6 +200,14 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                     IconButton(onClick = { scan() }) { Icon(Icons.Filled.QrCodeScanner, "مسح باركود") }
                 }
             },
+            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                val t = q.trim()
+                if (t.isNotEmpty()) {
+                    val hit = all.firstOrNull { it.code == t || it.extra.contains(t) } ?: results.singleOrNull()
+                    if (hit != null) add(hit)
+                }
+            }),
             shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(),
         )
         Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
