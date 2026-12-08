@@ -714,25 +714,15 @@ export async function changeAccountPassword(
   }
 
   try {
-    let record = await getDocumentStrict('users', uid);
-    if (!record && uid === ADMIN_UID) record = await getDocumentStrict('users', LEGACY_ADMIN_UID);
-    if (!record) return { success: false, error: 'الحساب غير موجود' };
-
-    if (!hasAnyCredential(record)) {
-      return { success: false, error: 'لا توجد كلمة مرور محفوظة لهذا الحساب. راجع الإدارة.' };
-    }
-    if (!(await checkRecordPassword(record, cleanOld))) {
-      return { success: false, error: 'كلمة المرور القديمة غير صحيحة' };
-    }
-
-    const next: any = {
-      ...record,
-      passwordHash: await hashPassword(cleanNew),
-      updatedAt: new Date().toISOString(),
-    };
-    delete next.password;
-
-    await setDocument('users', record.uid || uid, next);
+    // التحقق والكتابة يجريان على الخادم (دالة change-password)؛ التطبيق لا يكتب جدول الحسابات مباشرة
+    const res = await fetch(`${supabaseUrl}/functions/v1/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ uid, oldPassword: cleanOld, newPassword: cleanNew }),
+    });
+    const out: any = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) return { success: false, error: out.message || 'تعذر تغيير كلمة المرور' };
+    const next: any = { passwordHash: out.passwordHash };
 
     const session = getActiveLocalSession();
     if (session && session.uid === uid) {
