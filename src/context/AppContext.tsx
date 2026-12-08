@@ -33,7 +33,7 @@ import {
   StoreFeatures, 
   DEFAULT_STORE_FEATURES 
 } from '../types';
-import { getOrCreateDeviceId, getOrCreateSessionId, detectSystemInfo, detectPlatform, platformOf, sanitizeDeviceLimits, PLATFORM_LABELS, DeviceLimits } from '../utils/deviceSession';
+import { getOrCreateDeviceId, getOrCreateSessionId, detectSystemInfo, detectPlatform, platformOf, sanitizeDeviceLimits, PLATFORM_LABELS, DeviceLimits, DevicePlatform } from '../utils/deviceSession';
 import { findDuplicateGroups } from '../utils/duplicateCleaner';
 import { getPiecePrice } from '../utils/pricing';
 import {
@@ -4130,10 +4130,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: prev?.createdAt || now,
         terminated: false,
       };
-      await supabase.from('documents').upsert(
+      const { error: upErr } = await supabase.from('documents').upsert(
         { collection: 'sessions', id: sessionDocId, data: doc, updated_at: now },
         { onConflict: 'collection,id' }
       );
+      // رفض الخادم (قاعدة documents_device_limit_guard): DEVICE_LIMIT:<platform>:<limit>
+      const m = /DEVICE_LIMIT:(android|web|windows):(\d+)/.exec(String((upErr as any)?.message || ''));
+      if (m) {
+        const label = PLATFORM_LABELS[m[1] as DevicePlatform];
+        const lim = Number(m[2]);
+        await expireSessionRef.current('device_limit', lim === 0
+          ? `تسجيل الدخول من (${label}) غير مسموح لهذا الحساب. يرجى مراجعة الإدارة.`
+          : `بلغ هذا الحساب الحد الأقصى للأجهزة المسموحة من نوع (${label}): ${lim}. أنهِ جلسة أحد الأجهزة من جهاز آخر مسجل أو راجع الإدارة لزيادة العدد.`);
+        return;
+      }
     } catch (e) { /* وضع غير متصل: نتجاهل */ }
   }, [currentUser?.uid, sessionDocId, currentDeviceId, activeShift?.id, sessionRole]);
 
