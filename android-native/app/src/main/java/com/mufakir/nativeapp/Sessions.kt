@@ -89,6 +89,7 @@ object SessionRepo {
 
     /** نوع التطبيق في وثيقة الجلسة: android | windows | web (التطبيق الأصلي دائماً android). */
     const val PLATFORM = "android"
+    object BuildConfigVersion { fun name(ctx: android.content.Context): String = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" } }
 
     fun platformLabel(p: String): String = when (p) {
         "android" -> "تطبيق أندرويد"
@@ -109,6 +110,7 @@ object SessionRepo {
             val now = iso()
             val doc = JSONObject().put("id", id).put("deviceId", deviceId(ctx)).put("userId", s.uid)
                 .put("deviceName", "هاتف أندرويد (التطبيق الأصلي)").put("deviceType", "mobile").put("platform", PLATFORM)
+                .put("appVersion", "native-" + BuildConfigVersion.name(ctx)).put("supportsDelta", true)
                 .put("os", "Android " + android.os.Build.VERSION.RELEASE).put("browser", "تطبيق المفكر الأصلي")
                 .put("location", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
                 .put("lastActive", now).put("createdAt", prev?.optString("createdAt")?.ifEmpty { null } ?: now)
