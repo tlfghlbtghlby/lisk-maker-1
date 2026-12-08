@@ -162,7 +162,11 @@ Deno.serve(async (req) => {
       const ref = refOf(info.cloud?.url);
       if (!ref) return json({ error: 'no_cloud_url', message: 'احفظ رابط سحابة المحل أولاً ثم أعد المحاولة.' }, 400);
       const t = await mgmt(ref, token, 'select 1 as ok');
-      if (!t.ok) return json({ error: 'token_rejected', message: `الرمز لا يعمل على هذا المشروع. ${errText(t)}` }, 400);
+      if (!t.ok) {
+        // 401/403 = الرمز مرفوض فعلاً؛ غير ذلك (انتهاء مهلة 544، 5xx، انقطاع) = قاعدة المحل لا تستجيب وليس الرمز هو الخلل
+        if (t.status === 401 || t.status === 403) return json({ error: 'token_rejected', message: `الرمز مرفوض من Supabase. ${errText(t)}` }, 400);
+        return json({ error: 'cloud_unreachable', message: `قاعدة بيانات هذا المحل لا تستجيب الآن (وليس الرمز هو المشكلة غالباً). أعد تشغيل المشروع (Restart project) من لوحة Supabase ثم أعد المحاولة. ${errText(t)}` }, 400);
+      }
       const { error } = await sb.from('shop_cloud_secrets').upsert({ uid, project_ref: ref, access_token: token, updated_at: new Date().toISOString() });
       if (error) return json({ error: 'store_failed' }, 500);
       return json({ ok: true, ref });
