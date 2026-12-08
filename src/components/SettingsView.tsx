@@ -105,7 +105,6 @@ import { useUpdateInfo } from '../utils/appUpdates';
 import { LocalBackupSection } from './LocalBackup';
 import PermissionSubsetEditor from './PermissionSubsetEditor';
 
-const AdminPanel = React.lazy(() => import('./AdminPanel'));
 
 const COMMON_CURRENCIES = [
   { code: 'د.ع', name: 'دينار عراقي (IQD)' },
@@ -989,17 +988,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
   return (
     <div className="space-y-6 w-full">
-      {isAdmin && (
-        <Suspense fallback={
-          <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-6 text-center text-emerald-400 font-bold flex items-center justify-center gap-2 shadow-lg">
-            <RefreshCw className="w-5 h-5 animate-spin" />
-            <span>جاري تحميل لوحة تحكم الإدارة العليا بأمان...</span>
-          </div>
-        }>
-          <AdminPanel />
-        </Suspense>
-      )}
-
       {/* بطاقة الحساب السحابي */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-xl border border-slate-800 p-5 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
