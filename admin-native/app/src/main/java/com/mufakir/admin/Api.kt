@@ -10,12 +10,12 @@ class ApiError(message: String, val code: Int = 0) : Exception(message)
 
 /** كل عمليات الإدارة تمر عبر دالة الخادم shop-cloud-admin بمفتاح الإدارة فقط (لا كتابة مباشرة على القاعدة). */
 object Api {
-    private const val ENDPOINT = "https://obodoxxzolgcwvzkkoua.supabase.co/functions/v1/shop-cloud-admin"
+    private const val BASE = "https://obodoxxzolgcwvzkkoua.supabase.co/functions/v1/"
 
-    suspend fun call(key: String, action: String, build: JSONObject.() -> Unit = {}): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun call(key: String, action: String, fn: String = "shop-cloud-admin", build: JSONObject.() -> Unit = {}): JSONObject = withContext(Dispatchers.IO) {
         val body = JSONObject().put("key", key).put("action", action)
         body.build()
-        val c = URL(ENDPOINT).openConnection() as HttpURLConnection
+        val c = URL(BASE + fn).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 15000

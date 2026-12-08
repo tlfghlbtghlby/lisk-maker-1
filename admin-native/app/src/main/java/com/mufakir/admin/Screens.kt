@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -67,15 +68,17 @@ fun AdminApp(activity: FragmentActivity) {
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var creating by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var tools by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
     val k = key
     when {
         k == null -> KeyScreen(onSaved = { Vault.save(activity, it); key = it })
+        tools -> ToolsScreen(k, onBack = { tools = false })
         settings -> SettingsScreen(activity, onBack = { settings = false }, onForget = { Vault.clear(activity); key = null; settings = false })
         selected != null -> ClientScreen(k, selected!!, onBack = { selected = null }, onChanged = { reloadTick++ })
         else -> ClientsScreen(
             k, reloadTick,
-            onOpen = { selected = it }, onCreate = { creating = true }, onSettings = { settings = true },
+            onOpen = { selected = it }, onCreate = { creating = true }, onSettings = { settings = true }, onTools = { tools = true },
             onBadKey = { Vault.clear(activity); key = null },
         )
     }
@@ -144,7 +147,7 @@ private fun statusOf(c: JSONObject): Pair<String, Boolean> {
 }
 
 @Composable
-fun ClientsScreen(key: String, tick: Int, onOpen: (JSONObject) -> Unit, onCreate: () -> Unit, onSettings: () -> Unit, onBadKey: () -> Unit) {
+fun ClientsScreen(key: String, tick: Int, onOpen: (JSONObject) -> Unit, onCreate: () -> Unit, onSettings: () -> Unit, onTools: () -> Unit, onBadKey: () -> Unit) {
     var list by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -165,6 +168,7 @@ fun ClientsScreen(key: String, tick: Int, onOpen: (JSONObject) -> Unit, onCreate
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("الحسابات (${list.size})", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { local++ }) { Icon(Icons.Filled.Refresh, "تحديث") }
+                IconButton(onClick = onTools) { Icon(Icons.Filled.Build, "أدوات الإدارة") }
                 IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "الإعدادات") }
             }
             OutlinedTextField(q, { q = it }, placeholder = { Text("بحث بالاسم أو المتجر") }, singleLine = true, modifier = Modifier.fillMaxWidth())
