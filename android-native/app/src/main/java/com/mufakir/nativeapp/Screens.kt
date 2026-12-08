@@ -129,6 +129,14 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
     LaunchedEffect(perms) { if (!tabOk(tab)) tab = 0; if (!subOk(sub)) sub = null }
     val who = if (role == Roles.SUPERVISOR) Roles.label(role) + ": " + Roles.supervisorName(rset, supId) else Roles.label(role)
     androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
+    // زر الرجوع: من أي تبويب إلى الرئيسية، ومن الرئيسية «اضغط مرة أخرى للخروج»
+    androidx.activity.compose.BackHandler(enabled = sub == null && tab != 0) { tab = 0 }
+    var lastBack by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler(enabled = sub == null && tab == 0) {
+        val now = System.currentTimeMillis()
+        if (now - lastBack < 2000) (ctx as? android.app.Activity)?.finish()
+        else { lastBack = now; android.widget.Toast.makeText(ctx, "اضغط مرة أخرى للخروج من التطبيق", android.widget.Toast.LENGTH_SHORT).show() }
+    }
     LaunchedEffect(session.uid, reload) {
         loading = true; loadErr = null
         val cache = PendingSales.cacheFile(ctx, session.uid)
