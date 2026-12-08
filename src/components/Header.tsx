@@ -1,5 +1,5 @@
 import { getExpiryAlerts } from '../utils/expiryAlerts';
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   ShoppingBag, 
@@ -71,6 +71,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
   const todayProfitTotal = todayInvoices.reduce((sum, inv) => sum + inv.netProfit, 0);
 
   const totalMarketDebt = customers.reduce((sum, cust) => sum + Math.max(0, cust.totalDebt), 0);
+  const [showExpiry, setShowExpiry] = useState(false);
   const lowStockCount = products.filter((p) => p.stock <= p.minStock).length;
   const expiryAlerts = settings.enableProductExpiry === true ? getExpiryAlerts(products, Number((settings as any).expiryWarnDays) || 30) : [];
   const expiredCount = expiryAlerts.filter((a) => a.days < 0).length;
@@ -389,11 +390,32 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
 
           {/* تنبيه المواد التي قاربت أو انتهت صلاحيتها */}
           {expiryAlerts.length > 0 && (
-            <div data-testid="expiry-alert-chip" className="bg-orange-950/50 border border-orange-800/60 rounded-lg px-3 py-1.5 flex items-center gap-2 text-orange-200 shrink-0 whitespace-nowrap">
+            <button type="button" onClick={() => setShowExpiry(true)} data-testid="expiry-alert-chip" className="bg-orange-950/50 border border-orange-800/60 rounded-lg px-3 py-1.5 flex items-center gap-2 text-orange-200 shrink-0 whitespace-nowrap cursor-pointer hover:bg-orange-900/60">
               <AlertTriangle className="w-3.5 h-3.5 text-orange-400 shrink-0" />
               <span className="text-xs font-bold">
                 {expiredCount > 0 ? `${expiredCount} منتهية الصلاحية` : ''}{expiredCount > 0 && expiryAlerts.length - expiredCount > 0 ? ' · ' : ''}{expiryAlerts.length - expiredCount > 0 ? `${expiryAlerts.length - expiredCount} قاربت على الانتهاء` : ''}
               </span>
+            </button>
+          )}
+          {showExpiry && (
+            <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4" onClick={() => setShowExpiry(false)}>
+              <div className="bg-white text-slate-900 rounded-xl w-full max-w-lg max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()} dir="rtl">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
+                  <h3 className="font-bold text-sm">المواد المنتهية والقريبة من الانتهاء ({expiryAlerts.length})</h3>
+                  <button type="button" onClick={() => setShowExpiry(false)} className="text-slate-500 hover:text-slate-900 text-lg leading-none cursor-pointer">×</button>
+                </div>
+                <div className="overflow-auto divide-y divide-slate-100">
+                  {expiryAlerts.map(a => (
+                    <div key={a.product.id} className="flex items-center justify-between gap-3 px-4 py-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-bold truncate">{a.product.name}</div>
+                        <div className="text-slate-500">الانتهاء: {a.expiryDate} · الكمية: {a.qty}</div>
+                      </div>
+                      <span className={`shrink-0 font-bold ${a.days < 0 ? 'text-rose-600' : 'text-orange-600'}`}>{a.days < 0 ? `منتهية منذ ${-a.days} يوم` : a.days === 0 ? 'تنتهي اليوم' : `باقي ${a.days} يوم`}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 

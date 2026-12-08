@@ -228,7 +228,15 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
             <div className="relative">
               <div className="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2 bg-white">
                 <Search className="w-3.5 h-3.5 text-slate-400" />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="أضف مادة: ابحث بالاسم أو الباركود" className="flex-1 py-1.5 text-xs bg-transparent focus:outline-none" />
+                <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  const q = search.trim().toLowerCase();
+                  if (!q) return;
+                  const exact = products.find(p => (p.code || '').toLowerCase() === q || (p.extraCodes || []).some((b: string) => String(b).toLowerCase() === q));
+                  const pick = exact || (hits.length === 1 ? hits[0] : null);
+                  if (pick) addProduct(pick);
+                }} placeholder="أضف مادة: ابحث بالاسم أو الباركود" className="flex-1 py-1.5 text-xs bg-transparent focus:outline-none" />
               </div>
               {hits.length > 0 && (
                 <div className="absolute z-10 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-auto">
