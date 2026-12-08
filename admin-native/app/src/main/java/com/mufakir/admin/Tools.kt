@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +47,7 @@ fun ToolsScreen(key: String, onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, null) }
             Text("أدوات الإدارة", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
+        AlertsCard(key)
         CloudPushCard(key)
         AiLimitsCard(key)
     }
@@ -189,5 +191,61 @@ private fun AiLimitsCard(key: String) {
             }
         }) { Text(if (busy) "…" else "حفظ الحدود") }
         msg?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error) }
+    }
+}
+
+private fun ago(iso: String): String {
+    val t = Dates.parseIso(iso)
+    if (t <= 0) return ""
+    val m = (System.currentTimeMillis() - t) / 60000
+    return when {
+        m < 60 -> "منذ ${maxOf(m, 1)} دقيقة"
+        m < 1440 -> "منذ ${m / 60} ساعة"
+        else -> "منذ ${m / 1440} يوم"
+    }
+}
+
+/** تحذيرات السحابات التي لم تردّ على الفحص اليومي (تختفي تلقائياً عند أول رد ناجح). */
+suspend fun loadAlerts(key: String): List<JSONObject> {
+    val a = Api.call(key, "alerts_list").optJSONArray("alerts") ?: return emptyList()
+    return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+}
+
+@Composable
+fun AlertsBanner(key: String, tick: Int, onClick: () -> Unit) {
+    var alerts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    LaunchedEffect(tick) { alerts = try { loadAlerts(key) } catch (e: ApiError) { emptyList() } }
+    if (alerts.isEmpty()) return
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF4A1A1A)),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("⚠ ${alerts.size} سحابة لا ترد", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+            Text(alerts.joinToString("، ") { it.optString("store") }, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun AlertsCard(key: String) {
+    var alerts by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) { try { alerts = loadAlerts(key); err = null } catch (e: ApiError) { err = e.message } }
+    ToolCard("⚠ تحذيرات السحابات") {
+        Text("يفحص الخادم سحابات المحلات يومياً، ويحفظ هنا ما لم يردّ فقط. يختفي التحذير تلقائياً عند أول رد ناجح.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        val a = alerts
+        if (a != null && a.isEmpty()) Text("✓ كل السحابات تردّ.", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        a?.forEach {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(it.optString("store"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                Text("لا ترد ${ago(it.optString("first_failed_at"))} · فشل ${it.optInt("fail_count", 1)} مرة", fontSize = 12.sp)
+                Text(it.optString("last_error").take(120), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        OutlinedButton(onClick = { tick++ }, modifier = Modifier.fillMaxWidth()) { Text("تحديث") }
     }
 }

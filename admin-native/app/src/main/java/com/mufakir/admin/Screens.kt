@@ -185,6 +185,7 @@ fun ClientsScreen(key: String, tick: Int, onOpen: (JSONObject) -> Unit, onCreate
             }
             OutlinedTextField(q, { q = it }, placeholder = { Text("بحث بالاسم أو المتجر") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
+            AlertsBanner(key, tick + local, onClick = onTools)
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (loading && list.isEmpty()) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             val shown = list.filter {
