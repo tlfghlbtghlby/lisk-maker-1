@@ -3,6 +3,7 @@ import ShopCloudAdmin from './ShopCloudAdmin';
 import ShopCredsAdmin from './ShopCredsAdmin';
 import { TIMER_FEATURES, cleanTimers, type FeatureTimers } from '../utils/featureTimers';
 import ShopCloudPush from './ShopCloudPush';
+import ShopCloudAlerts from './ShopCloudAlerts';
 import AppReleaseBox from './AppReleaseBox';
 import { shopAdminCall, getAdminKey } from '../utils/shopCloudPush';
 import { setShopCloudCfg, makeShopClient, probeShopCloud } from '../utils/shopCloud';
@@ -803,7 +804,8 @@ export const AdminPanel: React.FC = () => {
           </div>
         </div>
 
-        <ShopCloudPush />
+        <ShopCloudAlerts />
+      <ShopCloudPush />
         <AppReleaseBox />
 
         <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-800/40">

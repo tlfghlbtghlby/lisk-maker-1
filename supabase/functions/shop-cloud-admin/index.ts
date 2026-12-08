@@ -324,6 +324,11 @@ Deno.serve(async (req) => {
       });
     }
     // ---- إصدارات التطبيق (يظهر للزبائن زر التحديث إذا كان إصدارهم أقل) ----
+    if (action === 'alerts_list') {
+      // تحذيرات سحابات المحلات التي لم تردّ على الفحص اليومي (تُغلق تلقائياً عند أول رد ناجح)
+      const { data } = await sb.from('shop_cloud_alerts').select('uid,store,first_failed_at,last_failed_at,fail_count,last_error').is('resolved_at', null).order('first_failed_at', { ascending: true });
+      return json({ ok: true, alerts: data || [] });
+    }
     if (action === 'get_release') {
       const { data } = await sb.from('system_settings').select('latest_version,update_url_android,update_url_windows,update_message,min_required_version,changelog').eq('id', 'global_config').maybeSingle();
       return json({ ok: true, release: data || null });
