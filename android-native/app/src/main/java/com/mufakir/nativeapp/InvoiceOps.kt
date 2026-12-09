@@ -131,7 +131,7 @@ object InvoiceOps {
         // ---- الختم ----
         val secret = st.optString("invoiceSecret")
         val seal = if (secret.isNotEmpty()) {
-            val h = Cloud.sha256Hex(listOf(secret, old.optString("invoiceNumber"), Math.round(total * 100), old.optString("date"), old.optString("customerName"), newItems.length()).joinToString("|")).substring(0, 12).uppercase()
+            val h = StoreRepo.sha256Hex(listOf(secret, old.optString("invoiceNumber"), Math.round(total * 100), old.optString("date"), old.optString("customerName"), newItems.length()).joinToString("|")).substring(0, 12).uppercase()
             h.substring(0, 4) + "-" + h.substring(4, 8) + "-" + h.substring(8, 12)
         } else old.optString("seal")
 

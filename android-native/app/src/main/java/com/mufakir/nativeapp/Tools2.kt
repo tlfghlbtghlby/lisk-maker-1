@@ -276,7 +276,7 @@ object Labels {
             val barH = Math.max(ptH * 0.2f, ptH - y - priceH - textH * 1.6f - pad * 0.6f)
             Code128.draw(c, code, pad, y, ptW - 2 * pad, barH, ink); y += barH
             txt.textSize = textH; c.drawText(code, ptW / 2f, y + textH * 1.1f, txt); y += textH * 1.4f
-            if (showPrice) { txt.textSize = priceH; txt.isFakeBoldText = true; c.drawText(money(p.price) + " " + cur, ptW / 2f, y + priceH * 0.95f, txt); txt.isFakeBoldText = false }
+            if (showPrice) { txt.textSize = priceH; txt.isFakeBoldText = true; c.drawText(mny(p.price) + " " + cur, ptW / 2f, y + priceH * 0.95f, txt); txt.isFakeBoldText = false }
             doc.finishPage(page)
         }
         val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
@@ -316,7 +316,7 @@ fun LabelsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (n > 0) cs.primaryContainer else cs.surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, fontSize = 13.sp, color = cs.onSurface, maxLines = 2)
-                        Text((p.code.ifEmpty { "بلا باركود (يُستعمل معرّف المادة)" }) + " · " + money(p.price), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                        Text((p.code.ifEmpty { "بلا باركود (يُستعمل معرّف المادة)" }) + " · " + mny(p.price), fontSize = 11.sp, color = cs.onSurfaceVariant)
                     }
                     TextButton(onClick = { if (n > 0) copies[p.id] = n - 1 }) { Text("−", fontSize = 18.sp) }
                     Text(n.toString(), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(26.dp))

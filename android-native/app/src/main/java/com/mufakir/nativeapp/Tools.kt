@@ -50,7 +50,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal fun money(v: Double): String = java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v))
+internal fun mny(v: Double): String = java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v))
 
 @Composable
 internal fun ToolHeader(title: String, onBack: () -> Unit) {
@@ -109,9 +109,9 @@ object Aging {
     }
 
     fun message(store: String, r: AgingRow, cur: String): String {
-        val sb = StringBuilder("السلام عليكم ${r.c.name}،\nنذكّركم بأن عليكم مبلغاً مستحقاً قدره ${money(r.total)} $cur")
+        val sb = StringBuilder("السلام عليكم ${r.c.name}،\nنذكّركم بأن عليكم مبلغاً مستحقاً قدره ${mny(r.total)} $cur")
         if (store.isNotBlank()) sb.append(" لدى $store")
-        if (r.overdue > 0.0001) sb.append("\nمنه ${money(r.overdue)} $cur تجاوز موعد الاستحقاق.")
+        if (r.overdue > 0.0001) sb.append("\nمنه ${mny(r.overdue)} $cur تجاوز موعد الاستحقاق.")
         sb.append("\nنرجو التفضّل بالتسديد في أقرب وقت. شكراً لتعاملكم.")
         return sb.toString()
     }
@@ -134,7 +134,7 @@ fun AgingScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit) {
             Aging.LABELS.forEachIndexed { i, l ->
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(cs.surface).padding(8.dp)) {
                     Text(l, fontSize = 10.sp, color = cs.onSurfaceVariant)
-                    Text(money(totals[i]), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (i >= 2) cs.error else cs.onSurface)
+                    Text(mny(totals[i]), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (i >= 2) cs.error else cs.onSurface)
                 }
             }
         }
@@ -150,11 +150,11 @@ fun AgingScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(r.c.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface, maxLines = 1)
-                            Text("أقدم مبلغ منذ ${r.oldest} يوم" + (if (r.overdue > 0.0001) " · متأخر ${money(r.overdue)} (${r.overdueDays} يوم)" else ""), fontSize = 11.sp, color = if (r.overdue > 0.0001) cs.error else cs.onSurfaceVariant)
+                            Text("أقدم مبلغ منذ ${r.oldest} يوم" + (if (r.overdue > 0.0001) " · متأخر ${mny(r.overdue)} (${r.overdueDays} يوم)" else ""), fontSize = 11.sp, color = if (r.overdue > 0.0001) cs.error else cs.onSurfaceVariant)
                         }
-                        Text(money(r.total), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.error)
+                        Text(mny(r.total), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.error)
                     }
-                    Text((0..3).filter { r.buckets[it] > 0.0001 }.joinToString("  ·  ") { Aging.LABELS[it] + ": " + money(r.buckets[it]) }, fontSize = 11.sp, color = cs.onSurfaceVariant)
+                    Text((0..3).filter { r.buckets[it] > 0.0001 }.joinToString("  ·  ") { Aging.LABELS[it] + ": " + mny(r.buckets[it]) }, fontSize = 11.sp, color = cs.onSurfaceVariant)
                     Row {
                         TextButton(onClick = {
                             val ph = Aging.waPhone(r.c.phone)
@@ -206,7 +206,7 @@ fun ExpiryScreen(sm: StoreSummary?, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface, maxLines = 2)
-                        Text("ينتهي " + p.expiry + " · المخزون " + money(p.stock), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                        Text("ينتهي " + p.expiry + " · المخزون " + mny(p.stock), fontSize = 11.sp, color = cs.onSurfaceVariant)
                     }
                     Text(if (d < 0) "منتهية منذ ${-d} يوم" else if (d == 0) "تنتهي اليوم" else "باقي $d يوم", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (d < 0) cs.error else if (d <= warn) cs.tertiary else cs.onSurface)
                 }
@@ -227,11 +227,11 @@ object Stocktake {
             val cur = p.optDouble("stock", 0.0)
             if (Math.abs(cur - c) < 1e-9) continue
             p.put("stock", Math.max(0.0, c)).put("updatedAt", iso); tx.touch("products", p)
-            n++; net += c - cur; if (names.size < 3) names.add(p.optString("name") + " " + money(cur) + "←" + money(c))
+            n++; net += c - cur; if (names.size < 3) names.add(p.optString("name") + " " + mny(cur) + "←" + mny(c))
         }
         if (n == 0) return 0
         tx.commit()
-        Audit.log(s, "جرد مخزون", "$n مادة · صافي الفرق ${money(net)}" + if (names.isNotEmpty()) " · " + names.joinToString(" | ") else "")
+        Audit.log(s, "جرد مخزون", "$n مادة · صافي الفرق ${mny(net)}" + if (names.isNotEmpty()) " · " + names.joinToString(" | ") else "")
         return n
     }
 }
@@ -266,7 +266,7 @@ fun StocktakeScreen(session: Session, items: List<Prod>, onBack: () -> Unit, onC
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, fontSize = 13.sp, color = cs.onSurface, maxLines = 2)
-                        Text("بالنظام: " + money(p.stock) + (if (d != null && Math.abs(d - p.stock) > 1e-9) "  ·  الفرق: " + (if (d - p.stock > 0) "+" else "") + money(d - p.stock) else ""), fontSize = 11.sp,
+                        Text("بالنظام: " + mny(p.stock) + (if (d != null && Math.abs(d - p.stock) > 1e-9) "  ·  الفرق: " + (if (d - p.stock > 0) "+" else "") + mny(d - p.stock) else ""), fontSize = 11.sp,
                             color = if (d != null && Math.abs(d - p.stock) > 1e-9) cs.error else cs.onSurfaceVariant)
                     }
                     OutlinedTextField(v, { x -> counts[p.id] = x }, singleLine = true, placeholder = { Text("المعدود") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.width(100.dp))
