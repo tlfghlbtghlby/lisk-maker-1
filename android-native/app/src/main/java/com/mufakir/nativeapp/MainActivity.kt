@@ -47,7 +47,11 @@ class MainActivity : FragmentActivity() {
                     LaunchedEffect(session?.uid) {
                         val u = session?.uid ?: return@LaunchedEffect
                         while (true) {
-                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Features.refresh(applicationContext, u) }
+                            val cur = session
+                            val ns = if (cur == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Features.refreshSession(applicationContext, cur) }
+                            val ok = ns != null
+                            // إعداد السحابة (مثل نظام التغييرات) يُطبَّق فوراً دون خروج ودخول
+                            if (ns != null && ns.cloud != session?.cloud) { SessionStore.save(applicationContext, ns); session = ns }
                             featTick++
                             kotlinx.coroutines.delay(if (ok) 5 * 60_000L else 60_000L)
                         }

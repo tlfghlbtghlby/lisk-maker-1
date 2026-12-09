@@ -87,6 +87,23 @@ object Features {
         else -> null
     }
 
+    /**
+     * يجلب الحساب ويحدّث الميزات، ويرجع الجلسة بإعداد السحابة الجديد (مثل تفعيل نظام التغييرات) إن تغيّر.
+     * يرجع null إن تعذّر الجلب (دون إنترنت) فتبقى الجلسة كما هي.
+     */
+    suspend fun refreshSession(ctx: Context, s: Session): Session? = try {
+        val u = Cloud.getOwnAccount(s.uid, s.pwHash)
+        if (u == null) null else {
+            save(ctx, s.uid, u)
+            val cc = u.optJSONObject("cloud")
+            val priv = if (cc != null && cc.optBoolean("enabled", false) && cc.optString("url").isNotEmpty() && cc.optString("anonKey").isNotEmpty())
+                CloudCfg(cc.getString("url").trimEnd('/'), cc.getString("anonKey"), cc.optBoolean("delta", false)) else null
+            // حساب يلزمه سحابة خاصة ولم يعد لها إعداد صالح: لا نترك الجهاز يتحول إلى السحابة الرئيسية، نُبقي الإعداد الحالي
+            if (u.optBoolean("requiresCloud", false) && priv == null) s
+            else if (priv == s.cloud) s else s.copy(cloud = priv)
+        }
+    } catch (e: Exception) { null }
+
     /** جلب الحساب من السحابة وحفظه محلياً (يفشل بصمت دون إنترنت فتبقى النسخة المحفوظة). */
     suspend fun refresh(ctx: Context, uid: String): Boolean = try {
         val u = Cloud.getOwnAccount(uid, SessionStore.load(ctx)?.pwHash ?: "")
