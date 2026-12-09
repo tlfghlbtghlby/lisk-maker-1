@@ -38,7 +38,7 @@ object Cloud {
             c.connectTimeout = 15000
             c.readTimeout = 25000
             c.setRequestProperty("apikey", cfg.key)
-            c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             c.setRequestProperty("Accept", "application/json")
             val code = c.responseCode
             val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -62,7 +62,7 @@ object Cloud {
         val c = URL(cfg.url + "/rest/v1/documents?collection=eq.${enc(collection)}&id=lt.${enc(idLessThan)}").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "DELETE"; c.connectTimeout = 15000; c.readTimeout = 30000
-            c.setRequestProperty("apikey", cfg.key); c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("apikey", cfg.key); c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             val code = c.responseCode
             if (code !in 200..299) throw CloudException("HTTP $code")
         } finally { c.disconnect() }
@@ -75,7 +75,7 @@ object Cloud {
             c.connectTimeout = 15000
             c.readTimeout = 25000
             c.setRequestProperty("apikey", cfg.key)
-            c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             val code = c.responseCode
             if (code !in 200..299) throw CloudException("HTTP $code")
         } finally { c.disconnect() }
@@ -110,7 +110,7 @@ object Cloud {
         val c = URL(cfg.url + "/rest/v1/rpc/" + fn).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"; c.connectTimeout = 15000; c.readTimeout = 30000; c.doOutput = true
-            c.setRequestProperty("apikey", cfg.key); c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("apikey", cfg.key); c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -161,7 +161,7 @@ object Cloud {
             c.readTimeout = 30000
             c.doOutput = true
             c.setRequestProperty("apikey", cfg.key)
-            c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal")
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
@@ -278,6 +278,7 @@ data class Session(
 object SessionStore {
     private const val P = "mufakir_session"
     fun save(ctx: Context, s: Session) {
+        ShopTokens.setOwner(s)
         ctx.getSharedPreferences(P, 0).edit()
             .putString("uid", s.uid).putString("role", s.role)
             .putString("name", s.displayName).putString("store", s.storeName)
@@ -298,9 +299,9 @@ object SessionStore {
             sp.getBoolean("shon", true),
             sp.getBoolean("plus", false),
             pwHash = sp.getString("pwh", "") ?: "",
-        )
+        ).also { ShopTokens.setOwner(it) }
     }
-    fun clear(ctx: Context) { ctx.getSharedPreferences(P, 0).edit().clear().apply() }
+    fun clear(ctx: Context) { ShopTokens.setOwner(null); ctx.getSharedPreferences(P, 0).edit().clear().apply() }
 }
 
 object Auth {
