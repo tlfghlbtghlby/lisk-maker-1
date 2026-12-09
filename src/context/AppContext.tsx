@@ -1280,7 +1280,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const u = subUserRef.current;
         if (!u || u.role === 'admin') return;
         if (isSubscriptionExpired(u)) { await expireSessionRef.current('trial_expired'); return; }
-        if (typeof navigator !== 'undefined' && navigator.onLine && Date.now() - lastRemote > 15 * 1000) {
+        if (typeof navigator !== 'undefined' && navigator.onLine && Date.now() - lastRemote > 5 * 60 * 1000) {
           lastRemote = Date.now();
           const st = await fetchAccountStatus(u.uid);
           if (!st) return;
@@ -1304,7 +1304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     check();
-    const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') check(); }, 20 * 1000);
+    const timer = setInterval(check, 30 * 1000);
     const onWake = () => { lastRemote = 0; check(); };
     window.addEventListener('online', onWake);
     document.addEventListener('visibilitychange', onWake);
