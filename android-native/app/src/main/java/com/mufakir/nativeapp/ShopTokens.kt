@@ -17,12 +17,15 @@ object ShopTokens {
     private var tokUrl: String = ""
     private var failUntil = 0L
 
-    fun setOwner(s: Session?) = synchronized(this) {
-        val nu = s?.uid ?: ""
-        if (nu != uid) { tok = null; failUntil = 0L }
-        uid = nu
-        pwHash = s?.pwHash ?: ""
-        if (s == null) { tok = null }
+    fun setOwner(s: Session?) {
+        synchronized(this) {
+            val nu = s?.uid ?: ""
+            if (nu != uid) { tok = null; failUntil = 0L }
+            uid = nu
+            pwHash = s?.pwHash ?: ""
+            if (s == null) { tok = null }
+            Unit
+        }
     }
 
     /** قيمة Authorization (بدون "Bearer ") لهذا الاتصال: رمز المحل إن توفر وإلا المفتاح العام. تُستدعى من خيوط الشبكة. */
