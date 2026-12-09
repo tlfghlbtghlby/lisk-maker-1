@@ -89,7 +89,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
     var cUrl by remember { mutableStateOf(cloud0?.optString("url") ?: "") }
     var cKey by remember { mutableStateOf(cloud0?.optString("anonKey") ?: "") }
     var cOn by remember { mutableStateOf(cloud0?.optBoolean("enabled", false) ?: false) }
-    var cDelta by remember { mutableStateOf(cloud0?.optBoolean("delta", false) ?: false) }
+    var cDelta by remember { mutableStateOf(if (cloud0 != null) cloud0.optBoolean("delta", false) else c.optBoolean("deltaPlanned", true)) }
     var token by remember { mutableStateOf("") }
     var sbEmail by remember { mutableStateOf("") }
     var playEmail by remember { mutableStateOf("") }
@@ -189,16 +189,30 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
                         tj.put(k, o)
                     }
                     fields.put("featureTimers", tj)
-                    if (cUrl.isNotBlank()) fields.put("cloud", JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", cDelta))
+                    if (cUrl.isNotBlank()) fields.put("cloud", JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", if (cloud0 == null) false else cDelta))
                     else if (cloud0 != null) fields.put("cloud", JSONObject.NULL)
                     Api.call(key, "client_update") {
                         put("uid", uid); put("fields", fields)
                         if (newPass.isNotEmpty()) put("newPassword", newPass)
                     }
                     if (token.isNotBlank()) Api.call(key, "save_token") { put("uid", uid); put("accessToken", token.trim()) }
+                    var deltaNote = ""
+                    // حساب جديد بلا سحابة سابقة: نظام التغييرات يُفعَّل بعد التأكد من جاهزية قاعدة المحل (رفع التعديلات ثم فحصها)
+                    if (cloud0 == null && cUrl.isNotBlank() && cDelta && cOn) {
+                        if (token.isBlank()) deltaNote = " — حُفظت السحابة بدون نظام التغييرات: أدخل الرمز وأعد الحفظ ليُفعَّل."
+                        else {
+                            try { Api.call(key, "apply") { put("uid", uid) } } catch (e: ApiError) { }
+                            val t = Api.call(key, "shop_test") { put("uid", uid) }
+                            if (t.optBoolean("ok") && t.optBoolean("deltaReady")) {
+                                fields.put("cloud", JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", true))
+                                Api.call(key, "client_update") { put("uid", uid); put("fields", fields) }
+                                deltaNote = " — نظام التغييرات مفعّل ✅"
+                            } else deltaNote = " — قاعدة المحل ليست جاهزة لنظام التغييرات بعد (لم يُفعَّل)."
+                        }
+                    }
                     newPass = ""
                     onChanged()
-                    "تم الحفظ ✅"
+                    "تم الحفظ ✅" + deltaNote
                 }
             },
         ) { Text(if (busy) "جارٍ الحفظ…" else "حفظ التعديلات") }
@@ -208,6 +222,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
             OutlinedTextField(cKey, { cKey = it }, label = { Text("مفتاح السحابة (anon)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             SecretField(token, { token = it }, "رمز السحابة (Access Token)")
             Row(verticalAlignment = Alignment.CenterVertically) { Text("السحابة مفعّلة", Modifier.weight(1f)); Switch(cOn, { cOn = it }) }
+            if (cloud0 == null) Row(verticalAlignment = Alignment.CenterVertically) { Text("نظام التغييرات (مُوصى به للحسابات الجديدة)", Modifier.weight(1f)); Switch(cDelta, { cDelta = it }) }
             Text("احفظ التعديلات أولاً ليُحفظ الرابط، ثم يُتحقق من الرمز ويُحفظ على الخادم.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 run {

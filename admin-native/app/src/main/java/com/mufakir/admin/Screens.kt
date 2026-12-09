@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.Checkbox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -222,6 +223,7 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
     var store by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var delta by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -235,6 +237,10 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
                 OutlinedTextField(store, { store = it }, label = { Text("اسم المتجر") }, singleLine = true)
                 OutlinedTextField(name, { name = it }, label = { Text("اسم صاحب الحساب") }, singleLine = true)
                 OutlinedTextField(phone, { phone = it }, label = { Text("الهاتف") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(delta, { delta = it })
+                    Text("تفعيل نظام التغييرات (مُوصى به)", fontSize = 13.sp)
+                }
                 err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
         },
@@ -245,7 +251,7 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
                     try {
                         Api.call(key, "client_create") {
                             put("username", username.trim()); put("password", password)
-                            put("storeName", store.trim()); put("displayName", name.trim()); put("phone", phone.trim())
+                            put("storeName", store.trim()); put("displayName", name.trim()); put("phone", phone.trim()); put("delta", delta)
                         }
                         onCreated()
                     } catch (e: ApiError) { err = e.message }

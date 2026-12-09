@@ -104,6 +104,7 @@ fun CloudOpsSection(key: String, uid: String, delta: Boolean, enabled: Boolean, 
     var info by remember { mutableStateOf("") }
     var extra by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf("") }
+    var forceMsg by remember { mutableStateOf("") }
     ToolCard("فحص السحابة ونظام التغييرات") {
         Text("احفظ التعديلات أولاً (رابط السحابة ومفتاحها وتفعيلها) ثم استخدم الأزرار هنا.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(enabled = !r.busy, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -148,24 +149,36 @@ fun CloudOpsSection(key: String, uid: String, delta: Boolean, enabled: Boolean, 
     }
     if (confirm.isNotEmpty()) {
         val copy = confirm == "copy"
+        val force = confirm == "force"
+        // لا يمكن الضغط على «متابعة» إلا بعد 3 ثوانٍ من ظهور النافذة (للانتباه قبل عملية قد تمحو بيانات)
+        var left by remember(confirm) { mutableStateOf(3) }
+        LaunchedEffect(confirm) { while (left > 0) { kotlinx.coroutines.delay(1000); left-- } }
         AlertDialog(
             onDismissRequest = { confirm = "" },
-            title = { Text(if (copy) "نسخ بيانات المحل" else "حذف الصفوف الزائدة") },
-            text = { Text(if (copy) "يُنسخ مستند المحل من السحابة الرئيسية إلى سحابته الخاصة ويُتحقق من التطابق." else "تُحذف من سحابة المحل صفوف التغييرات غير الموجودة في الأصل، ثم أعد الترحيل للتحقق.") },
+            title = { Text(if (force) "⚠ تأكيد الكتابة فوق بيانات المحل" else if (copy) "نسخ بيانات المحل" else "حذف الصفوف الزائدة") },
+            text = {
+                Text(
+                    if (force) forceMsg + "\n\nالمتابعة تكتب نسخة السحابة الرئيسية فوق ما في سحابة المحل وقد تمحو مبيعات أحدث. هل أنت متأكد؟"
+                    else if (copy) "يُنسخ مستند المحل من السحابة الرئيسية إلى سحابته الخاصة ويُتحقق من التطابق.\n\nتنبيه: إن كان في سحابة المحل بيانات أحدث فستُفحص أولاً وتُطلب منك موافقة إضافية، ولا يعمل الزر أصلاً على محل مفعّل عليه نظام التغييرات."
+                    else "تُحذف من سحابة المحل صفوف التغييرات غير الموجودة في الأصل، ثم أعد الترحيل للتحقق.",
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = left == 0, onClick = {
+                    val mode = confirm
                     confirm = ""
                     r.go {
-                        if (copy) {
-                            val j = Api.call(key, "shop_migrate") { put("uid", uid) }
-                            info = (if (j.optBoolean("ok")) "✅ " else "❌ ") + j.s("message")
+                        if (mode == "copy" || mode == "force") {
+                            val j = Api.call(key, "shop_migrate") { put("uid", uid); if (mode == "force") put("force", true) }
+                            if (j.optBoolean("needForce")) { forceMsg = j.s("message"); info = "⚠ " + j.s("message"); confirm = "force" }
+                            else info = (if (j.optBoolean("ok")) "✅ " else "❌ ") + j.s("message")
                         } else {
                             val j = Api.call(key, "delta_cleanup") { put("uid", uid) }
                             extra = false; info = (if (j.optBoolean("ok")) "✅ " else "❌ ") + j.s("message")
                         }
                         null
                     }
-                }) { Text("متابعة") }
+                }) { Text(if (left > 0) "متابعة ($left)" else "متابعة") }
             },
             dismissButton = { TextButton(onClick = { confirm = "" }) { Text("إلغاء") } },
         )
