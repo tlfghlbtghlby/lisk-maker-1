@@ -108,6 +108,45 @@ export async function getOwnAccount(uid: string): Promise<any | null> {
   return getDocumentStrict('users', uid);
 }
 
+// ===== جلسات الأجهزة عبر دالة الخادم session-api (بدل الوصول المباشر لجدول documents) =====
+type SessRes<T> = { data: T; error: { message: string } | null };
+async function sessionCall(op: string, extra: Record<string, any>): Promise<{ ok: boolean; status: number; j: any } | null> {
+  try {
+    const sess: any = getActiveLocalSession();
+    if (!sess?.uid || !isPasswordHash(sess.passwordHash)) return null;
+    const res = await fetch(`${supabaseUrl}/functions/v1/session-api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ op, uid: sess.uid, passwordHash: sess.passwordHash, ...extra }),
+    });
+    const j = await res.json().catch(() => ({}));
+    return { ok: res.ok && j?.ok === true, status: res.status, j };
+  } catch { return null; }
+}
+export async function sessGet(id: string): Promise<SessRes<any | null>> {
+  const r = await sessionCall('get', { id });
+  if (r) return r.ok ? { data: r.j.data ?? null, error: null } : { data: null, error: { message: String(r.j?.message || r.j?.error || 'failed') } };
+  const { data, error } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', id).maybeSingle();
+  return { data: data ? (data as any).data : null, error: error as any };
+}
+export async function sessList(uid: string): Promise<SessRes<{ id: string; data: any }[]>> {
+  const r = await sessionCall('list', {});
+  if (r) return r.ok ? { data: r.j.rows || [], error: null } : { data: [], error: { message: String(r.j?.message || r.j?.error || 'failed') } };
+  const { data, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+  return { data: (data as any) || [], error: error as any };
+}
+export async function sessUpsert(id: string, doc: any): Promise<{ error: { message: string } | null }> {
+  const r = await sessionCall('upsert', { id, doc });
+  if (r) return r.ok ? { error: null } : { error: { message: String(r.j?.message || r.j?.error || 'failed') } };
+  const { error } = await supabase.from('documents').upsert({ collection: 'sessions', id, data: doc, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
+  return { error: error as any };
+}
+export async function sessDelete(id: string): Promise<void> {
+  const r = await sessionCall('delete', { id });
+  if (r?.ok) return;
+  if (!r) { try { await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', id); } catch { /* ignore */ } }
+}
+
 /** إعداد سحابة المحل العامة (لصفحة فاحص الأسعار) من الخادم؛ undefined = تعذر الوصول للدالة. */
 export async function getShopCloudPublic(uid: string): Promise<{ url: string; anonKey: string; enabled: boolean; delta?: boolean } | null | undefined> {
   try {
