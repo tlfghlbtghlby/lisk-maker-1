@@ -57,6 +57,17 @@ object Cloud {
     }
 
     /** حذف وثيقة. */
+    /** حذف صفوف مجموعة معرّفاتها أصغر من قيمة (للقيود القديمة: المعرّف يبدأ بتاريخ ISO). */
+    suspend fun deleteWhere(cfg: CloudCfg, collection: String, idLessThan: String) = withContext(Dispatchers.IO) {
+        val c = URL(cfg.url + "/rest/v1/documents?collection=eq.${enc(collection)}&id=lt.${enc(idLessThan)}").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "DELETE"; c.connectTimeout = 15000; c.readTimeout = 30000
+            c.setRequestProperty("apikey", cfg.key); c.setRequestProperty("Authorization", "Bearer " + cfg.key)
+            val code = c.responseCode
+            if (code !in 200..299) throw CloudException("HTTP $code")
+        } finally { c.disconnect() }
+    }
+
     suspend fun deleteDoc(cfg: CloudCfg, collection: String, id: String) = withContext(Dispatchers.IO) {
         val c = URL(cfg.url + "/rest/v1/documents?collection=eq.${enc(collection)}&id=eq.${enc(id)}").openConnection() as HttpURLConnection
         try {
@@ -444,7 +455,9 @@ object StoreRepo {
         if (cfg.delta) {
             // سحابة بنظام التغييرات: كل مادة صف مستقل r_products
             val o = (if (id != null) Cloud.getDoc(cfg, "r_products", id) else null) ?: JSONObject().put("id", newId)
+            val before = priceSig(o)
             apply(o, f)
+            if (id != null) auditPrices(s, o, before)
             Cloud.upsertDoc(cfg, "r_products", newId, o)
             return newId
         }
@@ -456,10 +469,21 @@ object StoreRepo {
             val o = arr.optJSONObject(i)
             if (o != null && o.optString("id") == id) { target = o; break }
         }
+        val isNew = target == null
         if (target == null) { target = JSONObject().put("id", newId); arr.put(target) }
+        val before = priceSig(target)
         apply(target, f)
+        if (!isNew) auditPrices(s, target, before)
         Cloud.upsertDoc(cfg, "stores", docId, doc)
         return newId
+    }
+
+    private fun priceSig(o: JSONObject) = listOf("costPrice", "retailPrice", "wholesalePrice", "superWholesalePrice", "specialPrice").map { o.optDouble(it, 0.0) }
+    private fun auditPrices(s: Session, o: JSONObject, before: List<Double>) {
+        val names = listOf("التكلفة", "المفرد", "الجملة", "جملة الجملة", "الخاص")
+        val after = priceSig(o)
+        val ch = names.indices.filter { Math.abs(before[it] - after[it]) > 0.0001 }.map { names[it] + " " + before[it].toLong() + "←" + after[it].toLong() }
+        if (ch.isNotEmpty()) Audit.log(s, "تغيير أسعار مادة", o.optString("name") + " · " + ch.joinToString(" | "))
     }
 
     private suspend fun guardDelta(cfg: CloudCfg) {

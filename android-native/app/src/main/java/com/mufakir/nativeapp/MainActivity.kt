@@ -30,6 +30,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Audit.init(this)
         locked = AppLock.enabled(this) && SessionStore.load(this) != null
         setContent {
             var theme by remember { mutableStateOf(Prefs.loadTheme(this)) }

@@ -164,6 +164,7 @@ object Ops {
             .put("amount", total).put("date", iso).put("notes", listOf(label, notes.trim()).filter { it.isNotEmpty() }.joinToString(" — "))
             .put("receiptNumber", rec).put("allocations", al))
         tx.commit()
+        Audit.log(s, "تسديد عدة قوائم", customer.name + " · " + total.toLong() + " · " + allocs.joinToString(",") { it.first.number })
         val st = tx.settings(); val cu = cur(st)
         val body = listOf(Tg.head(s, "💵 <b>تسديد دين</b>"), "👤 الزبون: ${Tg.e(customer.name)}", "المبلغ المسدَّد: <b>${fm(total)} $cu</b>",
             "المتبقي عليه: <b>${fm(c.optDouble("totalDebt", 0.0))} $cu</b>", "📝 ${Tg.e(label)}", "🧾 سند: <code>$rec</code>").joinToString("\n")
@@ -191,6 +192,7 @@ object Ops {
             tx.touch("invoices", inv)
         }
         tx.commit()
+        Audit.log(s, "إلغاء سند تسديد", (p.optString("customerName")) + " · " + amount.toLong() + " · " + p.optString("receiptNumber"))
     }
 
     /** دين يدوي: يزيد دين الزبون ويُسجَّل في إعدادات المتجر كما في تطبيق الويب. */
@@ -227,6 +229,7 @@ object Ops {
         if (c != null) { custDebt(c, -e.optDouble("amount", 0.0), isoNow()); tx.touch("customers", c) }
         st.put("customerDebtEntries", na); tx.settingsChanged()
         tx.commit()
+        Audit.log(s, "حذف دين يدوي", e.optString("customerName") + " · " + e.optDouble("amount", 0.0).toLong() + " · " + e.optString("receiptNumber"))
     }
 
     /** تعديل كميات المخزن (حجز/إلغاء حجز). */
@@ -315,6 +318,7 @@ object Ops {
             .put("isPartiallyReturned", !all).put("updatedAt", iso)
         tx.touch("invoices", inv)
         tx.commit()
+        Audit.log(s, "إرجاع فاتورة", inv.optString("invoiceNumber") + " · " + inv.optString("customerName", "بلا زبون").ifEmpty { "بلا زبون" } + " · " + refundTotal.toLong() + (if (reason.isNotBlank()) " · " + reason else ""))
         val st = tx.settings(); val cu = cur(st)
         val body = listOf(Tg.head(s, "↩️ <b>إرجاع من قائمة</b>"), "🧾 القائمة: <code>${Tg.e(inv.optString("invoiceNumber"))}</code>",
             "المبلغ المُرجَع: <b>${fm(refundTotal)} $cu</b>", "📝 السبب: ${Tg.e(reason.ifBlank { "غير مذكور" })}").joinToString("\n")

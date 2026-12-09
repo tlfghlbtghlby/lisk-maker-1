@@ -219,6 +219,7 @@ object ShiftRepo {
         if (notes.isNotBlank()) sh.put("notes", notes.trim())
         tx.touch("shifts", sh)
         tx.commit()
+        Audit.log(s, "إغلاق شفت", "فتحه " + sh.optJSONObject("openedBy")?.optString("name").orEmpty().ifEmpty { "—" } + (if (notes.isNotBlank()) " · " + notes.trim() else ""))
         ShiftPrefs.set(ctx, s.uid, null)
         val cu = settings.optString("currency", "د.ع").ifEmpty { "د.ع" }
         val incProfit = settings.optJSONObject("telegram")?.optBoolean("includeProfit", true) != false

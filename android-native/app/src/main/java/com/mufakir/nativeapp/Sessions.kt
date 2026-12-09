@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -147,6 +149,18 @@ object SessionRepo {
     }
 
     /** إنهاء جلسة جهاز آخر: نضع علامة إنهاء فيلتقطها ذلك الجهاز ويخرج. */
+    /** تسمية جهاز وتعيينه (أو إلغاؤه) جهازاً رئيسياً للمدير؛ تُحفظ في إعدادات المحل فتظهر في الويب والأندرويد. */
+    suspend fun saveDeviceLabel(s: Session, deviceId: String, name: String, slot: String, setMain: Boolean?): Pair<JSONObject, JSONObject> {
+        val tx = Tx(s).init()
+        val st = tx.settings()
+        val labels = st.optJSONObject("deviceLabels") ?: JSONObject().also { st.put("deviceLabels", it) }
+        if (name.isEmpty()) labels.remove(deviceId) else labels.put(deviceId, name)
+        val mains = st.optJSONObject("mainDevices") ?: JSONObject().also { st.put("mainDevices", it) }
+        if (setMain == true) mains.put(slot, deviceId) else if (setMain == false && mains.optString(slot) == deviceId) mains.remove(slot)
+        tx.settingsChanged(); tx.commit()
+        return JSONObject(labels.toString()) to JSONObject(mains.toString())
+    }
+
     suspend fun terminate(s: Session, doc: JSONObject) {
         val id = doc.optString("id")
         val cur = Cloud.getDoc(CloudCfg.MAIN, "sessions", id) ?: return
@@ -172,7 +186,7 @@ fun SessionHeartbeat(session: Session, activeShiftId: String?, who: String, role
 }
 
 @Composable
-fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, onLogout: () -> Unit) {
+fun SessionsScreen(session: Session, summary: StoreSummary?, isAdmin: Boolean, canTerminate: Boolean, onBack: () -> Unit, onLogout: () -> Unit, onChanged: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -182,6 +196,18 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
     var confirm by remember { mutableStateOf<JSONObject?>(null) }
     var tick by remember { mutableStateOf(0) }
     val myId = SessionRepo.docId(ctx, session)
+    var labels by remember(summary) { mutableStateOf(summary?.settingsRaw?.optJSONObject("deviceLabels") ?: JSONObject()) }
+    var mains by remember(summary) { mutableStateOf(summary?.settingsRaw?.optJSONObject("mainDevices") ?: JSONObject()) }
+    var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var nameDraft by remember { mutableStateOf("") }
+    fun slotOf(d: JSONObject) = if (d.optString("platform") == "android") "android" else "web"
+    fun labelOf(d: JSONObject): String? {
+        val id = d.optString("deviceId")
+        val n = labels.optString(id, "").trim()
+        val main = mains.optString("web") == id || mains.optString("android") == id
+        if (n.isEmpty() && !main) return null
+        return (n.ifEmpty { "جهاز المدير" }) + if (main) " ★" else ""
+    }
 
     LaunchedEffect(tick) {
         while (true) {
@@ -209,7 +235,7 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
             val mine = d.optString("id") == myId
             Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(if (mine) cs.primaryContainer else cs.surface).padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(d.optString("deviceName"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (mine) cs.onPrimaryContainer else cs.onSurface)
+                    Text(labelOf(d) ?: d.optString("deviceName"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (mine) cs.onPrimaryContainer else cs.onSurface)
                     if (mine) Text("هذا الجهاز", fontSize = 11.sp, color = cs.primary, fontWeight = FontWeight.Bold)
                 }
                 Text(SessionRepo.platformLabel(d.optString("platform")) + " — " + listOf(d.optString("os"), d.optString("browser")).filter { it.isNotEmpty() }.joinToString(" — "), fontSize = 12.sp, color = cs.onSurfaceVariant)
@@ -220,6 +246,10 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     color = if (online) cs.primary else cs.onSurfaceVariant,
                 )
+                if (isAdmin) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { editing = d; nameDraft = labels.optString(d.optString("deviceId"), "") }, shape = RoundedCornerShape(12.dp)) { Text("تسمية الجهاز / الجهاز الرئيسي") }
+                }
                 if (mine || canTerminate) {
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(onClick = { confirm = d }, shape = RoundedCornerShape(12.dp)) { Text(if (mine) "تسجيل الخروج من هذا الجهاز" else "إنهاء جلسة هذا الجهاز") }
@@ -227,6 +257,42 @@ fun SessionsScreen(session: Session, canTerminate: Boolean, onBack: () -> Unit, 
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+    editing?.let { d ->
+        val devId = d.optString("deviceId")
+        val isMain = mains.optString(slotOf(d)) == devId
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("اسم الجهاز") },
+            text = {
+                Column {
+                    OutlinedTextField(value = nameDraft, onValueChange = { nameDraft = it }, singleLine = true, label = { Text("مثل: كاشير 1، هاتف المدير") })
+                    Spacer(Modifier.height(8.dp))
+                    Text(if (isMain) "هذا الجهاز هو الجهاز الرئيسي للمدير (" + (if (slotOf(d) == "android") "أندرويد" else "ويب/ويندوز") + ")." else "يمكنك جعله الجهاز الرئيسي للمدير ضمن نوعه.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = nameDraft.trim(); editing = null
+                    scope.launch {
+                        try { val r = SessionRepo.saveDeviceLabel(session, devId, name, slotOf(d), null); labels = r.first; mains = r.second; onChanged(); msg = "تم الحفظ." }
+                        catch (e: Exception) { msg = "تعذر الحفظ. تحقق من الإنترنت." }
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val name = nameDraft.trim(); editing = null
+                        scope.launch {
+                            try { val r = SessionRepo.saveDeviceLabel(session, devId, name, slotOf(d), !isMain); labels = r.first; mains = r.second; onChanged(); msg = "تم الحفظ." }
+                            catch (e: Exception) { msg = "تعذر الحفظ. تحقق من الإنترنت." }
+                        }
+                    }) { Text(if (isMain) "إلغاء كونه رئيسياً" else "اجعله رئيسياً") }
+                    TextButton(onClick = { editing = null }) { Text("إلغاء") }
+                }
+            },
+        )
     }
     confirm?.let { d ->
         val mine = d.optString("id") == myId
