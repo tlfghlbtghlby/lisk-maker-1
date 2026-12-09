@@ -33,9 +33,8 @@ Deno.serve(async (req) => {
     if (action === 'shop') {
       const rec = await getUser(uid);
       const cc = rec?.cloud;
-      // SHOP_KEY_PUBLIC=false: لا يُسلَّم مفتاح سحابة المحل لأحد (فاحص الأسعار الجديد يمرّ عبر checker-proxy). يُفعَّل بعد تحديث النسخ المنصّبة.
-      const hideKey = Deno.env.get('SHOP_KEY_PUBLIC') === 'false';
-      const cloud = cc && cc.enabled === true && cc.url && cc.anonKey ? { enabled: true, url: String(cc.url), anonKey: hideKey ? '' : String(cc.anonKey), delta: cc.delta === true } : null;
+      // مفتاح سحابة المحل لا يُسلَّم لأحد: فاحص الأسعار يمرّ عبر checker-proxy.
+      const cloud = cc && cc.enabled === true && cc.url && cc.anonKey ? { enabled: true, url: String(cc.url), anonKey: '', delta: cc.delta === true } : null;
       return json({ ok: true, cloud });
     }
     if (action === 'own') {
