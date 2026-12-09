@@ -68,6 +68,7 @@ fun InvoiceEditDialog(session: Session, iv: Inv, onDone: () -> Unit, onClose: ()
         title = { Text("تعديل — " + iv.number.takeLast(9), fontSize = 14.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (iv.returned > 0 || iv.status == "partially_returned") Text("تنبيه: في القائمة إرجاع سابق. التعديل يحسب القائمة من الكميات الأصلية (كما في الويب) وتُسجَّل الإرجاعات السابقة كأنها لم تحدث، فراجع المدفوع بعد الحفظ.", fontSize = 11.sp, color = cs.error)
                 Text("اجعل الكمية 0 لحذف السطر. المخزن ودين الزبون ومجاميع الشفت تُعدَّل تلقائياً.", fontSize = 11.sp, color = cs.onSurfaceVariant)
                 iv.items.forEach { it ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

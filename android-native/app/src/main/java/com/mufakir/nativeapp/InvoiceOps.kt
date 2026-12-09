@@ -40,10 +40,12 @@ object InvoiceOps {
         val old = tx.find("invoices", invoiceId) ?: throw CloudException("القائمة غير موجودة.")
         if (old.optString("status") == "returned") throw CloudException("هذه القائمة مُرجَعة بالكامل ولا يمكن تعديلها.")
         val oldItems = old.optJSONArray("items") ?: JSONArray()
+        val byIdx0 = lines.associateBy { it.idx }
         for (i in 0 until oldItems.length()) {
             val it = oldItems.optJSONObject(i) ?: continue
-            if (it.optDouble("returnedQuantity", 0.0) > 0) throw CloudException("هذه القائمة فيها إرجاع جزئي؛ عدّلها من تطبيق الويب.")
-            if (serialsOf(it).isNotEmpty()) throw CloudException("القائمة تحتوي مواد بأرقام تسلسلية؛ عدّلها من تطبيق الويب.")
+            val nq = byIdx0[i]?.qty ?: 0.0
+            if (serialsOf(it).isNotEmpty() && Math.abs(nq - it.optDouble("quantity", 0.0)) > 1e-9)
+                throw CloudException("لا يمكن تغيير كمية مادة بأرقام تسلسلية (${it.optString("productName", it.optString("name"))}). احذف القائمة أو استعمل الإرجاع.")
         }
         val byIdx = lines.associateBy { it.idx }
         val keep = (0 until oldItems.length()).filter { (byIdx[it]?.qty ?: 0.0) > 0 }
