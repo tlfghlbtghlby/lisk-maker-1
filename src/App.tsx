@@ -45,7 +45,11 @@ import { AuthView } from './components/AuthView';
 import { SplashScreen } from './components/SplashScreen';
 import { CustomerPriceChecker } from './components/CustomerPriceChecker';
 import { Product, Invoice } from './types';
+import { verifyPassword } from './utils/passwordHash';
 import { Boxes, FileText, Users, BarChart3, Settings, ArrowRight, Clock, Briefcase, Tag } from 'lucide-react';
+
+// بصمة PBKDF2 لرمز فتح البرنامج من صفحة فاحص الأسعار (لا تُخزَّن كلمة السر نفسها في الكود)
+const OPEN_APP_HASH = 'pbkdf2$210000$/16f3zgF6cb/8GLet9g9PA==$AwLRqEDMdH4AH/vjwkqs7zwRHiYKPJe1rBV+XNeAhZ8=';
 
 const MainContent: React.FC = () => {
   const { 
@@ -601,9 +605,9 @@ export default function App() {
     storeId = 'store_user_azarstore';
   }
 
-  const handleVerifyPassword = (e: React.FormEvent) => {
+  const handleVerifyPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (enteredPass.trim() === '8188671219qmzpal10@') {
+    if (await verifyPassword(enteredPass.trim(), OPEN_APP_HASH)) {
       localStorage.setItem('is_admin_mode', 'true');
       setIsAdminMode(true);
       setShowPasswordModal(false);
