@@ -2,7 +2,7 @@ import { featureTimerOk } from '../utils/featureTimers';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
-import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired } from '../utils/shopCloud';
+import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired, clearShopTokens } from '../utils/shopCloud';
 import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
 import { 
   Product, 
@@ -1344,6 +1344,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const prevUid = currentUser?.uid;
     // إزالة سجل جلسة هذا الجهاز من السحابة حتى لا يظهر كجلسة مفتوحة
     try { if (prevUid) await sessDelete(currentSessionId); } catch (e) {}
+    try { clearShopTokens(); } catch (e) {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
