@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DeviceSession } from '../types';
-import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen, supportsDelta, versionLabel } from '../utils/deviceSession';
+import { DEVICE_PLATFORMS, PLATFORM_LABELS, platformOf, isSessionOnline, formatLastSeen, supportsDelta, versionLabel, deviceLabelOf } from '../utils/deviceSession';
 
 interface ActiveSessionsModalProps {
   isOpen: boolean;
@@ -42,7 +42,8 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
     shifts,
     activeShift,
     isCloudConnected,
-    hasPermission
+    hasPermission,
+    settings
   } = useApp();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -234,7 +235,7 @@ export const ActiveSessionsModal: React.FC<ActiveSessionsModalProps> = ({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-black text-xs sm:text-sm text-slate-900">
-                          {session.deviceName}
+                          {deviceLabelOf(settings as any, (session as any).deviceId) || session.deviceName}
                         </span>
                         {isCurrent && (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">

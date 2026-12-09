@@ -76,6 +76,7 @@ import { ExportBackupModal } from './ExportBackupModal';
 import { readBackupFileText } from '../utils/backupFile';
 import { InvoiceArchiveModal } from './InvoiceArchiveModal';
 import { AuditLogCard } from './AuditLogCard';
+import { DeviceNamesCard } from './DeviceNamesCard';
 import { WipeProductsModal } from './WipeProductsModal';
 import { ModernInvoiceHeader } from './ModernInvoiceHeader';
 import { resizeImageFile } from '../utils/imageResize';
@@ -2936,6 +2937,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               </div>
             </div>
           </div>
+
+          <DeviceNamesCard />
 
           {/* 1. إدارة المشرفين المتعددين (Supervisors) */}
           <div className="bg-white dark:bg-[#0b1728] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4 transition-colors">

@@ -181,3 +181,15 @@ export const detectSystemInfo = (): DetectedSystemInfo => {
     location,
   };
 };
+
+/** اسم الجهاز كما سمّاه المدير (مع علامة الجهاز الرئيسي)، أو null إن لم يُسمَّ */
+export const deviceLabelOf = (
+  settings: { deviceLabels?: Record<string, string>; mainDevices?: { web?: string; android?: string } } | null | undefined,
+  deviceId: string | undefined | null,
+): string | null => {
+  if (!deviceId) return null;
+  const name = settings?.deviceLabels?.[deviceId]?.trim();
+  const main = settings?.mainDevices?.web === deviceId || settings?.mainDevices?.android === deviceId;
+  if (!name && !main) return null;
+  return (name || 'جهاز المدير') + (main ? ' ★' : '');
+};

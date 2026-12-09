@@ -880,6 +880,10 @@ export interface StoreSettings {
   employeePermissions?: Partial<RolePermissions>;
   supervisorPermissions?: Partial<RolePermissions>;
   defaultSessionOnLaunch?: SessionRole;
+  /** تسميات الأجهزة التي يضعها المدير (معرّف الجهاز ← اسم، مثل «كاشير 1») */
+  deviceLabels?: Record<string, string>;
+  /** الجهاز الرئيسي للمدير: واحد للويب/ويندوز وواحد للأندرويد */
+  mainDevices?: { web?: string; android?: string };
   enableSalesReps?: boolean;
   salesReps?: SalesRep[];
   defaultShowRepOnInvoice?: boolean;
