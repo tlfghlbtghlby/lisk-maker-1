@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { ADMIN_EMAIL } from './types';
 import { shopClientFor, shopDeltaFor, shopCloudBlocked, setShopCloudRequired, setShopCloudCfg } from './utils/shopCloud';
-import { deltaPull, deltaPush } from './utils/deltaSync';
+import { deltaPull, deltaPush, deltaReset } from './utils/deltaSync';
 import { hashPassword, verifyPassword, isPasswordHash } from './utils/passwordHash';
 
 import { supabaseUrl, supabaseAnonKey } from './supabaseConfig';
@@ -14,6 +14,17 @@ export let lastCloudError = '';
 const isTransientErr = (e: any) => /57014|statement timeout|timeout|timed out|fetch|network|502|503|504/i.test(`${e?.code || ''} ${e?.message || ''}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const selfHealed = new Set<string>();
+/** هل في هذا المتصفح نسخة محلية من المواد/القوائم؟ */
+function hasLocalStore(): boolean {
+  try {
+    return ['cached_pos_products', 'cached_pos_invoices', 'cached_pos_customers'].some((k) => {
+      const v = localStorage.getItem(k);
+      return !!v && v !== '[]' && v !== 'null';
+    });
+  } catch { return true; }
+}
+
 // دالة لجلب وثيقة محددة من السحابة (تُرجع null عند الخطأ أو عدم الوجود)
 export async function getDocument(collectionName: string, docId: string) {
   if (shopCloudBlocked(collectionName, docId)) return null; // حساب يلزمه سحابة خاصة ولم تُفعَّل: لا نقرأ من الرئيسية
@@ -23,7 +34,13 @@ export async function getDocument(collectionName: string, docId: string) {
     // مزامنة بالتغييرات فقط: وثيقة جزئية بما تغيّر منذ آخر مؤشر (أو null قبل ترحيل المحل ليعمل المسار القديم)
     for (let i = 0; i < 3; i++) {
       try {
-        const r = await deltaPull(dcl, docId);
+        let r = await deltaPull(dcl, docId);
+        // علاج ذاتي: إن لم يرجع أي سجل وهذا الجهاز لا يحمل نسخة محلية فمؤشر/سجل القراءة المحفوظ قديم؛ نصفّره ونقرأ من الصفر مرة واحدة
+        if (!r.empty && !selfHealed.has(docId) && !hasLocalStore() && r.doc && !['products', 'customers', 'invoices'].some((k) => Array.isArray(r.doc[k]) && r.doc[k].length)) {
+          selfHealed.add(docId);
+          deltaReset(docId);
+          r = await deltaPull(dcl, docId);
+        }
         if (!r.empty) { lastCloudError = ''; return r.doc; }
         break; // لا صفوف بعد: نقرأ الوثيقة القديمة أدناه (قبل الترحيل)
       } catch (err: any) {
