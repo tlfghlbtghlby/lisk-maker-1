@@ -11,6 +11,30 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+// ---- تشفير الأسرار المخزّنة (AES-256-GCM). المفتاح SHOP_SECRETS_KEY سرّ في الدوال وليس في القاعدة.
+// القيمة المشفّرة تبدأ بـ enc:v1: ؛ ما سواها يُقرأ كما هو (نص قديم) فيستمر العمل أثناء الانتقال.
+const SK = Deno.env.get('SHOP_SECRETS_KEY') || '';
+let _ck: CryptoKey | null = null;
+const b64e = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function ck(): Promise<CryptoKey> {
+  if (!_ck) _ck = await crypto.subtle.importKey('raw', b64d(SK), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return _ck;
+}
+async function enc(v: string): Promise<string> {
+  if (!SK || !v || v.startsWith('enc:v1:')) return v;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await ck(), new TextEncoder().encode(v)));
+  return 'enc:v1:' + b64e(iv) + '.' + b64e(ct);
+}
+async function dec(v: unknown): Promise<string> {
+  const s = String(v ?? '');
+  if (!s.startsWith('enc:v1:')) return s;
+  if (!SK) throw new Error('missing_secrets_key');
+  const [i, c] = s.slice(7).split('.');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(i) }, await ck(), b64d(c)));
+}
 const LEGACY_ADMIN = 'admin_master_001';
 const ADMIN_UID = 'user_tlfghlbtghlby@gmail.com';
 const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
@@ -85,17 +109,18 @@ Deno.serve(async (req) => {
     if (body?.op === 'status') return json({ ok: true, provisioned: !!cr });
 
     if (cr) {
-      const s = await signIn(url, anon, (cr as any).email, (cr as any).password);
+      const s = await signIn(url, anon, (cr as any).email, await dec((cr as any).password));
       if (s) return json({ ok: true, session: s });
     }
     // أول مرة (أو تعذّر الدخول): نُنشئ/نُصلح الحساب التقني ثم ندخل
     const { data: sec } = await sb.from('shop_cloud_secrets').select('access_token,project_ref').eq('uid', uid).maybeSingle();
-    if (!sec?.access_token) return json({ error: 'no_token', message: 'لا يوجد رمز إدارة محفوظ لسحابة هذا المحل.' }, 409);
+    const secTok = sec?.access_token ? await dec(sec.access_token) : '';
+    if (!secTok) return json({ error: 'no_token', message: 'لا يوجد رمز إدارة محفوظ لسحابة هذا المحل.' }, 409);
     const email = cr ? (cr as any).email : `shop-${ref}@mufakir-pos.example.com`;
     const password = randPass();
-    const ok = await provisionUser(url, ref, (sec as any).access_token, email, password);
+    const ok = await provisionUser(url, ref, secTok, email, password);
     if (!ok) return json({ error: 'provision_failed' }, 502);
-    await sb.from('shop_auth_creds').upsert({ uid, email, password, updated_at: new Date().toISOString() });
+    await sb.from('shop_auth_creds').upsert({ uid, email, password: await enc(password), updated_at: new Date().toISOString() });
     const s = await signIn(url, anon, email, password);
     if (!s) return json({ error: 'signin_failed' }, 502);
     return json({ ok: true, session: s });

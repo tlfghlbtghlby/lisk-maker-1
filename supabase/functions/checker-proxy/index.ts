@@ -12,6 +12,30 @@ const cors = {
 };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+// ---- تشفير الأسرار المخزّنة (AES-256-GCM). المفتاح SHOP_SECRETS_KEY سرّ في الدوال وليس في القاعدة.
+// القيمة المشفّرة تبدأ بـ enc:v1: ؛ ما سواها يُقرأ كما هو (نص قديم) فيستمر العمل أثناء الانتقال.
+const SK = Deno.env.get('SHOP_SECRETS_KEY') || '';
+let _ck: CryptoKey | null = null;
+const b64e = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function ck(): Promise<CryptoKey> {
+  if (!_ck) _ck = await crypto.subtle.importKey('raw', b64d(SK), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return _ck;
+}
+async function enc(v: string): Promise<string> {
+  if (!SK || !v || v.startsWith('enc:v1:')) return v;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await ck(), new TextEncoder().encode(v)));
+  return 'enc:v1:' + b64e(iv) + '.' + b64e(ct);
+}
+async function dec(v: unknown): Promise<string> {
+  const s = String(v ?? '');
+  if (!s.startsWith('enc:v1:')) return s;
+  if (!SK) throw new Error('missing_secrets_key');
+  const [i, c] = s.slice(7).split('.');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(i) }, await ck(), b64d(c)));
+}
+
 const RPC_ALLOW = new Set(['submit_reservation', 'lookup_customer_code']);
 const SETTINGS_KEYS = [
   'storeName', 'enableCustomerPriceChecker', 'tgImageMap', 'checkerPlus', 'enableCheckerPlus', 'checkerShowCategories',
@@ -28,11 +52,30 @@ async function userRec(bare: string): Promise<any | null> {
   const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', 'user_' + bare).maybeSingle();
   return data ? (data as any).data : null;
 }
-function shopClient(rec: any) {
+const svcKeyCache = new Map<string, string>();
+/** مفتاح الخدمة لمشروع المحل عبر رمز الإدارة المحفوظ (لا يتأثر بسياسة authenticated). null إن تعذّر. */
+async function shopServiceKey(bare: string, ref: string): Promise<string | null> {
+  const hit = svcKeyCache.get(ref);
+  if (hit) return hit;
+  try {
+    const { data } = await sb.from('shop_cloud_secrets').select('access_token').eq('uid', 'user_' + bare).maybeSingle();
+    const token = await dec((data as any)?.access_token);
+    if (!token) return null;
+    const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const arr: any[] = await r.json();
+    const k = (arr.find((x) => x.name === 'service_role') || arr.find((x) => x.type === 'secret'))?.api_key;
+    if (k) svcKeyCache.set(ref, k);
+    return k || null;
+  } catch { return null; }
+}
+async function shopClient(rec: any, bare: string) {
   const c = rec?.cloud;
   const url = String(c?.url || '').trim().replace(/\/+$/, '');
-  const key = String(c?.anonKey || '').trim();
-  if (c?.enabled === true && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) && key.length >= 20) {
+  const anon = String(c?.anonKey || '').trim();
+  const m = /^https:\/\/([a-z0-9-]+)\.supabase\.co$/i.exec(url);
+  if (c?.enabled === true && m && anon.length >= 20) {
+    const key = (await shopServiceKey(bare, m[1])) || anon;
     return createClient(url, key, { auth: { persistSession: false } });
   }
   return null;
@@ -49,7 +92,7 @@ Deno.serve(async (req) => {
   if (!bare) return json({ error: 'bad_input' }, 400);
   try {
     const rec = await userRec(bare);
-    const cl = shopClient(rec) || sb; // محل بلا سحابة خاصة: وثيقته في الرئيسية (تُقرأ بمفتاح الخدمة)
+    const cl = (await shopClient(rec, bare)) || sb; // محل بلا سحابة خاصة: وثيقته في الرئيسية (تُقرأ بمفتاح الخدمة)
 
     if (action === 'doc') {
       const ids = Array.from(new Set([`store_${bare}`, `store_user_${bare}`, bare, `user_${bare}`]));

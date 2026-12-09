@@ -17,6 +17,30 @@ const cors = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+// ---- تشفير الأسرار المخزّنة (AES-256-GCM). المفتاح SHOP_SECRETS_KEY سرّ في الدوال وليس في القاعدة.
+// القيمة المشفّرة تبدأ بـ enc:v1: ؛ ما سواها يُقرأ كما هو (نص قديم) فيستمر العمل أثناء الانتقال.
+const SK = Deno.env.get('SHOP_SECRETS_KEY') || '';
+let _ck: CryptoKey | null = null;
+const b64e = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function ck(): Promise<CryptoKey> {
+  if (!_ck) _ck = await crypto.subtle.importKey('raw', b64d(SK), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return _ck;
+}
+async function enc(v: string): Promise<string> {
+  if (!SK || !v || v.startsWith('enc:v1:')) return v;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await ck(), new TextEncoder().encode(v)));
+  return 'enc:v1:' + b64e(iv) + '.' + b64e(ct);
+}
+async function dec(v: unknown): Promise<string> {
+  const s = String(v ?? '');
+  if (!s.startsWith('enc:v1:')) return s;
+  if (!SK) throw new Error('missing_secrets_key');
+  const [i, c] = s.slice(7).split('.');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(i) }, await ck(), b64d(c)));
+}
+
 function safeEqual(a: string, b: string): boolean {
   const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
   let d = x.length ^ y.length;
@@ -175,11 +199,32 @@ export function buildDeltaRows(payload: any): { collection: string; id: string; 
   return rows;
 }
 
-function shopClientOf(user: any): { cl: any; cfg: any } | null {
+const svcKeyCache = new Map<string, string>();
+/** مفتاح service_role لمشروع المحل عبر رمز الإدارة المحفوظ (يُخزَّن في ذاكرة النسخة). null إن تعذّر. */
+async function shopServiceKey(uid: string, ref: string): Promise<string | null> {
+  const hit = svcKeyCache.get(ref);
+  if (hit) return hit;
+  try {
+    const { data } = await sb.from('shop_cloud_secrets').select('access_token').eq('uid', uid).maybeSingle();
+    const token = await dec((data as any)?.access_token);
+    if (!token) return null;
+    const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const arr: any[] = await r.json();
+    const k = (arr.find((x) => x.name === 'service_role') || arr.find((x) => x.type === 'secret'))?.api_key;
+    if (k) svcKeyCache.set(ref, k);
+    return k || null;
+  } catch { return null; }
+}
+
+// عميل سحابة المحل للإدارة: بمفتاح الخدمة إن أمكن (لا يتأثر بسياسة authenticated)، وإلا بالمفتاح العام كما كان
+async function shopClientOf(user: any, uid: string): Promise<{ cl: any; cfg: any } | null> {
   const c = user?.cloud;
   if (!c || !c.url || !c.anonKey) return null;
-  if (!refOf(String(c.url))) return null;
-  return { cl: createClient(String(c.url).replace(/\/+$/, ''), String(c.anonKey), { auth: { persistSession: false } }), cfg: c };
+  const ref = refOf(String(c.url));
+  if (!ref) return null;
+  const key = (await shopServiceKey(uid, ref)) || String(c.anonKey);
+  return { cl: createClient(String(c.url).replace(/\/+$/, ''), key, { auth: { persistSession: false } }), cfg: c };
 }
 
 async function readShopStoreDoc(cl: any, uid: string): Promise<any> {
@@ -251,7 +296,7 @@ Deno.serve(async (req) => {
         if (t.status === 401 || t.status === 403) return json({ error: 'token_rejected', message: `الرمز مرفوض من Supabase. ${errText(t)}` }, 400);
         return json({ error: 'cloud_unreachable', message: `قاعدة بيانات هذا المحل لا تستجيب الآن (وليس الرمز هو المشكلة غالباً). أعد تشغيل المشروع (Restart project) من لوحة Supabase ثم أعد المحاولة. ${errText(t)}` }, 400);
       }
-      const { error } = await sb.from('shop_cloud_secrets').upsert({ uid, project_ref: ref, access_token: token, updated_at: new Date().toISOString() });
+      const { error } = await sb.from('shop_cloud_secrets').upsert({ uid, project_ref: ref, access_token: await enc(token), updated_at: new Date().toISOString() });
       if (error) return json({ error: 'store_failed' }, 500);
       return json({ ok: true, ref });
     }
@@ -260,7 +305,7 @@ Deno.serve(async (req) => {
       // يُرجع الرمز المحفوظ للمدير فقط (بعد التحقق من مفتاح الإدارة أعلاه) ليُعرض في خانة الرمز
       const uid = String(body?.uid || '').slice(0, 120);
       const { data } = await sb.from('shop_cloud_secrets').select('access_token,project_ref').eq('uid', uid).maybeSingle();
-      return json({ ok: true, accessToken: data?.access_token || '', ref: data?.project_ref || '' });
+      return json({ ok: true, accessToken: await dec(data?.access_token), ref: data?.project_ref || '' });
     }
 
     if (action === 'save_creds' || action === 'get_creds') {
@@ -269,11 +314,11 @@ Deno.serve(async (req) => {
       if (!uid) return json({ error: 'bad_input' }, 400);
       if (action === 'get_creds') {
         const { data } = await sb.from('shop_admin_creds').select('supabase_email,play_email,supabase_password').eq('uid', uid).maybeSingle();
-        return json({ ok: true, supabaseEmail: data?.supabase_email || '', playEmail: data?.play_email || '', supabasePassword: data?.supabase_password || '' });
+        return json({ ok: true, supabaseEmail: data?.supabase_email || '', playEmail: data?.play_email || '', supabasePassword: await dec(data?.supabase_password) });
       }
       const cut = (v: unknown) => String(v ?? '').slice(0, 300);
       const { error } = await sb.from('shop_admin_creds').upsert({
-        uid, supabase_email: cut(body?.supabaseEmail), play_email: cut(body?.playEmail), supabase_password: cut(body?.supabasePassword), updated_at: new Date().toISOString(),
+        uid, supabase_email: cut(body?.supabaseEmail), play_email: cut(body?.playEmail), supabase_password: await enc(cut(body?.supabasePassword)), updated_at: new Date().toISOString(),
       });
       if (error) return json({ error: 'store_failed' }, 500);
       return json({ ok: true });
@@ -390,7 +435,8 @@ Deno.serve(async (req) => {
       const only = body?.uid ? String(body.uid).slice(0, 120) : null;
       let q = sb.from('shop_cloud_secrets').select('uid,project_ref,access_token').order('uid', { ascending: true });
       if (only) q = q.eq('uid', only);
-      const { data: allRows } = await q;
+      const { data: allRows0 } = await q;
+      const allRows = await Promise.all(((allRows0 as any[]) || []).map(async (r) => ({ ...r, access_token: await dec(r.access_token) })));
       // دفعات: يرسل التطبيق offset/limit فنعالج جزءاً فقط ونعيد next للدفعة التالية (بلا offset/limit نعالج الكل كما قبل)
       const total = ((allRows as any[]) || []).length;
       const hasPage = body?.limit !== undefined;
@@ -510,7 +556,7 @@ Deno.serve(async (req) => {
     if (action === 'shop_test') {
       const uid = String(body?.uid || '').slice(0, 120);
       const user = await getDoc('users', uid);
-      const sc = shopClientOf(user);
+      const sc = await shopClientOf(user, uid);
       if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة (رابط ومفتاح) لهذا المحل.' });
       const t = await sc.cl.from('documents').select('id').limit(1);
       if (t.error) return json({ ok: false, message: `الاتصال فشل: ${t.error.message}` });
@@ -523,7 +569,7 @@ Deno.serve(async (req) => {
       // نسخ وثيقة المحل من السحابة الرئيسية إلى سحابته الخاصة مع تحقق من تطابق الأعداد
       const uid = String(body?.uid || '').slice(0, 120);
       const user = await getDoc('users', uid);
-      const sc = shopClientOf(user);
+      const sc = await shopClientOf(user, uid);
       if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
       const src = await getDoc('stores', `store_${uid}`);
       if (!src) return json({ ok: false, message: 'لا توجد بيانات لهذا المحل في السحابة الرئيسية (لا شيء لنقله).' }, 400);
@@ -552,7 +598,7 @@ Deno.serve(async (req) => {
     if (action === 'delta_migrate') {
       const uid = String(body?.uid || '').slice(0, 120);
       const user = await getDoc('users', uid);
-      const sc = shopClientOf(user);
+      const sc = await shopClientOf(user, uid);
       if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
       const chk = await sc.cl.from('documents').select('seq').limit(1);
       if (chk.error) return json({ ok: false, message: 'قاعدة المحل لم تُجهَّز لنظام التغييرات (التعديل 5 غير مطبَّق). نفّذ «رفع تعديلات السحابات» أولاً.' }, 400);
@@ -583,7 +629,7 @@ Deno.serve(async (req) => {
       // حذف الصفوف الزائدة (بقايا ترحيل قديم) التي ليست في وثيقة المحل. يُرجع ما حُذف.
       const uid = String(body?.uid || '').slice(0, 120);
       const user = await getDoc('users', uid);
-      const sc = shopClientOf(user);
+      const sc = await shopClientOf(user, uid);
       if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
       if (sc.cfg.delta === true) return json({ ok: false, message: 'التغييرات مفعّلة: أوقفها أولاً قبل التنظيف.' }, 400);
       const doc = await readShopStoreDoc(sc.cl, uid);
@@ -607,7 +653,7 @@ Deno.serve(async (req) => {
       const uid = String(body?.uid || '').slice(0, 120);
       const on = body?.on === true;
       const user = await getDoc('users', uid);
-      const sc = shopClientOf(user);
+      const sc = await shopClientOf(user, uid);
       if (!user || !sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
       if (on) {
         if (sc.cfg.enabled !== true) return json({ ok: false, message: 'فعّل سحابة المحل أولاً.' }, 400);
