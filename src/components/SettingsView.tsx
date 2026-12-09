@@ -76,6 +76,7 @@ import { ExportBackupModal } from './ExportBackupModal';
 import { readBackupFileText } from '../utils/backupFile';
 import { InvoiceArchiveModal } from './InvoiceArchiveModal';
 import { AuditLogCard } from './AuditLogCard';
+import { DeviceNamesCard } from './DeviceNamesCard';
 import { WipeProductsModal } from './WipeProductsModal';
 import { ModernInvoiceHeader } from './ModernInvoiceHeader';
 import { resizeImageFile } from '../utils/imageResize';
@@ -105,7 +106,6 @@ import { useUpdateInfo } from '../utils/appUpdates';
 import { LocalBackupSection } from './LocalBackup';
 import PermissionSubsetEditor from './PermissionSubsetEditor';
 
-const AdminPanel = React.lazy(() => import('./AdminPanel'));
 
 const COMMON_CURRENCIES = [
   { code: 'د.ع', name: 'دينار عراقي (IQD)' },
@@ -308,6 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [separateCartonPieces, setSeparateCartonPieces] = useState<boolean>(settings.separateCartonPieces === true);
   const [cartonHotkey, setCartonHotkey] = useState<string>(settings.cartonHotkey || 'c');
   const [enableProductExpiry, setEnableProductExpiry] = useState<boolean>(settings.enableProductExpiry === true);
+  const [enableSerialNumbers, setEnableSerialNumbers] = useState<boolean>(settings.enableSerialNumbers === true);
   const [enableUsdPricing, setEnableUsdPricing] = useState<boolean>(settings.enableUsdPricing === true);
   const [usdRateInput, setUsdRateInput] = useState<string>(String(settings.usdRate || 1500));
   const [trackExpiryBatches, setTrackExpiryBatches] = useState<boolean>(settings.trackExpiryBatches !== false);
@@ -525,6 +526,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setSeparateCartonPieces(settings.separateCartonPieces === true);
       setCartonHotkey(settings.cartonHotkey || 'c');
       setEnableProductExpiry(settings.enableProductExpiry === true);
+      setEnableSerialNumbers(settings.enableSerialNumbers === true);
       setEnableUsdPricing(settings.enableUsdPricing === true);
       setUsdRateInput(String(settings.usdRate || 1500));
       setTrackExpiryBatches(settings.trackExpiryBatches !== false);
@@ -653,6 +655,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       separateCartonPieces,
       cartonHotkey: (cartonHotkey || 'c').trim().slice(0, 1).toLowerCase() || 'c',
       enableProductExpiry,
+      enableSerialNumbers,
       enableUsdPricing,
       usdRate: parseFloat(usdRateInput) > 0 ? parseFloat(usdRateInput) : (settings.usdRate || 1500),
       trackExpiryBatches,
@@ -986,17 +989,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
   return (
     <div className="space-y-6 w-full">
-      {isAdmin && (
-        <Suspense fallback={
-          <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-6 text-center text-emerald-400 font-bold flex items-center justify-center gap-2 shadow-lg">
-            <RefreshCw className="w-5 h-5 animate-spin" />
-            <span>جاري تحميل لوحة تحكم الإدارة العليا بأمان...</span>
-          </div>
-        }>
-          <AdminPanel />
-        </Suspense>
-      )}
-
       {/* بطاقة الحساب السحابي */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-xl border border-slate-800 p-5 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -2260,6 +2252,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
               />
             </label>
+            <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">الأرقام التسلسلية (IMEI / Serial)</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">لكل وحدة رقم خاص: يُدخل في نافذة المادة، ويُمسح أو يُختار عند البيع، ويُطبع في الفاتورة ويعود عند الإرجاع. مناسب للموبايلات والأجهزة.</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableSerialNumbers}
+                onChange={(e) => setEnableSerialNumbers(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+              />
+            </label>
             {enableProductExpiry && (
               <div className="flex items-start justify-between gap-3 p-3 mr-4 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700">
                 <div>
@@ -2934,6 +2938,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
             </div>
           </div>
 
+          <DeviceNamesCard />
+
           {/* 1. إدارة المشرفين المتعددين (Supervisors) */}
           <div className="bg-white dark:bg-[#0b1728] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4 transition-colors">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -3337,14 +3343,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 </div>
               </div>
 
-              <button
+              {featureOn('enableSessions') && <button
                 type="button"
                 onClick={() => setIsActiveSessionsModalOpen(true)}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Monitor className="w-3.5 h-3.5" />
                 <span>إدارة ومراقبة الجلسات</span>
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -3375,6 +3381,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canManageSuppliers' as const, label: 'الدخول لقسم الموردين', desc: 'استلام البضاعة وتسديد الموردين والمرتجع للمورد' },
                   { key: 'canAdjustStock' as const, label: 'جرد وتعديل كميات المخزن', desc: 'إضافة/إنقاص الكميات يدوياً وإجراء الجرد الدوري' },
                   { key: 'canViewEmployeeReports' as const, label: 'تقارير الموظفين', desc: 'مبيعات وتحصيل ومرتجعات كل موظف (محظور افتراضياً)' },
+                  { key: 'canEndRemoteSessions' as const, label: 'إنهاء جلسات الأجهزة الأخرى', desc: 'تسجيل خروج جهاز آخر عن بُعد من شاشة الجلسات (محظور افتراضياً)' },
                   { key: 'canEditProductPrice' as const, label: 'تعديل السعر في القائمة للزبون', desc: 'تعديل سعر المادة في القائمة النشطة فقط' },
                   { key: 'canViewInvoices' as const, label: 'الدخول لسجل الفواتير ومعاينة القوائم', desc: 'معاينة وطباعة القوائم السابقة دون تعديل' },
                   { key: 'canAccessInventory' as const, label: 'الدخول لقسم المواد والمخزون', desc: 'معاينة الأصناف وجرد الكميات' },
@@ -3443,6 +3450,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canManageSuppliers' as const, label: 'الدخول لقسم الموردين', desc: 'استلام البضاعة وتسديد الموردين والمرتجع للمورد' },
                   { key: 'canAdjustStock' as const, label: 'جرد وتعديل كميات المخزن', desc: 'إضافة/إنقاص الكميات يدوياً وإجراء الجرد الدوري' },
                   { key: 'canViewEmployeeReports' as const, label: 'تقارير الموظفين', desc: 'مبيعات وتحصيل ومرتجعات كل موظف (محظور افتراضياً)' },
+                  { key: 'canEndRemoteSessions' as const, label: 'إنهاء جلسات الأجهزة الأخرى', desc: 'تسجيل خروج جهاز آخر عن بُعد من شاشة الجلسات (محظور افتراضياً)' },
                   { key: 'canEditProductPrice' as const, label: 'تعديل السعر في القائمة للزبون', desc: 'تعديل سعر المادة في القائمة النشطة' },
                   { key: 'canViewInvoices' as const, label: 'الدخول لسجل الفواتير ومعاينة القوائم', desc: 'معاينة وطباعة القوائم' },
                   { key: 'canReturnInvoice' as const, label: 'استعادة الفواتير وإرجاع المواد للمخزن', desc: 'إلغاء البيع واسترجاع البضاعة' },

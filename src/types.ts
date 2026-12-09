@@ -43,6 +43,9 @@ export interface Product {
   specialPrice?: number;
   stock: number;
   piecesPerCarton?: number;
+  /** تتبع كل وحدة برقم تسلسلي (IMEI / Serial): الأرقام المتاحة للبيع في serials */
+  trackSerials?: boolean;
+  serials?: string[];
   /** باركودات إضافية للمادة نفسها (الباركود الأساسي في code) */
   extraCodes?: string[];
   /** اسم الفئة الوسطية (الافتراضي «درزن»): مثل علبة، باكيت، شد... */
@@ -143,6 +146,9 @@ export interface InvoiceItem {
   isWeighted?: boolean;
   weightGrams?: number;
   returnedQuantity?: number;
+  /** الأرقام التسلسلية المباعة في هذا السطر، وما أُرجع منها */
+  serials?: string[];
+  returnedSerials?: string[];
   total: number;
   isCustomPrice?: boolean;
   notes?: string;
@@ -437,6 +443,14 @@ export interface DeviceSession {
   activeShiftId?: string | null;
   activeShiftName?: string | null;
   createdAt: string;
+  /** android | windows | web: نوع التطبيق الذي سُجّلت منه الجلسة */
+  platform?: 'android' | 'windows' | 'web';
+  /** إصدار التطبيق الذي كتب الجلسة، وsupportsDelta=true يعني أنه يفهم نظام التغييرات (الإصدار 2.5.0 فما فوق). الغائب = إصدار أقدم */
+  appVersion?: string;
+  supportsDelta?: boolean;
+  /** أنهى المالك هذه الجلسة عن بُعد ولم يتصل الجهاز بعد ليخرج بنفسه */
+  terminated?: boolean;
+  terminatedAt?: string;
 }
 
 export interface DuplicateProductGroup {
@@ -803,6 +817,8 @@ export interface StoreSettings {
   /** حرف التبديل إلى مربع الكرتون */
   cartonHotkey?: string;
   enableProductExpiry?: boolean;
+  /** تفعيل ميزة الأرقام التسلسلية (IMEI/Serial) للمواد */
+  enableSerialNumbers?: boolean;
   enableUsdPricing?: boolean;
   /** سعر تصريف الدولار: كم دينارًا يساوي دولار واحد */
   usdRate?: number;
@@ -864,6 +880,10 @@ export interface StoreSettings {
   employeePermissions?: Partial<RolePermissions>;
   supervisorPermissions?: Partial<RolePermissions>;
   defaultSessionOnLaunch?: SessionRole;
+  /** تسميات الأجهزة التي يضعها المدير (معرّف الجهاز ← اسم، مثل «كاشير 1») */
+  deviceLabels?: Record<string, string>;
+  /** الجهاز الرئيسي للمدير: واحد للويب/ويندوز وواحد للأندرويد */
+  mainDevices?: { web?: string; android?: string };
   enableSalesReps?: boolean;
   salesReps?: SalesRep[];
   defaultShowRepOnInvoice?: boolean;
@@ -953,6 +973,8 @@ export interface RolePermissions {
   canAdjustStock?: boolean;
   /** تقارير أداء الموظفين (افتراضي: للمدير فقط) */
   canViewEmployeeReports?: boolean;
+  /** إنهاء جلسات الأجهزة الأخرى عن بُعد (افتراضي: للأدمن فقط) */
+  canEndRemoteSessions?: boolean;
 }
 
 export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
@@ -975,6 +997,7 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
   canReceiveDebtPayment: true,
   canManageSuppliers: true,
   canAdjustStock: true,
+  canEndRemoteSessions: false,
   canViewEmployeeReports: false,
 };
 
@@ -998,6 +1021,7 @@ export const DEFAULT_SUPERVISOR_PERMISSIONS: RolePermissions = {
   canReceiveDebtPayment: true,
   canManageSuppliers: true,
   canAdjustStock: true,
+  canEndRemoteSessions: false,
   canViewEmployeeReports: false,
 };
 
@@ -1021,6 +1045,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: RolePermissions = {
   canReceiveDebtPayment: true,
   canManageSuppliers: true,
   canAdjustStock: true,
+  canEndRemoteSessions: true,
   canViewEmployeeReports: true,
 };
 

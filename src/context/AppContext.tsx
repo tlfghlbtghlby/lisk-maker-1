@@ -1,8 +1,9 @@
+import { featureTimerOk } from '../utils/featureTimers';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
-import { refreshShopCloudCfg } from '../utils/shopCloud';
-import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
+import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired } from '../utils/shopCloud';
+import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
 import { 
   Product, 
   Customer, 
@@ -32,7 +33,7 @@ import {
   StoreFeatures, 
   DEFAULT_STORE_FEATURES 
 } from '../types';
-import { getOrCreateDeviceId, getOrCreateSessionId, detectSystemInfo } from '../utils/deviceSession';
+import { getOrCreateDeviceId, getOrCreateSessionId, detectSystemInfo, detectPlatform, platformOf, sanitizeDeviceLimits, PLATFORM_LABELS, DeviceLimits, DevicePlatform } from '../utils/deviceSession';
 import { findDuplicateGroups } from '../utils/duplicateCleaner';
 import { getPiecePrice } from '../utils/pricing';
 import {
@@ -178,7 +179,7 @@ interface AppContextType {
   /** إضافة/إنقاص مخصص (واحد أو عدة مواد دفعة واحدة) مع ملاحظة وتواريخ صلاحية وسعر تكلفة اختياري */
   applyStockChanges: (changes: StockChangeInput[], newProducts?: Product[]) => void;
   priceTypeOn: (t: PriceType) => boolean;
-  featureOn: (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff') => boolean;
+  featureOn: (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff' | 'enableSessions') => boolean;
   sendDebtReminder: (customerId: string) => Promise<{ ok: boolean; sent: number; error?: string }>;
   sendDebtRemindersToAll: (onProgress?: (done: number, total: number) => void) => Promise<{ total: number; sent: number; notLinked: number; failed: number; error?: string }>;
   addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'totalDebt'> & { initialDebt?: number }) => Customer;
@@ -271,6 +272,10 @@ interface AppContextType {
   currentDeviceId: string;
   currentSessionId: string;
   deviceSessions: DeviceSession[];
+  /** جلسات أنهاها المالك ولم يتصل جهازها بعد ليخرج (لا تُحسب ضمن الأجهزة المسجلة) */
+  terminatedSessions: DeviceSession[];
+  /** حدود الأجهزة التي حددتها الإدارة لهذا الحساب */
+  deviceLimits: DeviceLimits;
   refreshSessions: () => Promise<void>;
   terminateSession: (sessionId: string) => Promise<{ success: boolean }>;
   isDuplicatesModalOpen: boolean;
@@ -550,6 +555,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser]);
 
   const [deviceSessions, setDeviceSessions] = useState<DeviceSession[]>([]);
+  const [terminatedSessions, setTerminatedSessions] = useState<DeviceSession[]>([]);
+  const [deviceLimits, setDeviceLimits] = useState<DeviceLimits>({});
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState(false);
   const [isActiveSessionsModalOpen, setIsActiveSessionsModalOpen] = useState(false);
 
@@ -801,6 +808,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveShift(myActive || null);
   }, [shifts, currentUser, currentDeviceId, settings.allowMultiDeviceShifts]);
 
+
+  // إعادة تقييم مدد تفعيل الميزات كل دقيقة (انتهاء المدة أو بدؤها دون إعادة تحميل)
+  const [, setTimerTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTimerTick((n) => n + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
 
   const [storeFeatures, setStoreFeatures] = useState<StoreFeatures>(() => {
     try {
@@ -1125,10 +1139,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (sessionRole === 'admin' || currentUser?.role === 'admin') {
       return true;
     }
-    if ((action === 'canAccessShifts' || action === 'canManageShifts' || action === 'canConfigureShifts') && storeFeatures?.enableShifts === false) {
+    if ((action === 'canAccessShifts' || action === 'canManageShifts' || action === 'canConfigureShifts') && (storeFeatures?.enableShifts === false || !featureTimerOk((currentUser as any)?.featureTimers, 'enableShifts'))) {
       return false;
     }
-    if (action === 'canManageSalesReps' && storeFeatures?.enableSalesReps === false) {
+    if (action === 'canManageSalesReps' && (storeFeatures?.enableSalesReps === false || !featureTimerOk((currentUser as any)?.featureTimers, 'enableSalesReps'))) {
       return false;
     }
 
@@ -1235,8 +1249,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // إخراج فوري عند انتهاء الاشتراك أو تعطيل الحساب (دون مسح بيانات الجهاز غير المرفوعة)
-  const expireSession = async (reason: 'trial_expired' | 'disabled') => {
-    try { sessionStorage.setItem('auth_logout_reason', reason); } catch {}
+  const expireSession = async (reason: 'trial_expired' | 'disabled' | 'device_limit', detail?: string) => {
+    try { sessionStorage.setItem('auth_logout_reason', reason); if (detail) sessionStorage.setItem('auth_logout_detail', detail); } catch {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
@@ -1272,9 +1286,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const st = await fetchAccountStatus(u.uid);
           if (!st) return;
           if (st.isActive === false) { await expireSessionRef.current('disabled'); return; }
-          const changed = st.isPermanent !== u.isPermanent || (st.trialExpiresAt ?? null) !== (u.trialExpiresAt ?? null);
+          // إعداد سحابة المحل (مثل تفعيل نظام التغييرات) يُطبَّق فوراً دون خروج ودخول
+          if (st.hasCloudField) { setShopCloudRequired(u.uid, st.requiresCloud === true); setShopCloudCfg(u.uid, st.cloud); }
+          // الميزات ومددها تُحفظ في الجلسة المحلية، فتبقى سارية وتنتهي في وقتها حتى دون إنترنت
+          const feats = st.features || {};
+          const tm = st.featureTimers || {};
+          const featChanged = Object.keys(feats).some((k) => feats[k] !== u[k]) || JSON.stringify(tm) !== JSON.stringify(u.featureTimers || {});
+          const changed = featChanged || st.isPermanent !== u.isPermanent || (st.trialExpiresAt ?? null) !== (u.trialExpiresAt ?? null);
           if (changed) {
-            const merged = { ...u, isPermanent: st.isPermanent, trialExpiresAt: st.trialExpiresAt };
+            const merged = { ...u, ...feats, featureTimers: tm, isPermanent: st.isPermanent, trialExpiresAt: st.trialExpiresAt };
             try { localStorage.setItem('active_client_session', JSON.stringify(merged)); } catch {}
             setCurrentUser(merged);
             if (isSubscriptionExpired(merged)) await expireSessionRef.current('trial_expired');
@@ -1323,6 +1343,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = async () => {
     const prevUid = currentUser?.uid;
+    // إزالة سجل جلسة هذا الجهاز من السحابة حتى لا يظهر كجلسة مفتوحة
+    try { if (prevUid) await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', currentSessionId); } catch (e) {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
@@ -1433,7 +1455,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let cancelled = false;
     let storeSub: { unsubscribe: () => void } | null = null;
     const startCloud = async () => {
-      await refreshShopCloudCfg(currentUid, () => getDocumentStrict('users', currentUid), 2500);
+      await refreshShopCloudCfg(currentUid, () => getOwnAccount(currentUid), 2500);
       if (cancelled) return;
       loadInitialData();
 
@@ -1522,8 +1544,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // ميزة مفعّلة لهذا المتجر؟ (يُلغيها مالك البرنامج من لوحة التحكم: في إعدادات المتجر أو في حساب العميل)
-  const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff'): boolean =>
-    (stateRef.current.settings as any)?.[key] !== false && (currentUser as any)?.[key] !== false;
+  const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff' | 'enableSessions'): boolean =>
+    (stateRef.current.settings as any)?.[key] !== false && (currentUser as any)?.[key] !== false && featureTimerOk((currentUser as any)?.featureTimers, key);
 
   // مستويات الأسعار التي يسمح بها مالك البرنامج لهذا المتجر (المفرد دائماً متاح؛ جملة الجملة تتبع الجملة)
   const priceTypeOn = (t: PriceType): boolean =>
@@ -2329,6 +2351,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updated }, currentSessionId, currentUser?.uid);
   };
 
+  // إرجاع أرقام تسلسلية إلى مخزون المادة (عند حذف/إرجاع فاتورة)
+  const restoreSerials = (productId: string, serials: string[]) => {
+    if (!serials || serials.length === 0) return;
+    setProducts(prev => {
+      const t = prev.find(p => p.id === productId);
+      if (!t) return prev;
+      const cur = t.serials || [];
+      const updated = prev.map(p => p.id === productId
+        ? { ...p, serials: [...cur, ...serials.filter(sn => !cur.includes(sn))], updatedAt: new Date().toISOString() }
+        : p);
+      try { localStorage.setItem('cached_pos_products', JSON.stringify(updated)); } catch {}
+      saveStoreToCloud({ products: updated });
+      return updated;
+    });
+  };
+
   const createInvoice = (data: CreateInvoiceInput) => {
     const now = new Date().toISOString();
     const newId = 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
@@ -2466,12 +2504,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deductionsMap.set(i.productId, (deductionsMap.get(i.productId) || 0) + delta);
     });
 
+    const soldSerialsMap = new Map<string, string[]>();
+    items.forEach((i: any) => {
+      if (Array.isArray(i.serials) && i.serials.length) soldSerialsMap.set(i.productId, [...(soldSerialsMap.get(i.productId) || []), ...i.serials]);
+    });
     const updatedProducts = products.map(p => {
       const deduct = deductionsMap.get(p.id);
-      if (deduct && deduct > 0) {
+      const sold = soldSerialsMap.get(p.id);
+      if ((deduct && deduct > 0) || sold) {
         return {
           ...p,
-          stock: Math.max(0, Math.round((p.stock - deduct) * 1000) / 1000),
+          stock: deduct && deduct > 0 ? Math.max(0, Math.round((p.stock - deduct) * 1000) / 1000) : p.stock,
+          ...(sold ? { serials: (p.serials || []).filter(sn => !sold.includes(sn)) } : {}),
           updatedAt: now,
         };
       }
@@ -2613,6 +2657,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logAudit('حذف فاتورة', `${inv.invoiceNumber} · ${inv.customerName || 'بلا زبون'} · ${inv.total}`, getActorLabel());
     emitTelegram('invoiceDeleted', ctx => ({ store: formatDeletedInvoice(inv, ctx) }));
     inv.items.forEach(i => adjustStock(i.productId, i.deductedPieces ?? i.quantity));
+    inv.items.forEach(i => restoreSerials(i.productId, (i.serials || []).filter(sn => !(i.returnedSerials || []).includes(sn))));
     const updated = invoices.filter(i => i.id !== id);
     setInvoices(updated);
     try {
@@ -2700,6 +2745,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const factor = (i.unitType === 'carton' && i.piecesPerCarton) ? i.piecesPerCarton : 1;
         adjustStock(i.productId, unreturned * factor);
       }
+      restoreSerials(i.productId, (i.serials || []).filter(sn => !(i.returnedSerials || []).includes(sn)));
     });
 
     let updatedCustomers = customers;
@@ -2715,7 +2761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...inv,
       status: 'returned' as const,
       isPartiallyReturned: false,
-      items: inv.items.map(it => ({ ...it, returnedQuantity: it.quantity })),
+      items: inv.items.map(it => ({ ...it, returnedQuantity: it.quantity, ...(it.serials?.length ? { returnedSerials: [...it.serials] } : {}) })),
       total: 0,
       paidAmount: 0,
       remainingAmount: 0,
@@ -2807,8 +2853,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         returnedBy: operatorName,
       });
 
+      // الأرقام التسلسلية: يُعاد آخر ما لم يُرجع منها
+      let serialPatch: any = {};
+      if (item.serials?.length) {
+        const pool = item.serials.filter(sn => !(item.returnedSerials || []).includes(sn));
+        const back = pool.slice(Math.max(0, pool.length - Math.round(qtyToReturn * pieceMultiplier)));
+        restoreSerials(item.productId, back);
+        serialPatch = { returnedSerials: [...(item.returnedSerials || []), ...back] };
+      }
       return {
         ...item,
+        ...serialPatch,
         returnedQuantity: currentReturned + qtyToReturn
       };
     });
@@ -3825,7 +3880,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     presetShiftId?: string,
     shiftCode?: string
   ): Promise<{ success: boolean; error?: string; shift?: Shift }> => {
-    if (storeFeatures?.enableShifts === false) {
+    if (storeFeatures?.enableShifts === false || !featureTimerOk((currentUser as any)?.featureTimers, 'enableShifts')) {
       return { success: false, error: 'ميزة الشفتات معطلة لهذا المتجر من قبل الإدارة.' };
     }
 
@@ -4013,16 +4068,150 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('SHIFT_UPDATED', { shiftId, allShifts: updated }, currentSessionId, currentUser?.uid);
   };
 
-  const refreshSessions = async () => {};
+  // ===== جلسات الأجهزة: كل جهاز يملك وثيقة مستقلة collection=sessions id=sess_<uid>_<deviceId> =====
+  const sessionDocId = currentSessionId;
+
+  // الجلسة لا تختفي أبداً بانقطاع اتصالها: تبقى في القائمة مع "آخر ظهور" إلى أن ينهيها المالك،
+  // حتى يستطيع إخراج جهاز أطفئ أو فُصل عن الإنترنت بعد تسجيل الدخول (يخرج الجهاز فور اتصاله التالي).
+
+  /** حدود الأجهزة من حساب الزبون في السحابة (يرمي خطأ عند تعذر القراءة كي لا يُتجاوز الحد بالخطأ) */
+  const loadDeviceLimits = async (uid: string): Promise<DeviceLimits> => {
+    const rec = await getOwnAccount(uid);
+    return sanitizeDeviceLimits(rec?.deviceLimits);
+  };
+
+  const checkAndBeat = useCallback(async (): Promise<void> => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    try {
+      const { data, error: readErr } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionDocId).maybeSingle();
+      if (readErr) return; // تعذرت القراءة: لا نكتب فوق سجل قد يكون منتهياً من المالك
+      const prev: any = data?.data || null;
+      if (prev?.terminated) {
+        // جهاز آخر أنهى هذه الجلسة: نخرج فوراً
+        try { await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', sessionDocId); } catch {}
+        await logoutRef.current?.();
+        return;
+      }
+      const info = detectSystemInfo();
+      const platform = detectPlatform();
+
+      // جهاز جديد غير مسجل بعد: نتحقق من حد الأجهزة لنوعه قبل تسجيله (المدير العام بلا حدود)
+      if (!prev && (currentUser as any)?.role !== 'admin') {
+        const limits = await loadDeviceLimits(uid);
+        setDeviceLimits(limits);
+        const limit = limits[platform];
+        if (limit !== undefined) {
+          const { data: rows, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+          if (error) throw error;
+          const used = (rows || [])
+            .map((r: any) => r.data)
+            .filter((d: any) => d && d.userId === uid && !d.terminated && d.id !== sessionDocId && platformOf(d) === platform).length;
+          if (used >= limit) {
+            const label = PLATFORM_LABELS[platform];
+            const msg = limit === 0
+              ? `تسجيل الدخول من (${label}) غير مسموح لهذا الحساب. يرجى مراجعة الإدارة.`
+              : `بلغ هذا الحساب الحد الأقصى للأجهزة المسموحة من نوع (${label}): ${limit}. أنهِ جلسة أحد الأجهزة من جهاز آخر مسجل أو راجع الإدارة لزيادة العدد.`;
+            await expireSessionRef.current('device_limit', msg);
+            return;
+          }
+        }
+      }
+
+      const now = new Date().toISOString();
+      const doc = {
+        id: sessionDocId,
+        deviceId: currentDeviceId,
+        userId: uid,
+        deviceName: info.deviceName,
+        deviceType: info.deviceType,
+        platform,
+        appVersion: CURRENT_APP_VERSION,
+        supportsDelta: true,
+        os: info.os,
+        browser: info.browser,
+        location: info.location,
+        lastActive: now,
+        activeShiftId: activeShift?.id || null,
+        sessionRole,
+        sessionWho: sessionRole === 'admin' ? 'أدمن' : sessionRole === 'supervisor' ? 'مشرف' : 'موظف',
+        createdAt: prev?.createdAt || now,
+        terminated: false,
+      };
+      const { error: upErr } = await supabase.from('documents').upsert(
+        { collection: 'sessions', id: sessionDocId, data: doc, updated_at: now },
+        { onConflict: 'collection,id' }
+      );
+      // رفض الخادم (قاعدة documents_device_limit_guard): DEVICE_LIMIT:<platform>:<limit>
+      const m = /DEVICE_LIMIT:(android|web|windows):(\d+)/.exec(String((upErr as any)?.message || ''));
+      if (m) {
+        const label = PLATFORM_LABELS[m[1] as DevicePlatform];
+        const lim = Number(m[2]);
+        await expireSessionRef.current('device_limit', lim === 0
+          ? `تسجيل الدخول من (${label}) غير مسموح لهذا الحساب. يرجى مراجعة الإدارة.`
+          : `بلغ هذا الحساب الحد الأقصى للأجهزة المسموحة من نوع (${label}): ${lim}. أنهِ جلسة أحد الأجهزة من جهاز آخر مسجل أو راجع الإدارة لزيادة العدد.`);
+        return;
+      }
+    } catch (e) { /* وضع غير متصل: نتجاهل */ }
+  }, [currentUser?.uid, sessionDocId, currentDeviceId, activeShift?.id, sessionRole]);
+
+  const refreshSessions = async () => {
+    const uid = currentUser?.uid;
+    if (!uid) { setDeviceSessions([]); setTerminatedSessions([]); return; }
+    await checkAndBeat();
+    try {
+      const { data, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+      if (error) throw error;
+      const all: DeviceSession[] = (data || [])
+        .map((r: any) => r.data)
+        .filter((d: any) => d && d.userId === uid)
+        .map((d: any) => ({ ...d, platform: platformOf(d), isCurrentDevice: d.id === sessionDocId }));
+      const byRecent = (a: any, b: any) => (b.isCurrentDevice ? 1 : 0) - (a.isCurrentDevice ? 1 : 0) || new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime();
+      setDeviceSessions(all.filter((d) => !d.terminated).sort(byRecent));
+      setTerminatedSessions(all.filter((d) => d.terminated).sort(byRecent));
+      try { setDeviceLimits(await loadDeviceLimits(uid)); } catch { /* نُبقي آخر حدود معروفة */ }
+    } catch (e) {
+      console.warn('refreshSessions failed:', e);
+    }
+  };
 
   const terminateSession = async (sessionIdToTerminate: string): Promise<{ success: boolean }> => {
     if (sessionIdToTerminate === currentSessionId) {
       await logout();
       return { success: true };
     }
-    setDeviceSessions(prev => prev.filter(s => s.id !== sessionIdToTerminate));
-    return { success: true };
+    try {
+      const { data } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionIdToTerminate).maybeSingle();
+      const target: any = data?.data;
+      if (!target || target.userId !== currentUser?.uid) return { success: false };
+      const terminatedAt = new Date().toISOString();
+      const { error } = await supabase.from('documents').upsert(
+        { collection: 'sessions', id: sessionIdToTerminate, data: { ...target, terminated: true, terminatedAt }, updated_at: terminatedAt },
+        { onConflict: 'collection,id' }
+      );
+      if (error) throw error;
+      // تُنقل إلى قائمة "بانتظار خروج الجهاز": يخرج الجهاز بنفسه عند اتصاله التالي ثم يحذف سجله
+      setDeviceSessions(prev => prev.filter(s => s.id !== sessionIdToTerminate));
+      setTerminatedSessions(prev => [{ ...target, platform: platformOf(target), terminated: true, terminatedAt }, ...prev.filter(s => s.id !== sessionIdToTerminate)]);
+      return { success: true };
+    } catch (e) {
+      console.warn('terminateSession failed:', e);
+      return { success: false };
+    }
   };
+
+  const logoutRef = useRef<(() => Promise<void>) | null>(null);
+  logoutRef.current = logout;
+
+  // نبض الجلسة: تسجيل الجهاز + فحص إنهاء الجلسة عن بُعد كل 20 ثانية وعند العودة للتبويب
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    checkAndBeat();
+    const t = setInterval(checkAndBeat, 20000);
+    const onVis = () => { if (document.visibilityState === 'visible') checkAndBeat(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+  }, [currentUser?.uid, checkAndBeat]);
 
   const [duplicateGroupsCache, setDuplicateGroupsCache] = useState<DuplicateProductGroup[]>([]);
   const refreshDuplicates = useCallback((): DuplicateProductGroup[] => {
@@ -4214,6 +4403,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentDeviceId,
         currentSessionId,
         deviceSessions,
+        terminatedSessions,
+        deviceLimits,
         refreshSessions,
         terminateSession,
         isDuplicatesModalOpen,

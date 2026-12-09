@@ -1,4 +1,5 @@
-import { supabase, supabaseUrl, supabaseAnonKey } from '../supabase';
+import { supabaseUrl, supabaseAnonKey } from '../supabase';
+import { catalogLookup } from './productCatalog';
 
 export type LookupPreference = 'global' | 'community';
 
@@ -164,59 +165,12 @@ async function fetchFromGlobalDatabases(barcode: string): Promise<{ name: string
   }
 }
 
-// دالة مساعدة لاستخراج المادة من كائن البيانات المشترك في Supabase
-function findProductInRecord(record: any, cleanCode: string): { name: string; category: string } | null {
-  if (!record) return null;
-  const payload = record.data || record.content || record.value || record;
-  const products = payload?.products || (Array.isArray(payload) ? payload : null);
-
-  if (Array.isArray(products)) {
-    const item = products.find(
-      (p: any) => p && String(p.code || '').trim() === cleanCode && p.name && String(p.name).trim() !== ''
-    );
-    if (item) {
-      return {
-        name: String(item.name).trim(),
-        category: item.category ? String(item.category).trim() : 'عام'
-      };
-    }
-  }
-  return null;
-}
-
-// استعلام شبكة المتاجر الأخرى عبر Supabase
+// الكتالوج المشترك بين المتاجر
 async function fetchFromCommunityDatabase(cleanCode: string): Promise<{ name: string; category: string } | null> {
-  if (!supabase) return null;
-  try {
-    // 1. فحص جدول documents
-    const { data: docs, error: docErr } = await supabase
-      .from('documents')
-      .select('*')
-      .limit(50);
-
-    if (!docErr && docs && docs.length > 0) {
-      for (const row of docs) {
-        const match = findProductInRecord(row, cleanCode);
-        if (match) return match;
-      }
-    }
-
-    // 2. فحص جدول app_data الاحتياطي
-    const { data: appData, error: appErr } = await supabase
-      .from('app_data')
-      .select('*')
-      .limit(50);
-
-    if (!appErr && appData && appData.length > 0) {
-      for (const row of appData) {
-        const match = findProductInRecord(row, cleanCode);
-        if (match) return match;
-      }
-    }
-  } catch (err) {
-    console.warn('Community lookup error:', err);
-  }
-  return null;
+  // الكتالوج المشترك عبر دالة الخادم catalog_lookup (مجمَّع بلا هوية متجر ولا أي وثيقة حساب).
+  // كان هذا البحث يجلب صفوفاً من جدول documents نفسه فيصل إلى الجهاز بيانات حسابات كل الزبائن.
+  const hit = await catalogLookup(cleanCode);
+  return hit && hit.name ? { name: hit.name, category: hit.category || 'عام' } : null;
 }
 
 // الدالة الرئيسية: تبحث بالأولوية المختارة وإذا لم تجد المادة تنتقل تلقائياً للخيار الآخر
@@ -250,7 +204,7 @@ export async function lookupProductDetails(
     return null;
   };
 
-  // دالة مساعدة لتنفيذ البحث في المتاجر المشتركة
+  // دالة مساعدة لتنفيذ البحث في الكتالوج المشترك
   const doCommunitySearch = async (): Promise<AutoLookupResult | null> => {
     try {
       const commResult = await fetchFromCommunityDatabase(cleanCode);

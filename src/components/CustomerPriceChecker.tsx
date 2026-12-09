@@ -3,6 +3,7 @@ import type { Html5Qrcode } from 'html5-qrcode';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
+import { getShopCloudPublic } from '../supabase';
 import { submitReservation, lookupCustomerCode, setReservationsCloud } from '../utils/reservations';
 import { offerInfoFor } from '../utils/promotions';
 import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
@@ -327,16 +328,17 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
       let srcKey: string = SUPABASE_ANON_KEY;
       try {
         const bare = cleanStore.replace(/^user_/, '');
-        const ur = await fetch(`${SUPABASE_URL}/rest/v1/documents?id=eq.${encodeURIComponent('user_' + bare)}&collection=eq.users&select=data`, {
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-        });
-        if (ur.ok) {
-          const rows = await ur.json();
-          const cc = rows?.[0]?.data?.cloud;
-          if (cc && cc.enabled === true && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(String(cc.url || '').replace(/\/+$/, '')) && String(cc.anonKey || '').length >= 20) {
-            srcUrl = String(cc.url).replace(/\/+$/, '');
-            srcKey = String(cc.anonKey);
-          }
+        let cc: any = await getShopCloudPublic('user_' + bare);
+        if (cc === undefined) {
+          // الدالة غير متاحة: القراءة المباشرة القديمة مؤقتاً
+          const ur = await fetch(`${SUPABASE_URL}/rest/v1/documents?id=eq.${encodeURIComponent('user_' + bare)}&collection=eq.users&select=data`, {
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+          });
+          cc = ur.ok ? (await ur.json())?.[0]?.data?.cloud : null;
+        }
+        if (cc && cc.enabled === true && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(String(cc.url || '').replace(/\/+$/, '')) && String(cc.anonKey || '').length >= 20) {
+          srcUrl = String(cc.url).replace(/\/+$/, '');
+          srcKey = String(cc.anonKey);
         }
       } catch {}
 
@@ -879,7 +881,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
               placeholder="اكتب هنا..."
               value={searchTerm}
               onChange={(e) => handleInputChange(e.target.value)}
-              className="w-full bg-[#060b13] border border-emerald-500/40 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400 font-medium font-mono"
+              className="w-full bg-[#060b13] border border-emerald-500/40 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400 font-medium"
+              style={{ fontFamily: "'Segoe UI', Tahoma, Arial, sans-serif" }}
             />
             {searchTerm ? (
               <button

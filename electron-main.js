@@ -705,6 +705,22 @@ ipcMain.on('bg-scanner-overlay', (_e, p) => {
   if (!scanOverlay || !bgScanner || !bgScanner.isEnabled()) return;
   scanOverlay.show({ ok: !!(p && p.ok), title: String((p && p.title) || ''), sub: String((p && p.sub) || '') });
 });
+// روابط الإنترنت (تليجرام، واتساب، ...) المفتوحة بـ window.open تُفتح في المتصفح الافتراضي بدل نافذة فارغة.
+// نوافذ البرنامج نفسه (طباعة، شاشة الزبون) تبقى كما هي.
+app.on('web-contents-created', (_e, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    try {
+      const u = new URL(url);
+      const isApp = u.protocol === 'file:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+      if (!isApp && (u.protocol === 'https:' || u.protocol === 'http:')) {
+        shell.openExternal(url).catch(() => {});
+        return { action: 'deny' };
+      }
+    } catch (e) { /* رابط فارغ أو غير صالح: نترك السلوك الافتراضي (نافذة الطباعة) */ }
+    return { action: 'allow' };
+  });
+});
+
 app.on('browser-window-focus', () => { if (bgScanner) bgScanner.setAppFocused(true); });
 app.on('browser-window-blur', () => {
   setTimeout(() => {

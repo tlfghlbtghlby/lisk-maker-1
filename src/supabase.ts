@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { ADMIN_EMAIL } from './types';
 import { shopClientFor, shopDeltaFor, shopCloudBlocked, setShopCloudRequired, setShopCloudCfg } from './utils/shopCloud';
-import { deltaPull, deltaPush } from './utils/deltaSync';
+import { deltaKnownCount, deltaPull, deltaPush, deltaReset } from './utils/deltaSync';
 import { hashPassword, verifyPassword, isPasswordHash } from './utils/passwordHash';
 
 import { supabaseUrl, supabaseAnonKey } from './supabaseConfig';
@@ -14,6 +14,19 @@ export let lastCloudError = '';
 const isTransientErr = (e: any) => /57014|statement timeout|timeout|timed out|fetch|network|502|503|504/i.test(`${e?.code || ''} ${e?.message || ''}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const selfHealed = new Set<string>();
+function localLooksIncomplete(docId: string): boolean {
+  try {
+    for (const [col, key] of [['products', 'cached_pos_products'], ['customers', 'cached_pos_customers'], ['invoices', 'cached_pos_invoices']] as const) {
+      const known = deltaKnownCount(docId, col);
+      if (known === 0) continue;
+      const v = localStorage.getItem(key);
+      let n = 0; try { n = v ? (JSON.parse(v) || []).length : 0; } catch { n = 0; }
+      if (n < known * 0.9) return true;
+    }
+    return false;
+  } catch { return false; }
+}
 // دالة لجلب وثيقة محددة من السحابة (تُرجع null عند الخطأ أو عدم الوجود)
 export async function getDocument(collectionName: string, docId: string) {
   if (shopCloudBlocked(collectionName, docId)) return null; // حساب يلزمه سحابة خاصة ولم تُفعَّل: لا نقرأ من الرئيسية
@@ -23,7 +36,14 @@ export async function getDocument(collectionName: string, docId: string) {
     // مزامنة بالتغييرات فقط: وثيقة جزئية بما تغيّر منذ آخر مؤشر (أو null قبل ترحيل المحل ليعمل المسار القديم)
     for (let i = 0; i < 3; i++) {
       try {
-        const r = await deltaPull(dcl, docId);
+        let r = await deltaPull(dcl, docId);
+        // علاج ذاتي: إن كان سجل القراءة المحفوظ يقول إن الجهاز استلم عناصر لكن نسخته المحلية ناقصة/فارغة
+        // (مثلاً الفواتير كبيرة ولا تُحفظ محلياً)، نصفّر المؤشر ونقرأ من الصفر مرة واحدة في الجلسة
+        if (!selfHealed.has(docId) && localLooksIncomplete(docId)) {
+          selfHealed.add(docId);
+          deltaReset(docId);
+          r = await deltaPull(dcl, docId);
+        }
         if (!r.empty) { lastCloudError = ''; return r.doc; }
         break; // لا صفوف بعد: نقرأ الوثيقة القديمة أدناه (قبل الترحيل)
       } catch (err: any) {
@@ -70,6 +90,36 @@ export async function getDocumentStrict(collectionName: string, docId: string): 
     .maybeSingle();
   if (error) throw error;
   return data ? data.data : null;
+}
+
+/** قراءة وثيقة حساب المستخدم الحالي من الخادم (دالة account-status) بإثبات الهوية بتجزئة جلسته؛ ترجع للقراءة المباشرة القديمة مؤقتاً عند الفشل. */
+export async function getOwnAccount(uid: string): Promise<any | null> {
+  try {
+    const sess = getActiveLocalSession();
+    if (sess && sess.uid === uid && isPasswordHash(sess.passwordHash)) {
+      const res = await fetch(`${supabaseUrl}/functions/v1/account-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+        body: JSON.stringify({ action: 'own', uid, passwordHash: sess.passwordHash }),
+      });
+      if (res.ok) { const j = await res.json(); if (j?.ok && j.record) return j.record; }
+    }
+  } catch { /* نرجع للمسار القديم */ }
+  return getDocumentStrict('users', uid);
+}
+
+/** إعداد سحابة المحل العامة (لصفحة فاحص الأسعار) من الخادم؛ undefined = تعذر الوصول للدالة. */
+export async function getShopCloudPublic(uid: string): Promise<{ url: string; anonKey: string; enabled: boolean; delta?: boolean } | null | undefined> {
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/account-status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ action: 'shop', uid }),
+    });
+    if (!res.ok) return undefined;
+    const j = await res.json();
+    return j?.ok ? (j.cloud || null) : undefined;
+  } catch { return undefined; }
 }
 
 // قراءة وثيقة من السحابة الرئيسية دائماً (حتى لو كان للمحل سحابة مستقلة): للنقل والمقارنة فقط
@@ -318,6 +368,11 @@ export interface UpdateClientInput {
   enableAccounting?: boolean;
   enableStaff?: boolean;
   enableCheckerPlus?: boolean;
+  enableSessions?: boolean;
+  /** مدد تفعيل الميزات (من/إلى لكل ميزة) */
+  featureTimers?: Record<string, { from?: string; to?: string } | undefined>;
+  /** أقصى عدد للأجهزة المسجلة لكل نوع (android/web/windows): غير موجود = بلا حد، 0 = ممنوع */
+  deviceLimits?: Partial<Record<'android' | 'web' | 'windows', number>>;
   /** سحابة المحل المستقلة (url/anonKey/enabled). يضبطها المدير فقط */
   cloud?: { url: string; anonKey: string; enabled: boolean; delta?: boolean } | null;
 }
@@ -548,12 +603,50 @@ export async function setupAdminPassword(newPassword: string) {
 }
 
 // دالة تسجيل الدخول عبر Supabase الموحدة سحابياً
+// تسجيل الدخول من جهة الخادم (دالة account-login): التحقق من كلمة المرور يتم هناك ولا تُجلب بيانات الحساب لغير صاحبها.
+// unavailable = تعذر الوصول للدالة (انقطاع/غير منشورة) فيُستعمل المسار القديم مؤقتاً.
+type ServerLogin =
+  | { status: 'ok'; record: any }
+  | { status: 'invalid' | 'locked' | 'no_credential'; message?: string }
+  | { status: 'unavailable' };
+async function serverLogin(identifier: string, password: string): Promise<ServerLogin> {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 20000);
+    const res = await fetch(`${supabaseUrl}/functions/v1/account-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ identifier, password }),
+      signal: ctl.signal,
+    });
+    clearTimeout(t);
+    let j: any = null;
+    try { j = await res.json(); } catch { /* */ }
+    if (res.ok && j?.ok && j.record) return { status: 'ok', record: j.record };
+    if (res.status === 403 && j?.error === 'invalid') return { status: 'invalid' };
+    if (res.status === 429) return { status: 'locked', message: j?.message };
+    if (res.status === 400 && j?.error === 'no_credential') return { status: 'no_credential', message: j?.message };
+    if (res.status === 400 && j?.error === 'invalid') return { status: 'invalid' };
+    return { status: 'unavailable' };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
 export async function loginWithEmailOrUsername(identifier: string, password: string) {
   const cleanId = identifier.trim().toLowerCase();
   const cleanPass = password.trim();
 
   // ----- المدير: عبر البريد الإلكتروني المحدد فقط -----
   if (cleanId === ADMIN_EMAIL.toLowerCase()) {
+    const sv = await serverLogin(cleanId, cleanPass);
+    if (sv.status === 'ok') {
+      const adminSession = buildAdminSession(sv.record);
+      saveSession(adminSession);
+      return adminSession;
+    }
+    if (sv.status === 'invalid') throw new Error('كلمة المرور غير صحيحة لحساب المدير العام.');
+    if (sv.status === 'locked') throw new Error(sv.message || 'محاولات خاطئة كثيرة. حاول لاحقاً.');
     let adminRecord: any = null;
     let online = true;
     try {
@@ -605,7 +698,13 @@ export async function loginWithEmailOrUsername(identifier: string, password: str
     throw new Error(GENERIC_LOGIN_ERROR);
   }
 
-  let userData = await getDocument('users', 'user_' + cleanId);
+  const svc = await serverLogin(cleanId, cleanPass);
+  if (svc.status === 'invalid') throw new Error(GENERIC_LOGIN_ERROR);
+  if (svc.status === 'locked') throw new Error(svc.message || 'محاولات خاطئة كثيرة. حاول لاحقاً.');
+  if (svc.status === 'no_credential') throw new Error(svc.message || 'لا توجد كلمة مرور لهذا الحساب. يرجى مراجعة الإدارة لتعيين كلمة مرور.');
+  const verifiedByServer = svc.status === 'ok';
+
+  let userData = verifiedByServer ? svc.record : await getDocument('users', 'user_' + cleanId);
   if (!userData) {
     userData = await getDocument('users', cleanId);
   }
@@ -623,12 +722,13 @@ export async function loginWithEmailOrUsername(identifier: string, password: str
     throw new Error(GENERIC_LOGIN_ERROR);
   }
 
-  if (!hasAnyCredential(userData)) {
-    throw new Error('لا توجد كلمة مرور لهذا الحساب. يرجى مراجعة الإدارة لتعيين كلمة مرور.');
-  }
-
-  if (!(await checkRecordPassword(userData, cleanPass))) {
-    throw new Error(GENERIC_LOGIN_ERROR);
+  if (!verifiedByServer) {
+    if (!hasAnyCredential(userData)) {
+      throw new Error('لا توجد كلمة مرور لهذا الحساب. يرجى مراجعة الإدارة لتعيين كلمة مرور.');
+    }
+    if (!(await checkRecordPassword(userData, cleanPass))) {
+      throw new Error(GENERIC_LOGIN_ERROR);
+    }
   }
 
   if (userData.isActive === false) {
@@ -686,7 +786,7 @@ export async function verifyAccountPassword(
   // 2) أحدث نسخة من السحابة (مثلاً بعد تغيير كلمة المرور من جهاز آخر)
   if (user.uid) {
     try {
-      const record = await getDocumentStrict('users', user.uid);
+      const record = await getOwnAccount(user.uid);
       if (record) return await checkRecordPassword(record, clean);
     } catch {
       /* لا اتصال: نكتفي بنتيجة التحقق المحلي */
@@ -709,25 +809,15 @@ export async function changeAccountPassword(
   }
 
   try {
-    let record = await getDocumentStrict('users', uid);
-    if (!record && uid === ADMIN_UID) record = await getDocumentStrict('users', LEGACY_ADMIN_UID);
-    if (!record) return { success: false, error: 'الحساب غير موجود' };
-
-    if (!hasAnyCredential(record)) {
-      return { success: false, error: 'لا توجد كلمة مرور محفوظة لهذا الحساب. راجع الإدارة.' };
-    }
-    if (!(await checkRecordPassword(record, cleanOld))) {
-      return { success: false, error: 'كلمة المرور القديمة غير صحيحة' };
-    }
-
-    const next: any = {
-      ...record,
-      passwordHash: await hashPassword(cleanNew),
-      updatedAt: new Date().toISOString(),
-    };
-    delete next.password;
-
-    await setDocument('users', record.uid || uid, next);
+    // التحقق والكتابة يجريان على الخادم (دالة change-password)؛ التطبيق لا يكتب جدول الحسابات مباشرة
+    const res = await fetch(`${supabaseUrl}/functions/v1/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ uid, oldPassword: cleanOld, newPassword: cleanNew }),
+    });
+    const out: any = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) return { success: false, error: out.message || 'تعذر تغيير كلمة المرور' };
+    const next: any = { passwordHash: out.passwordHash };
 
     const session = getActiveLocalSession();
     if (session && session.uid === uid) {
@@ -767,11 +857,13 @@ export function isSubscriptionExpired(user: any): boolean {
 }
 
 /** حالة الحساب في السحابة (null عند تعذر الاتصال أو عدم وجود السجل) */
-export async function fetchAccountStatus(uid: string): Promise<{ isActive?: boolean; isPermanent?: boolean; trialExpiresAt?: string | null } | null> {
+export async function fetchAccountStatus(uid: string): Promise<{ isActive?: boolean; isPermanent?: boolean; trialExpiresAt?: string | null; features?: Record<string, any>; featureTimers?: Record<string, any>; cloud?: any; requiresCloud?: boolean; hasCloudField?: boolean } | null> {
   try {
-    const rec = await getDocumentStrict('users', uid);
+    const rec = await getOwnAccount(uid);
     if (!rec) return null;
-    return { isActive: rec.isActive, isPermanent: rec.isPermanent, trialExpiresAt: rec.trialExpiresAt ?? null };
+    const features: Record<string, any> = {};
+    for (const k of Object.keys(rec)) if (/^enable[A-Z]/.test(k)) features[k] = rec[k];
+    return { isActive: rec.isActive, isPermanent: rec.isPermanent, trialExpiresAt: rec.trialExpiresAt ?? null, features, featureTimers: rec.featureTimers || {}, cloud: rec.cloud, requiresCloud: rec.requiresCloud === true, hasCloudField: true };
   } catch {
     return null;
   }

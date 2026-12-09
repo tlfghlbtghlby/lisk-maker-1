@@ -1,0 +1,2 @@
+-- تحذيرات سحابات المحلات: الدالة اليومية ping_shop_clouds تسجّل طلباتها، وcheck_shop_cloud_pings (04:05 UTC) تحفظ الفاشل فقط وتغلقه عند أول نجاح.
+-- مطبّق على المشروع عبر migration باسم shop_cloud_alerts (الجداول: shop_cloud_alerts, shop_ping_requests؛ RLS مفعّل بلا سياسات).

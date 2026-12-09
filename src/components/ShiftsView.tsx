@@ -60,7 +60,8 @@ export const ShiftsView: React.FC<ShiftsViewProps> = ({ onViewInvoice }) => {
     currentDeviceId,
     deviceSessions,
     isActiveSessionsModalOpen,
-    setIsActiveSessionsModalOpen
+    setIsActiveSessionsModalOpen,
+    featureOn
   } = useApp();
 
   const otherActiveShifts = useMemo(() => {
@@ -346,7 +347,7 @@ export const ShiftsView: React.FC<ShiftsViewProps> = ({ onViewInvoice }) => {
           {hasPermission('canViewEmployeeReports') && (
             <button type="button" data-testid="open-emp-report" onClick={() => setEmpReportOpen(true)} className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs">👥 تقارير الموظفين</button>
           )}
-          {sessionRole === 'admin' && (
+          {sessionRole === 'admin' && featureOn('enableSessions') && (
             <button
               type="button"
               onClick={() => setIsActiveSessionsModalOpen(true)}
@@ -752,13 +753,13 @@ export const ShiftsView: React.FC<ShiftsViewProps> = ({ onViewInvoice }) => {
                     </p>
                   </div>
                 </div>
-                <button
+                {featureOn('enableSessions') && <button
                   type="button"
                   onClick={() => setIsActiveSessionsModalOpen(true)}
                   className="text-xs font-bold text-indigo-700 hover:text-indigo-900 underline cursor-pointer self-start sm:self-auto"
                 >
                   معاينة كافة الجلسات والأجهزة
-                </button>
+                </button>}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">

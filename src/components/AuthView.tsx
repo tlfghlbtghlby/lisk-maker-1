@@ -41,6 +41,11 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess, onContinueAsGuest
       } else if (reason === 'disabled') {
         sessionStorage.removeItem('auth_logout_reason');
         return '⚠️ تم تعطيل وتجميد هذا الحساب من قبل الإدارة. تم تسجيل الخروج التلقائي. يرجى مراجعة المدير العام.';
+      } else if (reason === 'device_limit') {
+        sessionStorage.removeItem('auth_logout_reason');
+        const detail = sessionStorage.getItem('auth_logout_detail');
+        sessionStorage.removeItem('auth_logout_detail');
+        return `📵 ${detail || 'بلغ الحساب الحد الأقصى للأجهزة المسموحة. يرجى مراجعة الإدارة.'}`;
       } else if (reason === 'trial_expired') {
         sessionStorage.removeItem('auth_logout_reason');
         return '⏳ عذراً، لقد انتهت الفترة التجريبية (3 أيام) أو انتهت صلاحية اشتراك هذا الحساب. تم تسجيل الخروج تلقائياً. يرجى التواصل مع المدير العام لتمديد أو تفعيل الحساب الدائمي.';
