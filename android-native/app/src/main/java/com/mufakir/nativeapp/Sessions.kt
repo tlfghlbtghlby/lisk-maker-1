@@ -107,9 +107,9 @@ object SessionRepo {
         return try {
             val cfg = CloudCfg.MAIN
             val id = docId(ctx, s)
-            val prev = Cloud.getDoc(cfg, "sessions", id)
+            val prev = SessionApi.get(s, id)
             if (prev != null && prev.optBoolean("terminated", false)) {
-                try { Cloud.deleteDoc(cfg, "sessions", id) } catch (e: Exception) { }
+                try { SessionApi.delete(s, id) } catch (e: Exception) { }
                 return false
             }
             val now = iso()
@@ -123,7 +123,7 @@ object SessionRepo {
             if (activeShiftId != null) doc.put("activeShiftId", activeShiftId)
             if (who.isNotEmpty()) doc.put("sessionWho", who)
             if (role.isNotEmpty()) doc.put("sessionRole", role)
-            Cloud.upsertDoc(cfg, "sessions", id, doc)
+            SessionApi.upsert(s, id, doc)
             true
         } catch (e: Exception) {
             // رفض الخادم لحد الأجهزة: DEVICE_LIMIT:<platform>:<limit>
@@ -138,12 +138,12 @@ object SessionRepo {
     }
 
     suspend fun remove(ctx: Context, s: Session) {
-        try { Cloud.deleteDoc(CloudCfg.MAIN, "sessions", docId(ctx, s)) } catch (e: Exception) { }
+        try { SessionApi.delete(s, docId(ctx, s)) } catch (e: Exception) { }
     }
 
     suspend fun list(ctx: Context, s: Session): List<JSONObject> {
         // لا نُخفي الجلسة بانقطاع اتصالها: تبقى مع "آخر ظهور" إلى أن ينهيها المالك.
-        return Cloud.listByPrefix(CloudCfg.MAIN, "sessions", "sess_${s.uid}_")
+        return SessionApi.list(s)
             .filter { it.optString("userId") == s.uid && !it.optBoolean("terminated", false) }
             .sortedByDescending { it.optString("lastActive") }
     }
@@ -163,10 +163,10 @@ object SessionRepo {
 
     suspend fun terminate(s: Session, doc: JSONObject) {
         val id = doc.optString("id")
-        val cur = Cloud.getDoc(CloudCfg.MAIN, "sessions", id) ?: return
+        val cur = SessionApi.get(s, id) ?: return
         if (cur.optString("userId") != s.uid) throw CloudException("لا يمكن إنهاء هذه الجلسة.")
         cur.put("terminated", true).put("terminatedAt", iso())
-        Cloud.upsertDoc(CloudCfg.MAIN, "sessions", id, cur)
+        SessionApi.upsert(s, id, cur)
     }
 }
 
@@ -313,5 +313,42 @@ fun SessionsScreen(session: Session, summary: StoreSummary?, isAdmin: Boolean, c
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("إلغاء") } },
         )
+    }
+}
+
+
+/** جلسات الأجهزة عبر دالة الخادم session-api (الهوية: uid + تجزئة كلمة المرور). يرجع للمسار القديم إن لم تتوفر الدالة. */
+object SessionApi {
+    private suspend fun call(s: Session, op: String, id: String? = null, doc: JSONObject? = null): JSONObject? {
+        if (s.pwHash.isEmpty()) return null
+        val body = JSONObject().put("op", op).put("uid", s.uid).put("passwordHash", s.pwHash)
+        if (id != null) body.put("id", id)
+        if (doc != null) body.put("doc", doc)
+        val (code, txt) = try {
+            Cloud.postJsonText(CloudCfg.MAIN.url + "/functions/v1/session-api", CloudCfg.MAIN.key, body)
+        } catch (e: Exception) { return null }
+        val j = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
+        if (code in 200..299 && j.optBoolean("ok")) return j
+        if (code == 404) return null
+        throw CloudException(j.optString("message").ifEmpty { j.optString("error", "failed") })
+    }
+
+    suspend fun get(s: Session, id: String): JSONObject? {
+        val j = call(s, "get", id) ?: return Cloud.getDoc(CloudCfg.MAIN, "sessions", id)
+        return j.optJSONObject("data")
+    }
+
+    suspend fun list(s: Session): List<JSONObject> {
+        val j = call(s, "list") ?: return Cloud.listByPrefix(CloudCfg.MAIN, "sessions", "sess_${s.uid}_")
+        val rows = j.optJSONArray("rows") ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optJSONObject("data") }
+    }
+
+    suspend fun upsert(s: Session, id: String, doc: JSONObject) {
+        if (call(s, "upsert", id, doc) == null) Cloud.upsertDoc(CloudCfg.MAIN, "sessions", id, doc)
+    }
+
+    suspend fun delete(s: Session, id: String) {
+        if (call(s, "delete", id) == null) Cloud.deleteDoc(CloudCfg.MAIN, "sessions", id)
     }
 }
