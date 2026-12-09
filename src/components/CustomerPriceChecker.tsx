@@ -3,8 +3,7 @@ import type { Html5Qrcode } from 'html5-qrcode';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
-import { getShopCloudPublic } from '../supabase';
-import { submitReservation, lookupCustomerCode, setReservationsCloud } from '../utils/reservations';
+import { submitReservation, lookupCustomerCode, setReservationsProxy } from '../utils/reservations';
 import { offerInfoFor } from '../utils/promotions';
 import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
@@ -311,62 +310,26 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }
       } catch {}
 
-      const candidateDocIds = Array.from(new Set([
-        `store_${cleanStore}`,
-        resolvedStoreId.trim(),
-        cleanStore,
-        `store_user_${cleanStore}`,
-        `user_${cleanStore}`,
-        `user_${cleanStore.replace(/^user_/, '')}`
-      ].filter(Boolean)));
-
       let foundData: any = null;
       let foundDocId = '';
 
-      // محل له سحابة مستقلة: موادّه هناك لا في الرئيسية (نقرأ إعدادها من وثيقة حسابه العامة)
-      let srcUrl: string = SUPABASE_URL;
-      let srcKey: string = SUPABASE_ANON_KEY;
+      // القراءة عبر وسيط الخادم: لا يُسلَّم مفتاح سحابة المحل للمتصفح، والمواد تصل بحقول العرض فقط
+      let viaProxy = false;
       try {
-        const bare = cleanStore.replace(/^user_/, '');
-        let cc: any = await getShopCloudPublic('user_' + bare);
-        if (cc === undefined) {
-          // الدالة غير متاحة: القراءة المباشرة القديمة مؤقتاً
-          const ur = await fetch(`${SUPABASE_URL}/rest/v1/documents?id=eq.${encodeURIComponent('user_' + bare)}&collection=eq.users&select=data`, {
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-          });
-          cc = ur.ok ? (await ur.json())?.[0]?.data?.cloud : null;
+        const pr = await fetch(`${SUPABASE_URL}/functions/v1/checker-proxy`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+          body: JSON.stringify({ action: 'doc', store: cleanStore }),
+        });
+        if (pr.ok) {
+          const pj = await pr.json();
+          viaProxy = true;
+          if (pj?.ok && pj.data) { foundData = pj.data; foundDocId = String(pj.id || ''); }
         }
-        if (cc && cc.enabled === true && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(String(cc.url || '').replace(/\/+$/, '')) && String(cc.anonKey || '').length >= 20) {
-          srcUrl = String(cc.url).replace(/\/+$/, '');
-          srcKey = String(cc.anonKey);
-        }
-      } catch {}
-
-      for (const docId of candidateDocIds) {
-        if (isCancelled) break;
-        try {
-          const response = await fetch(
-            `${srcUrl}/rest/v1/documents?id=eq.${encodeURIComponent(docId)}&select=id,data`,
-            {
-              headers: {
-                apikey: srcKey,
-                Authorization: `Bearer ${srcKey}`,
-              },
-            }
-          );
-
-          if (response.ok) {
-            const rows = await response.json();
-            if (rows && rows.length > 0 && rows[0]?.data) {
-              foundData = rows[0].data;
-              foundDocId = String(rows[0].id || docId);
-              break;
-            }
-          }
-        } catch (err) {
-          console.warn('Error fetching store document candidate:', docId, err);
-        }
+      } catch (err) {
+        console.warn('Error fetching store document via proxy:', err);
       }
+      if (viaProxy) setReservationsProxy(true);
 
       if (isCancelled) return;
 
@@ -399,7 +362,6 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
-        setReservationsCloud(srcUrl === SUPABASE_URL ? null : { url: srcUrl, key: srcKey });
         setPlusStore(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {
           mode: st.checkerStockMode === 'count' || st.checkerStockMode === 'colors' ? st.checkerStockMode : 'none',

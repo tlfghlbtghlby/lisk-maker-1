@@ -17,9 +17,19 @@ export interface Reservation {
 
 /** وجهة الحجوزات: السحابة الرئيسية افتراضياً، أو سحابة المحل الخاصة إن وُجدت */
 let target = { url: supabaseUrl, key: supabaseAnonKey };
-export const setReservationsCloud = (t: { url: string; key: string } | null) => { target = t && t.url && t.key ? { url: t.url.replace(/\/+$/, ''), key: t.key } : { url: supabaseUrl, key: supabaseAnonKey }; };
+let viaProxy = false;
+export const setReservationsCloud = (t: { url: string; key: string } | null) => { viaProxy = false; target = t && t.url && t.key ? { url: t.url.replace(/\/+$/, ''), key: t.key } : { url: supabaseUrl, key: supabaseAnonKey }; };
+
+/** صفحة فاحص الأسعار العامة: الحجز يمرّ عبر وسيط الخادم (بلا مفتاح سحابة المحل). */
+export const setReservationsProxy = (b: boolean) => { viaProxy = b; };
 
 async function rpc<T = any>(fn: string, body: any): Promise<T> {
+  if (viaProxy) {
+    const r = await fetch(`${supabaseUrl}/functions/v1/checker-proxy`, { method: 'POST', headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'rpc', store: body?.p_store, fn, args: body }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j?.ok) throw new Error(String(j?.message || j?.error || 'failed').slice(0, 200));
+    return j.result as T;
+  }
   const r = await fetch(`${target.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: target.key, Authorization: `Bearer ${target.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const t = await r.text();
   if (!r.ok) throw new Error(t.slice(0, 200));

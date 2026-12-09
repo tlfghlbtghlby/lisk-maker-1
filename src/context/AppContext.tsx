@@ -3,7 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef,
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
 import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired } from '../utils/shopCloud';
-import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
+import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
 import { 
   Product, 
   Customer, 
@@ -1344,7 +1344,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = async () => {
     const prevUid = currentUser?.uid;
     // إزالة سجل جلسة هذا الجهاز من السحابة حتى لا يظهر كجلسة مفتوحة
-    try { if (prevUid) await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', currentSessionId); } catch (e) {}
+    try { if (prevUid) await sessDelete(currentSessionId); } catch (e) {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
@@ -4084,12 +4084,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const uid = currentUser?.uid;
     if (!uid) return;
     try {
-      const { data, error: readErr } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionDocId).maybeSingle();
+      const { data: prevDoc, error: readErr } = await sessGet(sessionDocId);
       if (readErr) return; // تعذرت القراءة: لا نكتب فوق سجل قد يكون منتهياً من المالك
-      const prev: any = data?.data || null;
+      const prev: any = prevDoc || null;
       if (prev?.terminated) {
         // جهاز آخر أنهى هذه الجلسة: نخرج فوراً
-        try { await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', sessionDocId); } catch {}
+        try { await sessDelete(sessionDocId); } catch {}
         await logoutRef.current?.();
         return;
       }
@@ -4102,7 +4102,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDeviceLimits(limits);
         const limit = limits[platform];
         if (limit !== undefined) {
-          const { data: rows, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+          const { data: rows, error } = await sessList(uid);
           if (error) throw error;
           const used = (rows || [])
             .map((r: any) => r.data)
@@ -4138,10 +4138,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: prev?.createdAt || now,
         terminated: false,
       };
-      const { error: upErr } = await supabase.from('documents').upsert(
-        { collection: 'sessions', id: sessionDocId, data: doc, updated_at: now },
-        { onConflict: 'collection,id' }
-      );
+      const { error: upErr } = await sessUpsert(sessionDocId, doc);
       // رفض الخادم (قاعدة documents_device_limit_guard): DEVICE_LIMIT:<platform>:<limit>
       const m = /DEVICE_LIMIT:(android|web|windows):(\d+)/.exec(String((upErr as any)?.message || ''));
       if (m) {
@@ -4160,7 +4157,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!uid) { setDeviceSessions([]); setTerminatedSessions([]); return; }
     await checkAndBeat();
     try {
-      const { data, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
+      const { data, error } = await sessList(uid);
       if (error) throw error;
       const all: DeviceSession[] = (data || [])
         .map((r: any) => r.data)
@@ -4181,14 +4178,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true };
     }
     try {
-      const { data } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', sessionIdToTerminate).maybeSingle();
-      const target: any = data?.data;
+      const { data: targetDoc } = await sessGet(sessionIdToTerminate);
+      const target: any = targetDoc;
       if (!target || target.userId !== currentUser?.uid) return { success: false };
       const terminatedAt = new Date().toISOString();
-      const { error } = await supabase.from('documents').upsert(
-        { collection: 'sessions', id: sessionIdToTerminate, data: { ...target, terminated: true, terminatedAt }, updated_at: terminatedAt },
-        { onConflict: 'collection,id' }
-      );
+      const { error } = await sessUpsert(sessionIdToTerminate, { ...target, terminated: true, terminatedAt });
       if (error) throw error;
       // تُنقل إلى قائمة "بانتظار خروج الجهاز": يخرج الجهاز بنفسه عند اتصاله التالي ثم يحذف سجله
       setDeviceSessions(prev => prev.filter(s => s.id !== sessionIdToTerminate));
