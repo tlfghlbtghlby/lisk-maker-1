@@ -2,7 +2,7 @@ import { featureTimerOk } from '../utils/featureTimers';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
-import { refreshShopCloudCfg } from '../utils/shopCloud';
+import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired } from '../utils/shopCloud';
 import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
 import { 
   Product, 
@@ -1280,11 +1280,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const u = subUserRef.current;
         if (!u || u.role === 'admin') return;
         if (isSubscriptionExpired(u)) { await expireSessionRef.current('trial_expired'); return; }
-        if (typeof navigator !== 'undefined' && navigator.onLine && Date.now() - lastRemote > 5 * 60 * 1000) {
+        if (typeof navigator !== 'undefined' && navigator.onLine && Date.now() - lastRemote > 15 * 1000) {
           lastRemote = Date.now();
           const st = await fetchAccountStatus(u.uid);
           if (!st) return;
           if (st.isActive === false) { await expireSessionRef.current('disabled'); return; }
+          // إعداد سحابة المحل (مثل تفعيل نظام التغييرات) يُطبَّق فوراً دون خروج ودخول
+          if (st.hasCloudField) { setShopCloudRequired(u.uid, st.requiresCloud === true); setShopCloudCfg(u.uid, st.cloud); }
           // الميزات ومددها تُحفظ في الجلسة المحلية، فتبقى سارية وتنتهي في وقتها حتى دون إنترنت
           const feats = st.features || {};
           const tm = st.featureTimers || {};
@@ -1302,7 +1304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     check();
-    const timer = setInterval(check, 30 * 1000);
+    const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') check(); }, 20 * 1000);
     const onWake = () => { lastRemote = 0; check(); };
     window.addEventListener('online', onWake);
     document.addEventListener('visibilitychange', onWake);

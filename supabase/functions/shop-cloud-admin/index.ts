@@ -305,6 +305,8 @@ Deno.serve(async (req) => {
         trialExpiresAt: new Date(now.getTime() + 3 * 86400000).toISOString(),
         createdAt: now.toISOString(),
         requiresCloud: true,
+        // نظام التغييرات للسحابة الخاصة: مفعّل افتراضياً ويمكن إلغاؤه عند الإنشاء (يُستعمل كقيمة ابتدائية عند إعداد سحابة المحل)
+        deltaPlanned: body?.delta !== false,
       };
       await putDoc('users', uid, rec);
       return json({ ok: true, client: stripUser(rec) });
@@ -526,6 +528,19 @@ Deno.serve(async (req) => {
       const src = await getDoc('stores', `store_${uid}`);
       if (!src) return json({ ok: false, message: 'لا توجد بيانات لهذا المحل في السحابة الرئيسية (لا شيء لنقله).' }, 400);
       const before = docCounts(src);
+      // حماية: لا نكتب فوق سحابة محل تعمل بنظام التغييرات، ولا فوق سحابة فيها بيانات أحدث إلا بتأكيد صريح (force)
+      if (sc.cfg.delta === true) return json({ ok: false, blocked: true, message: 'هذا المحل يعمل بنظام التغييرات؛ النسخ من الرئيسية قد يمحو بياناته. أوقف نظام التغييرات أولاً إن كنت متأكداً.' }, 400);
+      if (body?.force !== true) {
+        const cur = await readShopStoreDoc(sc.cl, uid).catch(() => null);
+        if (cur) {
+          const curCnt = docCounts(cur);
+          const tNew = Date.parse(String(cur.updatedAt || '')) || 0, tSrc = Date.parse(String(src.updatedAt || '')) || 0;
+          const hasData = Object.values(curCnt as Record<string, number>).some((n) => Number(n) > 0);
+          if (hasData && (tNew > tSrc || JSON.stringify(curCnt) !== JSON.stringify(before))) {
+            return json({ ok: false, needForce: true, current: curCnt, source: before, message: `سحابة المحل فيها بيانات ${tNew > tSrc ? 'أحدث' : 'مختلفة'} (${fmtCnt(curCnt)}) عن نسخة الرئيسية (${fmtCnt(before)}). النسخ سيكتب فوقها.` });
+          }
+        }
+      }
       const up = await sc.cl.from('documents').upsert({ collection: 'stores', id: `store_${uid}`, data: src, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
       if (up.error) return json({ ok: false, message: `فشل الرفع إلى سحابة المحل: ${up.error.message}` }, 400);
       const back = await readShopStoreDoc(sc.cl, uid);
