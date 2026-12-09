@@ -1,6 +1,7 @@
 package com.mufakir.admin
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -224,6 +225,11 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var delta by remember { mutableStateOf(true) }
+    var cUrl by remember { mutableStateOf("") }
+    var cKey by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var cOn by remember { mutableStateOf(true) }
+    val flags = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>().also { m -> FEATURES.forEach { m[it.key] = it.defaultOn } } }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -231,15 +237,24 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("حساب جديد") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(username, { username = it }, label = { Text("اسم المستخدم (إنكليزي)") }, singleLine = true)
                 OutlinedTextField(password, { password = it }, label = { Text("كلمة المرور (6 فأكثر)") }, singleLine = true)
                 OutlinedTextField(store, { store = it }, label = { Text("اسم المتجر") }, singleLine = true)
                 OutlinedTextField(name, { name = it }, label = { Text("اسم صاحب الحساب") }, singleLine = true)
                 OutlinedTextField(phone, { phone = it }, label = { Text("الهاتف") }, singleLine = true)
+                Text("السحابة الخاصة بالمحل (اختياري)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                OutlinedTextField(cUrl, { cUrl = it }, label = { Text("رابط السحابة") }, singleLine = true)
+                OutlinedTextField(cKey, { cKey = it }, label = { Text("مفتاح السحابة (anon)") }, singleLine = true)
+                SecretField(token, { token = it }, "رمز السحابة (Access Token)")
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("السحابة مفعّلة", Modifier.weight(1f)); Switch(cOn, { cOn = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(delta, { delta = it })
                     Text("تفعيل نظام التغييرات (مُوصى به)", fontSize = 13.sp)
+                }
+                Text("الصلاحيات والميزات", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                FEATURES.forEach { f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(f.label, Modifier.weight(1f), fontSize = 13.sp); Switch(flags[f.key] == true, { flags[f.key] = it }) }
                 }
                 err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
@@ -248,18 +263,42 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
             Button(enabled = !busy, onClick = {
                 busy = true; err = null
                 scope.launch {
+                    var created = false
                     try {
+                        val hasCloud = cUrl.isNotBlank()
                         Api.call(key, "client_create") {
                             put("username", username.trim()); put("password", password)
                             put("storeName", store.trim()); put("displayName", name.trim()); put("phone", phone.trim()); put("delta", delta)
                         }
-                        onCreated()
-                    } catch (e: ApiError) { err = e.message }
+                        created = true
+                        val uid = "user_" + username.trim()
+                        val fields = org.json.JSONObject()
+                        FEATURES.forEach { fields.put(it.key, flags[it.key] == true) }
+                        if (hasCloud) fields.put("cloud", org.json.JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", false))
+                        Api.call(key, "client_update") { put("uid", uid); put("fields", fields) }
+                        if (hasCloud && token.isNotBlank()) Api.call(key, "save_token") { put("uid", uid); put("accessToken", token.trim()) }
+                        var note: String? = null
+                        if (hasCloud && delta && cOn) {
+                            if (token.isBlank()) note = "أُنشئ الحساب بدون نظام التغييرات: أدخل الرمز من شاشة الحساب ثم أعد الحفظ ليُفعَّل."
+                            else {
+                                try { Api.call(key, "apply") { put("uid", uid) } } catch (e: ApiError) { }
+                                val t = Api.call(key, "shop_test") { put("uid", uid) }
+                                if (t.optBoolean("ok") && t.optBoolean("deltaReady")) {
+                                    fields.put("cloud", org.json.JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", true))
+                                    Api.call(key, "client_update") { put("uid", uid); put("fields", fields) }
+                                } else note = "أُنشئ الحساب لكن قاعدة المحل ليست جاهزة لنظام التغييرات بعد (لم يُفعَّل)."
+                            }
+                        }
+                        if (note != null) err = note else onCreated()
+                        if (note != null) { /* يبقى الحوار ليرى المدير الملاحظة */ }
+                    } catch (e: ApiError) {
+                        err = if (created) "أُنشئ الحساب لكن تعذّر إكمال الإعداد: " + e.message else e.message
+                    }
                     busy = false
                 }
             }) { Text(if (busy) "…" else "إنشاء") }
         },
-        dismissButton = { TextButton(onClick = { if (!busy) onClose() }) { Text("إلغاء") } },
+        dismissButton = { TextButton(onClick = { if (!busy) { if (err?.startsWith("أُنشئ") == true) onCreated() else onClose() } }) { Text(if (err?.startsWith("أُنشئ") == true) "إغلاق" else "إلغاء") } },
     )
 }
 
