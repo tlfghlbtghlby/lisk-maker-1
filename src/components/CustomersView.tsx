@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { fmtDateTime } from '../utils/dateFmt';
 import { matchAr } from '../utils/arabicSearch';
 import { useApp } from '../context/AppContext';
@@ -282,9 +282,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
     setRecentReceipt(receipt);
     // Refresh selected customer state
-    const updated = customers.find((c) => c.id === selectedCustomer.id);
-    if (updated) setSelectedCustomer(updated);
+    // المتبقي يُقرأ حياً من قائمة الزبائن عند العرض (النسخة المحلية هنا قديمة قبل التحديث)
   };
+
+  // إبقاء الزبون المحدد مطابقاً لأحدث بياناته (الدين بعد التسديد)
+  useEffect(() => {
+    if (!selectedCustomer) return;
+    const updated = customers.find((c) => c.id === selectedCustomer.id);
+    if (updated && updated !== selectedCustomer) setSelectedCustomer(updated);
+  }, [customers]);
 
   // Submit new customer
   const handleCreateCustomerSubmit = (e: React.FormEvent) => {
@@ -1087,7 +1093,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                   </div>
                   <div className="flex justify-between">
                     <span>المتبقي في ذمة الزبون الآن:</span>
-                    <strong className={`font-bold ${selectedCustomer.totalDebt < 0 ? 'text-emerald-600' : 'text-amber-800'}`}>{formatMoney(selectedCustomer.totalDebt)}</strong>
+                    {(() => {
+                      const liveDebt = customers.find((c) => c.id === selectedCustomer.id)?.totalDebt ?? selectedCustomer.totalDebt;
+                      return <strong className={`font-bold ${liveDebt < 0 ? 'text-emerald-600' : 'text-amber-800'}`}>{formatMoney(liveDebt)}</strong>;
+                    })()}
                   </div>
                 </div>
 
