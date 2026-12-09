@@ -280,6 +280,8 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
     var sel by remember { mutableStateOf<Inv?>(null) }
     var returning by remember { mutableStateOf<Inv?>(null) }
     var printing by remember { mutableStateOf<Inv?>(null) }
+    var editing by remember { mutableStateOf<Inv?>(null) }
+    var deleting by remember { mutableStateOf<Inv?>(null) }
     val shown = remember(invoices, q) {
         val t = q.trim().lowercase()
         (if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }).take(400)
@@ -321,10 +323,15 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
                     if (i.remaining > 0) Text("الباقي: " + m(i.remaining), fontSize = 12.sp, color = cs.error)
                 }
             },
-            confirmButton = { TextButton(onClick = { printing = i; sel = null }) { Text("طباعة / مشاركة") } },
+            confirmButton = { Row { 
+                if (i.status != "returned" && LocalPerms.current.can("canEditInvoice")) TextButton(onClick = { editing = i; sel = null }) { Text("تعديل") }
+                if (LocalPerms.current.can("canDeleteInvoice")) TextButton(onClick = { deleting = i; sel = null }) { Text("حذف", color = cs.error) }
+                TextButton(onClick = { printing = i; sel = null }) { Text("طباعة") } } },
             dismissButton = { Row { if (i.status != "returned" && LocalPerms.current.can("canReturnInvoice")) TextButton(onClick = { returning = i; sel = null }) { Text("إرجاع") }; TextButton(onClick = { sel = null }) { Text("إغلاق") } } },
         )
     }
+    editing?.let { iv -> InvoiceEditDialog(session, iv, onDone = { editing = null; onChanged() }, onClose = { editing = null }) }
+    deleting?.let { iv -> InvoiceDeleteDialog(session, iv, onDone = { deleting = null; onChanged() }, onClose = { deleting = null }) }
     printing?.let { iv -> ReceiptDialog(iv, store.ifEmpty { session.storeName }, footer, onClose = { printing = null }) }
     returning?.let { iv -> ReturnDialog(session, iv, onDone = { returning = null; onChanged() }, onClose = { returning = null }) }
 }

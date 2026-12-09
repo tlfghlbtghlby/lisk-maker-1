@@ -398,9 +398,27 @@ data class Inv(
     val status: String = "", val items: List<InvItem> = emptyList(), val returned: Double = 0.0, val debtBefore: Double = 0.0, val debtAfter: Double = 0.0,
     val profit: Double = 0.0, val shiftId: String = "", val iso: String = "",
     val repId: String = "", val repCommission: Double = 0.0, val seal: String = "", val repName: String = "",
+    val due: String = "", val debtApplied: Boolean = true,
 )
 
 data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0, val disc: Double = 0.0, val gift: Boolean = false, val hidden: Boolean = false, val serials: List<String> = emptyList())
+
+/** أقرب تاريخ انتهاء للمادة (من تاريخها أو من دفعاتها)، وفارغ إن لم يوجد. */
+fun nearestExpiry(p: JSONObject): String {
+    val c = ArrayList<String>()
+    p.optString("expiryDate").takeIf { it.length >= 10 }?.let { c.add(it.take(10)) }
+    val b = p.optJSONArray("expiryBatches")
+    if (b != null) for (i in 0 until b.length()) { val o = b.optJSONObject(i) ?: continue; if (o.optDouble("qty", 0.0) > 0) o.optString("expiryDate").takeIf { it.length >= 10 }?.let { x -> c.add(x.take(10)) } }
+    return c.minOrNull() ?: ""
+}
+
+/** إعدادات عامة يضبطها الشاشة الرئيسية من إعدادات المتجر (تقرأها شاشات المواد). */
+object AppFlags {
+    @Volatile var expiryOn: Boolean = false
+    @Volatile var expiryWarnDays: Int = 30
+    @Volatile var usdOn: Boolean = false
+    @Volatile var usdRate: Double = 0.0
+}
 
 /** الأرقام التسلسلية المتاحة لمادة (قائمة نصوص). */
 fun serialsOf(p: JSONObject): List<String> {
@@ -412,14 +430,15 @@ data class Income(val date: String, val amount: Double, val profit: Double, val 
 data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
 data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String)
 
-data class Cust(val id: String, val name: String, val phone: String, val debt: Double)
+data class Cust(val id: String, val name: String, val phone: String, val debt: Double, val created: String = "")
 
 data class CartLine(val p: Prod, val qty: Double, val priceType: String, val unitPrice: Double)
 
 data class Prod(val id: String, val code: String, val extra: List<String>, val name: String, val category: String, val price: Double, val stock: Double, val cost: Double = 0.0,
     val wholesale: Double = 0.0, val superW: Double = 0.0, val special: Double = 0.0,
     val perCarton: Double = 0.0, val perDozen: Double = 0.0, val unit: String = "",
-    val trackSerials: Boolean = false, val serials: List<String> = emptyList())
+    val trackSerials: Boolean = false, val serials: List<String> = emptyList(),
+    val expiry: String = "", val usdOn: Boolean = false, val usdCost: Double = 0.0, val usdRetail: Double = 0.0, val usdWholesale: Double = 0.0)
 
 /** حقول المادة القابلة للتعديل (0 في الأسعار/الأعداد الاختيارية = غير مفعّل). */
 data class ProdFields(
@@ -427,6 +446,10 @@ data class ProdFields(
     val cost: Double, val price: Double, val wholesale: Double, val superW: Double, val special: Double,
     val perCarton: Double, val perDozen: Double, val stock: Double,
     val trackSerials: Boolean = false, val serials: List<String>? = null,
+    /** null = لا يُلمس؛ نص فارغ = حذف التاريخ. */
+    val expiry: String? = null,
+    /** أسعار الدولار [شراء، مفرد، جملة]؛ null = لا تُلمس، و usdOff = إلغاء التسعير بالدولار. */
+    val usd: List<Double>? = null, val usdOff: Boolean = false,
 )
 
 data class RecentInvoice(val title: String, val date: String, val total: Double, val cash: Boolean)
@@ -445,6 +468,9 @@ object StoreRepo {
         opt("piecesPerCarton", f.perCarton); opt("piecesPerDozen", f.perDozen)
         if (f.trackSerials) o.put("trackSerials", true) else o.remove("trackSerials")
         if (f.serials != null) { if (f.serials.isNotEmpty()) o.put("serials", JSONArray(f.serials)) else o.remove("serials") }
+        f.expiry?.let { e -> if (e.isNotBlank()) o.put("expiryDate", e.trim()) else o.remove("expiryDate") }
+        if (f.usd != null && f.usd.size >= 3) o.put("priceCurrency", "USD").put("usdPrices", JSONObject().put("cost", f.usd[0]).put("retail", f.usd[1]).put("wholesale", f.usd[2]))
+        else if (f.usdOff) { o.remove("priceCurrency"); o.remove("usdPrices") }
     }
 
     /** حفظ مادة: نقرأ البيانات الحالية أولاً ثم نعدّل المادة فقط حتى لا نمسح تغييرات أجهزة أخرى. */
@@ -545,7 +571,7 @@ object StoreRepo {
         return rec
     }
 
-    private fun sha256Hex(x: String): String =
+    internal fun sha256Hex(x: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(x.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     private fun round3(v: Double) = Math.round(v * 1000) / 1000.0
@@ -822,7 +848,9 @@ object StoreRepo {
             items.add(Prod(p.optString("id"), p.optString("code"), extra, p.optString("name"), p.optString("category"), p.optDouble("retailPrice", 0.0), st, p.optDouble("costPrice", 0.0),
                 p.optDouble("wholesalePrice", 0.0), p.optDouble("superWholesalePrice", 0.0), p.optDouble("specialPrice", 0.0),
                 p.optDouble("piecesPerCarton", 0.0), p.optDouble("piecesPerDozen", 0.0), p.optString("unit", ""),
-                p.optBoolean("trackSerials", false), serialsOf(p)))
+                p.optBoolean("trackSerials", false), serialsOf(p), nearestExpiry(p),
+                p.optString("priceCurrency") == "USD" && p.optJSONObject("usdPrices") != null,
+                p.optJSONObject("usdPrices")?.optDouble("cost", 0.0) ?: 0.0, p.optJSONObject("usdPrices")?.optDouble("retail", 0.0) ?: 0.0, p.optJSONObject("usdPrices")?.optDouble("wholesale", 0.0) ?: 0.0))
         }
         var debtors = 0
         var debt = 0.0
@@ -830,7 +858,7 @@ object StoreRepo {
         for (i in 0 until custs.length()) {
             val c = custs.optJSONObject(i) ?: continue
             val d = c.optDouble("totalDebt", 0.0)
-            custList.add(Cust(c.optString("id"), c.optString("name"), c.optString("phone"), d))
+            custList.add(Cust(c.optString("id"), c.optString("name"), c.optString("phone"), d, c.optString("createdAt")))
             if (d > 0) { debtors++; debt += d }
         }
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -866,7 +894,7 @@ object StoreRepo {
                         o.optDouble("discount", 0.0), o.optBoolean("isGift", false), o.optBoolean("hiddenFromPrint", false), serialsOf(o)) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
                 v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0), v.optString("seal"),
-                if (v.optBoolean("showRepOnInvoice", true)) v.optString("salesRepName") else ""))
+                if (v.optBoolean("showRepOnInvoice", true)) v.optString("salesRepName") else "", v.optString("paymentDueDate"), v.optBoolean("debtApplied", true)))
         }
         recent.sortByDescending { it.first }
         allInv.sortByDescending { it.first }

@@ -241,6 +241,13 @@ internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: 
     var extra by remember { mutableStateOf((p?.extra ?: emptyList()).joinToString("\n")) }
     var track by remember { mutableStateOf(p?.trackSerials ?: false) }
     var serialsTxt by remember { mutableStateOf((p?.serials ?: emptyList()).joinToString("\n")) }
+    val expiryShown = AppFlags.expiryOn || (p?.expiry ?: "").isNotEmpty()
+    var expiry by remember { mutableStateOf(p?.expiry ?: "") }
+    val usdAvail = AppFlags.usdOn && AppFlags.usdRate > 0
+    var usdOn by remember { mutableStateOf(p?.usdOn ?: false) }
+    var uCost by remember { mutableStateOf(if (p != null && p.usdCost != 0.0) p.usdCost.toString().removeSuffix(".0") else "") }
+    var uRetail by remember { mutableStateOf(if (p != null && p.usdRetail != 0.0) p.usdRetail.toString().removeSuffix(".0") else "") }
+    var uWhole by remember { mutableStateOf(if (p != null && p.usdWholesale != 0.0) p.usdWholesale.toString().removeSuffix(".0") else "") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var looking by remember { mutableStateOf(false) }
@@ -292,12 +299,26 @@ internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: 
                 else if (lookupMsg != null) Text(lookupMsg!!, fontSize = 12.sp, color = cs.primary)
                 OutlinedTextField(cat, { cat = it }, label = { Text("الفئة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(extra, { extra = it }, label = { Text("باركودات إضافية (واحد بكل سطر)") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (usdAvail || usdOn) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = usdOn, onCheckedChange = { usdOn = it })
+                        Text("التسعير بالدولار (سعر الصرف " + num(AppFlags.usdRate) + ")", fontSize = 13.sp)
+                    }
+                    if (usdOn) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (canCost) OutlinedTextField(uCost, { uCost = it }, label = { Text("الشراء $") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                            OutlinedTextField(uRetail, { uRetail = it }, label = { Text("المفرد $") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                            OutlinedTextField(uWhole, { uWhole = it }, label = { Text("الجملة $") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                        }
+                        Text("بالدينار: شراء " + num(n(uCost) * AppFlags.usdRate) + " · مفرد " + num(n(uRetail) * AppFlags.usdRate) + " · جملة " + num((if (n(uWhole) > 0) n(uWhole) else n(uRetail)) * AppFlags.usdRate), fontSize = 11.sp, color = cs.primary)
+                    }
+                }
+                if (!usdOn) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (LocalPerms.current.can("canViewCostPrice")) OutlinedTextField(cost, { cost = it }, label = { Text("الشراء") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                     OutlinedTextField(price, { price = it }, label = { Text("المفرد") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(wh, { wh = it }, label = { Text("الجملة") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
+                    if (!usdOn) OutlinedTextField(wh, { wh = it }, label = { Text("الجملة") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                     OutlinedTextField(sw, { sw = it }, label = { Text("جملة الجملة") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(sp, { sp = it }, label = { Text("السعر الخاص") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
@@ -307,6 +328,7 @@ internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: 
                 }
                 OutlinedTextField(unit, { unit = it }, label = { Text("الوحدة (قطعة)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(stock, { stock = it }, label = { Text("المخزون") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
+                if (expiryShown) OutlinedTextField(expiry, { expiry = it }, label = { Text("تاريخ انتهاء الصلاحية (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (serialsOn || track) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(checked = track, onCheckedChange = { track = it })
@@ -325,12 +347,20 @@ internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: 
                 busy = true; err = null
                 scope.launch {
                     try {
+                        if (expiry.isNotBlank() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(expiry.trim())) throw CloudException("اكتب تاريخ الصلاحية بصيغة 2026-12-31.")
+                        val rate = AppFlags.usdRate
+                        val ic = if (usdOn) Math.round(n(uCost) * rate).toDouble() else n(cost)
+                        val ir = if (usdOn) Math.round(n(uRetail) * rate).toDouble() else n(price)
+                        val iw = if (usdOn) Math.round((if (n(uWhole) > 0) n(uWhole) else n(uRetail)) * rate).toDouble() else n(wh)
                         StoreRepo.saveProduct(
                             session, p?.id,
                             ProdFields(
                                 name, code, extra.split("\n", ",").map { it.trim() }.filter { it.isNotEmpty() && it != code.trim() }.distinct(),
-                                cat, unit, n(cost), n(price), n(wh), n(sw), n(sp), n(pc), n(pd), n(stock),
+                                cat, unit, ic, ir, iw, n(sw), n(sp), n(pc), n(pd), n(stock),
                                 track, if (track || serialsTxt.isNotBlank()) serialsTxt.split("\n", ",", ";", "،").map { it.trim() }.filter { it.isNotEmpty() }.distinct() else null,
+                                expiry = if (expiryShown && expiry.trim() != (p?.expiry ?: "")) expiry.trim() else null,
+                                usd = if (usdOn) listOf(n(uCost), n(uRetail), if (n(uWhole) > 0) n(uWhole) else n(uRetail)) else null,
+                                usdOff = !usdOn && (p?.usdOn == true),
                             ),
                         )
                         onDone()

@@ -180,6 +180,7 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
             OutlinedTextField(footer, { footer = it }, label = { Text("ملاحظة أسفل الوصل") }, modifier = Modifier.fillMaxWidth())
             Button(enabled = !busy, onClick = { run { SettingsRepo.saveStore(session, name, currency, footer) } }, shape = RoundedCornerShape(14.dp)) { Text("حفظ") }
         }
+        UsdRateCard(session, sm, onChanged)
         Card3("الشفتات المعدّة") {
             val presets = sm?.presets ?: emptyList()
             if (presets.isEmpty()) Text("لا توجد شفتات معدّة.", fontSize = 12.sp, color = cs.onSurfaceVariant)

@@ -83,12 +83,67 @@ class Tx(val s: Session) {
 
     fun settingsChanged() { settingsDirty = true }
 
+    /** حذف عنصر: علامة «محذوف» في نظام التغييرات، أو إزالة من المصفوفة في الوثيقة الكاملة. */
+    fun remove(coll: String, id: String) {
+        if (delta) dirty["$coll|$id"] = coll to JSONObject().put("id", id).put("_deleted", true).put("updatedAt", isoNow())
+        else {
+            val old = arr(coll); val na = JSONArray()
+            for (i in 0 until old.length()) { val o = old.optJSONObject(i); if (o == null || o.optString("id") != id) na.put(old.get(i)) }
+            doc.put(coll, na)
+        }
+    }
+
+    // ---- سلة المحذوفات وشواهد الحذف (نفس صيغة تطبيق الويب: r_meta trash/tombstones أو وثيقة المتجر) ----
+    private var trashArr: JSONArray? = null
+    private var tombObj: JSONObject? = null
+    private var trashDirty = false
+    private var tombDirty = false
+
+    suspend fun trash(): JSONArray {
+        trashArr?.let { return it }
+        val a = if (delta) Cloud.getDoc(cfg, "r_meta", "trash")?.optJSONArray("v") ?: JSONArray()
+        else doc.optJSONArray("trash") ?: JSONArray()
+        trashArr = a; return a
+    }
+
+    suspend fun tombstones(): JSONObject {
+        tombObj?.let { return it }
+        val o = if (delta) Cloud.getDoc(cfg, "r_meta", "tombstones")?.optJSONObject("v") ?: JSONObject()
+        else doc.optJSONObject("tombstones") ?: JSONObject()
+        tombObj = o; return o
+    }
+
+    fun setTrash(a: JSONArray) { trashArr = a; trashDirty = true }
+    fun tombsChanged() { tombDirty = true }
+
+    /** يضع نسخة من العنصر في السلة (تبقى 3 أيام) ويسجّل شاهد حذف حتى لا تعيده الأجهزة الأخرى. */
+    suspend fun moveToTrash(section: String, data: JSONObject, label: String, by: String, details: String = "") {
+        val now = isoNow(); val id = data.optString("id")
+        val entry = JSONObject().put("id", "d_${section}_${id}_${System.currentTimeMillis()}_${(1000..9999).random().toString(36)}")
+            .put("section", section).put("entityId", id).put("label", label).put("data", JSONObject(data.toString()))
+            .put("deletedAt", now).put("reason", "deleted").put("deletedBy", by)
+            .put("explain", JSONObject().put("kind", "deleted").put("actor", by))
+        if (details.isNotEmpty()) entry.put("details", details)
+        val old = trash(); val na = JSONArray(); na.put(entry)
+        val cutoff = System.currentTimeMillis() - 3L * 86400000L
+        for (i in 0 until old.length()) { val e = old.optJSONObject(i) ?: continue; if (isoMillis(e.optString("deletedAt")) >= cutoff) na.put(e) }
+        setTrash(na)
+        val t = tombstones(); val sec = t.optJSONObject(section) ?: JSONObject().also { t.put(section, it) }
+        sec.put(id, now); tombsChanged()
+    }
+
     suspend fun commit() {
         if (delta) {
             for ((_, p) in dirty) Cloud.upsertDoc(cfg, "r_${p.first}", p.second.optString("id"), p.second)
             val so = settingsObj
             if (settingsDirty && so != null) Cloud.upsertDoc(cfg, "r_meta", "settings", JSONObject().put("v", so))
-        } else Cloud.upsertDoc(cfg, "stores", docId, doc)
+            val ta = trashArr; if (trashDirty && ta != null) Cloud.upsertDoc(cfg, "r_meta", "trash", JSONObject().put("v", ta))
+            val tb = tombObj; if (tombDirty && tb != null) Cloud.upsertDoc(cfg, "r_meta", "tombstones", JSONObject().put("v", tb))
+        } else {
+            trashArr?.let { if (trashDirty) doc.put("trash", it) }
+            tombObj?.let { if (tombDirty) doc.put("tombstones", it) }
+            Cloud.upsertDoc(cfg, "stores", docId, doc)
+        }
     }
 }
 
