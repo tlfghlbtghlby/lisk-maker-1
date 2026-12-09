@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { ADMIN_EMAIL } from './types';
 import { shopClientFor, shopDeltaFor, shopCloudBlocked, setShopCloudRequired, setShopCloudCfg } from './utils/shopCloud';
-import { deltaPull, deltaPush, deltaReset } from './utils/deltaSync';
+import { deltaKnownCount, deltaPull, deltaPush, deltaReset } from './utils/deltaSync';
 import { hashPassword, verifyPassword, isPasswordHash } from './utils/passwordHash';
 
 import { supabaseUrl, supabaseAnonKey } from './supabaseConfig';
@@ -15,16 +15,18 @@ const isTransientErr = (e: any) => /57014|statement timeout|timeout|timed out|fe
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const selfHealed = new Set<string>();
-/** هل في هذا المتصفح نسخة محلية من المواد/القوائم؟ */
-function hasLocalStore(): boolean {
+function localLooksIncomplete(docId: string): boolean {
   try {
-    return ['cached_pos_products', 'cached_pos_invoices', 'cached_pos_customers'].some((k) => {
-      const v = localStorage.getItem(k);
-      return !!v && v !== '[]' && v !== 'null';
-    });
-  } catch { return true; }
+    for (const [col, key] of [['products', 'cached_pos_products'], ['customers', 'cached_pos_customers'], ['invoices', 'cached_pos_invoices']] as const) {
+      const known = deltaKnownCount(docId, col);
+      if (known === 0) continue;
+      const v = localStorage.getItem(key);
+      let n = 0; try { n = v ? (JSON.parse(v) || []).length : 0; } catch { n = 0; }
+      if (n < known * 0.9) return true;
+    }
+    return false;
+  } catch { return false; }
 }
-
 // دالة لجلب وثيقة محددة من السحابة (تُرجع null عند الخطأ أو عدم الوجود)
 export async function getDocument(collectionName: string, docId: string) {
   if (shopCloudBlocked(collectionName, docId)) return null; // حساب يلزمه سحابة خاصة ولم تُفعَّل: لا نقرأ من الرئيسية
@@ -35,8 +37,9 @@ export async function getDocument(collectionName: string, docId: string) {
     for (let i = 0; i < 3; i++) {
       try {
         let r = await deltaPull(dcl, docId);
-        // علاج ذاتي: إن لم يرجع أي سجل وهذا الجهاز لا يحمل نسخة محلية فمؤشر/سجل القراءة المحفوظ قديم؛ نصفّره ونقرأ من الصفر مرة واحدة
-        if (!r.empty && !selfHealed.has(docId) && !hasLocalStore() && r.doc && !['products', 'customers', 'invoices'].some((k) => Array.isArray(r.doc[k]) && r.doc[k].length)) {
+        // علاج ذاتي: إن كان سجل القراءة المحفوظ يقول إن الجهاز استلم عناصر لكن نسخته المحلية ناقصة/فارغة
+        // (مثلاً الفواتير كبيرة ولا تُحفظ محلياً)، نصفّر المؤشر ونقرأ من الصفر مرة واحدة في الجلسة
+        if (!selfHealed.has(docId) && localLooksIncomplete(docId)) {
           selfHealed.add(docId);
           deltaReset(docId);
           r = await deltaPull(dcl, docId);

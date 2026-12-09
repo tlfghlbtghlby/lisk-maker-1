@@ -164,3 +164,8 @@ export function deltaReset(docId: string) {
   memKnown.delete(docId); pendingCursor.delete(docId);
   try { localStorage.removeItem(kKnown(docId)); localStorage.removeItem(kCursor(docId)); } catch { /* ignore */ }
 }
+
+/** عدد عناصر قسم معيّن التي يظن هذا الجهاز أنه استلمها سابقاً (لكشف نسخة محلية ناقصة) */
+export function deltaKnownCount(docId: string, col: ItemCol): number {
+  return Object.keys(loadKnown(docId).items[col] || {}).length;
+}
