@@ -44,6 +44,16 @@ async function sha256(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// إثبات هوية صاحب الحساب (أول ربط فقط): نفس أسلوب account-status.
+const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
+const sameHash = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+async function ownsStore(storeUid: string, passwordHash: string): Promise<boolean> {
+  if (!isHash(passwordHash)) return false;
+  const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', storeUid).maybeSingle();
+  const rec: any = (data as any)?.data;
+  return !!rec && isHash(rec.passwordHash) && sameHash(rec.passwordHash, passwordHash);
+}
+
 async function tg(method: string, payload: Record<string, unknown>) {
   const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
     method: 'POST',
@@ -217,6 +227,8 @@ Deno.serve(async req => {
     const { data: existing } = await sb.from('tg_stores').select('secret_hash').eq('store_uid', storeUid).maybeSingle();
     const hash = await sha256(secret);
     if (!existing) {
+      // أول ربط لهذا المتجر (أي نوع): لا بد من إثبات أنك صاحب الحساب (storeUid وحده معروف عاماً عبر رابط فاحص الأسعار)
+      if (!(await ownsStore(storeUid, String(body.passwordHash || '')))) return json({ error: 'forbidden' }, 403);
       const { error } = await sb.from('tg_stores').insert({ store_uid: storeUid, secret_hash: hash, store_name: body.storeName || null });
       if (error) return json({ error: 'store_insert_failed' }, 500);
     } else if (existing.secret_hash !== hash) {

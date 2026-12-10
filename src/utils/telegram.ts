@@ -4,7 +4,16 @@ export * from './telegramCore';
 
 export const TG_FUNCTION_URL = `${supabaseUrl}/functions/v1/telegram-bot`;
 
+// بصمة كلمة سر صاحب الحساب الحالية (لإثبات أول ربط تليجرام للمتجر). نفس مفتاح الجلسة المستعمل في بقية الدوال.
+function ownerPasswordHash(): string | undefined {
+  try {
+    const s = JSON.parse(localStorage.getItem('active_client_session') || 'null');
+    return typeof s?.passwordHash === 'string' && s.passwordHash.startsWith('pbkdf2$') ? s.passwordHash : undefined;
+  } catch { return undefined; }
+}
+
 async function call(body: Record<string, unknown>): Promise<any> {
+  if (body.action === 'register' && !body.passwordHash) body.passwordHash = ownerPasswordHash();
   const res = await fetch(TG_FUNCTION_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey },
@@ -25,7 +34,7 @@ async function call(body: Record<string, unknown>): Promise<any> {
 export const tgInfo = () => call({ action: 'info' });
 export const tgRegister = (p: {
   storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; code: string;
-  customerId?: string; customerName?: string; storeName?: string; repId?: string; repName?: string;
+  customerId?: string; customerName?: string; storeName?: string; repId?: string; repName?: string; passwordHash?: string;
 }) => call({ action: 'register', ...p });
 export const tgStatus = (p: { storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; customerId?: string; repId?: string }) =>
   call({ action: 'status', ...p });
