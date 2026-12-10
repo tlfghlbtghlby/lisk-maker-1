@@ -1,4 +1,5 @@
 import { Customer, Invoice, PaymentRecord } from '../types';
+import { escapeHtml as esc } from './escapeHtml';
 
 /** رقم دولي لواتساب (العراق افتراضياً) */
 export function normalizeWaPhone(raw?: string): string {
@@ -100,22 +101,22 @@ async function elementToPdf(el: HTMLElement): Promise<string> {
 
 /** PDF لقائمة البيع نفسها (مواد، مجموع، مسدد، دين) مع توقيع البرنامج */
 export async function buildInvoicePdf(inv: any, c: Customer, storeName: string, currency: string, prevDebt: number, newDebt: number): Promise<{ base64: string; fileName: string }> {
-  const cur = curName(currency);
+  const cur = esc(curName(currency));
   const td = 'padding:5px 8px;border:1px solid #ccc';
   const rows = (inv.items || []).map((it: any) =>
-    `<tr><td style="${td}">${it.productName || it.name || ''}${it.packLabel ? ' (' + it.packLabel + ')' : ''}</td><td style="${td};text-align:center">${fmt(it.quantity)}</td><td style="${td};text-align:left">${fmt(it.unitPrice)}</td><td style="${td};text-align:left">${fmt(it.total)}</td></tr>`).join('');
+    `<tr><td style="${td}">${esc(it.productName || it.name || '')}${it.packLabel ? ' (' + esc(it.packLabel) + ')' : ''}</td><td style="${td};text-align:center">${fmt(it.quantity)}</td><td style="${td};text-align:left">${fmt(it.unitPrice)}</td><td style="${td};text-align:left">${fmt(it.total)}</td></tr>`).join('');
   const el = document.createElement('div');
   el.setAttribute('dir', 'rtl');
   el.style.cssText = 'position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;font-family:Tajawal,Arial,sans-serif;padding:24px;font-size:14px';
-  el.innerHTML = `<h2 style="margin:0 0 4px">${storeName}</h2>
-    <h3 style="margin:0 0 4px">قائمة بيع رقم ${inv.invoiceNumber}</h3>
-    <div style="margin-bottom:10px">الزبون: <b>${c.name}</b> &nbsp;|&nbsp; التاريخ: ${String(inv.date || '').slice(0, 10)}</div>
+  el.innerHTML = `<h2 style="margin:0 0 4px">${esc(storeName)}</h2>
+    <h3 style="margin:0 0 4px">قائمة بيع رقم ${esc(inv.invoiceNumber)}</h3>
+    <div style="margin-bottom:10px">الزبون: <b>${esc(c.name)}</b> &nbsp;|&nbsp; التاريخ: ${esc(String(inv.date || '').slice(0, 10))}</div>
     <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#eee"><th style="${td}">المادة</th><th style="${td}">الكمية</th><th style="${td}">السعر</th><th style="${td}">المجموع</th></tr></thead><tbody>${rows}</tbody></table>
     <div style="margin-top:12px;line-height:1.9">
       ${inv.discount ? `<div>الخصم: ${fmt(inv.discount)} ${cur}</div>` : ''}
       <div>مجموع القائمة: <b>${fmt(inv.total)} ${cur}</b></div>
       <div>المسدد: ${fmt(inv.paidAmount || 0)} ${cur}</div>
-      ${noteOf((inv as any).notes, (inv as any).specialNote) ? `<div>ملاحظة: ${noteOf((inv as any).notes, (inv as any).specialNote).replace(/</g, '&lt;')}</div>` : ''}
+      ${noteOf((inv as any).notes, (inv as any).specialNote) ? `<div>ملاحظة: ${esc(noteOf((inv as any).notes, (inv as any).specialNote))}</div>` : ''}
       <div>الدين القديم: ${fmt(prevDebt)} ${cur}</div>
       <div style="font-size:16px">إجمالي الدين: <b>${fmt(newDebt)} ${cur}</b></div>
     </div>
@@ -125,22 +126,21 @@ export async function buildInvoicePdf(inv: any, c: Customer, storeName: string, 
 
 export async function buildStatementPdf(c: Customer, invoices: Invoice[], payments: PaymentRecord[], storeName: string, currency: string, debtEntries: any[] = []): Promise<{ base64: string; fileName: string }> {
   const rows: { d: string; t: string; debit: number; credit: number }[] = [];
-  const esc = (s: any) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const withNote = (t: string, n: string) => n ? `${t}<div style="font-size:11px;color:#444">ملاحظة: ${esc(n)}</div>` : t;
   invoices.filter(i => i.customerId === c.id).forEach(i =>
-    rows.push({ d: i.date, t: withNote(`قائمة ${i.invoiceNumber}`, noteOf((i as any).notes, (i as any).specialNote)), debit: Math.max(0, i.total - (i.paidAmount || 0)), credit: 0 }));
+    rows.push({ d: i.date, t: withNote(`قائمة ${esc(i.invoiceNumber)}`, noteOf((i as any).notes, (i as any).specialNote)), debit: Math.max(0, i.total - (i.paidAmount || 0)), credit: 0 }));
   payments.filter(p => p.customerId === c.id && !p.voided).forEach(p =>
-    rows.push({ d: p.date, t: withNote('دفعة ' + (p.receiptNumber || ''), p.notes || ''), debit: 0, credit: p.amount }));
+    rows.push({ d: p.date, t: withNote('دفعة ' + esc(p.receiptNumber || ''), p.notes || ''), debit: 0, credit: p.amount }));
   (debtEntries || []).filter((d: any) => d.customerId === c.id).forEach((d: any) =>
-    rows.push({ d: d.date, t: withNote('دين مضاف ' + (d.receiptNumber || ''), d.notes || ''), debit: Number(d.amount) || 0, credit: 0 }));
+    rows.push({ d: d.date, t: withNote('دين مضاف ' + esc(d.receiptNumber || ''), d.notes || ''), debit: Number(d.amount) || 0, credit: 0 }));
   rows.sort((a, b) => String(b.d).localeCompare(String(a.d)));
   const body = rows.slice(0, 60).map(r =>
-    `<tr><td style="padding:5px 8px;border:1px solid #ccc">${dt(r.d)}</td><td style="padding:5px 8px;border:1px solid #ccc">${r.t}</td><td style="padding:5px 8px;border:1px solid #ccc;text-align:left">${r.debit ? fmt(r.debit) : ''}</td><td style="padding:5px 8px;border:1px solid #ccc;text-align:left">${r.credit ? fmt(r.credit) : ''}</td></tr>`).join('');
+    `<tr><td style="padding:5px 8px;border:1px solid #ccc">${esc(dt(r.d))}</td><td style="padding:5px 8px;border:1px solid #ccc">${r.t}</td><td style="padding:5px 8px;border:1px solid #ccc;text-align:left">${r.debit ? fmt(r.debit) : ''}</td><td style="padding:5px 8px;border:1px solid #ccc;text-align:left">${r.credit ? fmt(r.credit) : ''}</td></tr>`).join('');
   const el = document.createElement('div');
   el.setAttribute('dir', 'rtl');
   el.style.cssText = 'position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;font-family:Tajawal,Arial,sans-serif;padding:24px;font-size:14px';
-  el.innerHTML = `<h2 style="margin:0 0 4px">${storeName}</h2><h3 style="margin:0 0 12px">كشف حساب الزبون: ${c.name}</h3>
-    <div style="margin-bottom:12px;font-weight:bold">الدين الحالي: ${fmt(c.totalDebt)} ${currency}</div>
+  el.innerHTML = `<h2 style="margin:0 0 4px">${esc(storeName)}</h2><h3 style="margin:0 0 12px">كشف حساب الزبون: ${esc(c.name)}</h3>
+    <div style="margin-bottom:12px;font-weight:bold">الدين الحالي: ${fmt(c.totalDebt)} ${esc(currency)}</div>
     <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#eee"><th style="padding:5px 8px;border:1px solid #ccc">التاريخ</th><th style="padding:5px 8px;border:1px solid #ccc">البيان</th><th style="padding:5px 8px;border:1px solid #ccc">دين</th><th style="padding:5px 8px;border:1px solid #ccc">مسدد</th></tr></thead><tbody>${body}</tbody></table><div style="margin-top:18px;text-align:center;font-size:11px;color:#6b7280">✦ برنامج المفكر المحاسبي ✦</div>`;
   return { base64: await elementToPdf(el), fileName: `statement-${c.name.replace(/[\\/:*?"<>|\s]/g, '_')}.pdf` };
 }
