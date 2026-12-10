@@ -1,6 +1,6 @@
 // تسجيل دخول الحسابات (المدير والزبائن والكاشيرات) من جهة الخادم.
 // التحقق من كلمة المرور يتم هنا، ولا تُرسل بيانات الحساب إلا لمن أثبت كلمة مروره.
-// حدّ المحاولات: 5 خاطئة ثم قفل 15 دقيقة لكل معرّف.
+// حدّ المحاولات: 5 خاطئة ثم قفل 15 دقيقة لكل معرّف، و10 خاطئة كل 15 دقيقة لكل جهاز (عنوان شبكي، يُحفظ مجزَّأً).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -14,6 +14,7 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 const ITER = 210000;
 const MAX_FAILS = 5;
 const LOCK_MIN = 15;
+const IP_MAX_FAILS = 10; // محاولات خاطئة مسموحة لكل جهاز خلال نافذة LOCK_MIN دقيقة
 const ADMIN_EMAIL = 'tlfghlbtghlby@gmail.com';
 const LEGACY_ADMIN = 'admin_master_001';
 const RESERVED = new Set(['admin', 'administrator', 'root', 'system', 'superadmin', 'admin_master_001']);
@@ -35,6 +36,13 @@ async function check(rec: any, pw: string) {
   }
   if (rec.password != null && String(rec.password).trim() !== '') return String(rec.password).trim() === pw;
   return false;
+}
+
+async function ipKey(req: Request): Promise<string | null> {
+  const raw = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+  if (!raw) return null;
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ip:' + raw)));
+  return 'ip:' + Array.from(h.slice(0, 10)).map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 async function getUser(id: string): Promise<{ id: string; data: any } | null> {
@@ -60,7 +68,27 @@ Deno.serve(async (req) => {
       const m = Math.ceil((Date.parse(att.locked_until) - Date.now()) / 60000);
       return json({ error: 'locked', message: `محاولات خاطئة كثيرة. حاول بعد ${m} دقيقة.` }, 429);
     }
+    const ipk = await ipKey(req);
+    let ipAtt: { fails: number; locked_until: string | null; updated_at: string } | null = null;
+    if (ipk) {
+      const { data: ia } = await sb.from('password_attempts').select('fails,locked_until,updated_at').eq('uid', ipk).maybeSingle();
+      ipAtt = ia as any;
+      if (ipAtt?.locked_until && Date.parse(ipAtt.locked_until) > Date.now()) {
+        const m = Math.ceil((Date.parse(ipAtt.locked_until) - Date.now()) / 60000);
+        return json({ error: 'locked', message: `محاولات خاطئة كثيرة من هذا الجهاز. حاول بعد ${m} دقيقة.` }, 429);
+      }
+    }
+    // عدّاد الجهاز: لا يُصفَّر بنجاح الدخول (حتى لا يستعمله مهاجم بحساب سليم)، بل ينتهي بانتهاء النافذة.
+    const ipFail = async () => {
+      if (!ipk) return;
+      const fresh = ipAtt && ipAtt.updated_at && Date.now() - Date.parse(ipAtt.updated_at) < LOCK_MIN * 60000;
+      const n = (fresh ? (ipAtt!.fails || 0) : 0) + 1;
+      const now = new Date().toISOString();
+      if (n >= IP_MAX_FAILS) await sb.from('password_attempts').upsert({ uid: ipk, fails: 0, locked_until: new Date(Date.now() + LOCK_MIN * 60000).toISOString(), updated_at: now });
+      else await sb.from('password_attempts').upsert({ uid: ipk, fails: n, locked_until: null, updated_at: fresh ? ipAtt!.updated_at : now });
+    };
     const fail = async () => {
+      await ipFail();
       const fails = (att?.fails || 0) + 1;
       await sb.from('password_attempts').upsert({ uid: key, fails: fails >= MAX_FAILS ? 0 : fails, locked_until: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MIN * 60000).toISOString() : null, updated_at: new Date().toISOString() });
       return json({ error: 'invalid' }, 403);
