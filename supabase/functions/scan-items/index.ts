@@ -5,7 +5,7 @@
 //   GEMINI_MODEL           : اسم النموذج (الافتراضي gemini-2.5-flash مع بدائل احتياطية)
 //   AI_SCAN_PER_STORE_DAILY / AI_SCAN_GLOBAL_DAILY: قيم افتراضية (40 / 400) تُتجاوز بما تضبطه الإدارة من لوحة التحكم
 //
-// الطلب POST JSON: { image: base64 بدون بادئة, mime?: 'image/jpeg', storeId: string }
+// الطلب POST JSON: { image: base64 بدون بادئة, mime?: 'image/jpeg', storeId: string, printed?: boolean }
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
@@ -16,7 +16,7 @@ const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -116,24 +116,6 @@ async function refund(storeId: string) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  if (req.method === 'GET') {
-    const key = Deno.env.get('GEMINI_API_KEY');
-    if (!key) return json({ diag: true, hasKey: false });
-    const out: any[] = [];
-    for (const model of ['gemini-2.5-flash', 'gemini-flash-latest']) {
-      try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the word OK' }] }] }),
-          signal: AbortSignal.timeout(15000),
-        });
-        const t = (await r.text().catch(() => '')).replaceAll(key, '***').slice(0, 400);
-        out.push({ model, status: r.status, body: t });
-      } catch (e) { out.push({ model, error: String(e).slice(0, 200) }); }
-    }
-    return json({ diag: true, hasKey: true, keyLen: key.length, keyPrefix: key.slice(0, 3), results: out });
-  }
 
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
