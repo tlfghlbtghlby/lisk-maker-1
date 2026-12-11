@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getShopCloudCfg, shopToken } from './shopCloud';
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
 import { ownerPasswordHash } from './sharedCert';
+import { saveProductImageFromDataUrl } from './productImages';
 
 const BUCKET = 'pimg';
 export const cloudImgName = (pid: string) => String(pid).replace(/[^A-Za-z0-9_-]/g, '_') + '.jpg';
@@ -60,3 +61,27 @@ export const shrink = (dataUrl: string, max = 480, q = 0.72): Promise<string> =>
   i.onerror = () => res(dataUrl);
   i.src = dataUrl;
 });
+
+const prepared = new Map<string, Promise<void>>();
+/** نسخة مُخزَّنة من التحضير حتى لا تتكرر الطلبات لكل صورة مصغرة */
+export const prepareOnce = (uid: string, enabled: boolean) => {
+  const k = `${uid}:${enabled}`;
+  if (!prepared.has(k)) prepared.set(k, prepareCloudImages(uid, enabled).catch(() => {}));
+  return prepared.get(k)!;
+};
+
+const pulling = new Set<string>();
+/** ينزّل صورة مادة من حساب المحل ويحفظها على هذا الجهاز؛ يرجع true عند النجاح */
+export async function pullCloudImage(uid: string, pid: string, ver: number | string): Promise<boolean> {
+  const base = cloudImgBase(uid);
+  if (!base || pulling.has(pid)) return false;
+  pulling.add(pid);
+  try {
+    const r = await fetch(`${base}${cloudImgName(pid)}?v=${ver}`);
+    if (!r.ok) return false;
+    const blob = await r.blob();
+    const d = await new Promise<string>((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = rej; f.readAsDataURL(blob); });
+    await saveProductImageFromDataUrl(pid, d);
+    return true;
+  } catch { return false; } finally { pulling.delete(pid); }
+}

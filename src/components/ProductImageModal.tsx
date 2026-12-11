@@ -4,7 +4,32 @@ import { X, ImagePlus, Trash2, UploadCloud, Loader2, Camera } from 'lucide-react
 import { Product } from '../types';
 import { removeProductImage, saveProductImage, useProductImage, useProductImageIds, readFullProductImage } from '../utils/productImages';
 import { useApp } from '../context/AppContext';
-import { cloudImgBase, prepareCloudImages, shrink, uploadCloudImage } from '../utils/cloudImages';
+import { cloudImgBase, prepareCloudImages, prepareOnce, pullCloudImage, shrink, uploadCloudImage } from '../utils/cloudImages';
+import { Download } from 'lucide-react';
+
+/** صورة المادة موجودة في حساب المحل (رُفعت من جهاز آخر) وليست على هذا الجهاز:
+ *  تُنزَّل تلقائياً، وإن تعذّر ذلك يظهر زر تنزيل */
+function useCloudPull(product: Product | null) {
+  const { settings, currentUser } = useApp() as any;
+  const ids = useProductImageIds();
+  const uid = currentUser?.uid || '';
+  const r2 = currentUser?.enableR2Images === true;
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { prepareOnce(uid, r2).then(() => setReady(true)); }, [uid, r2]);
+  const ver = product ? settings?.cloudImgMap?.[product.id] : undefined;
+  const missing = ready && !!product && !!ver && !ids.has(product.id) && !!cloudImgBase(uid);
+  useEffect(() => { if (missing) pullCloudImage(uid, product!.id, ver).then(ok => setFailed(!ok)); }, [missing, uid, product?.id, ver]);
+  const pull = async () => { setBusy(true); try { setFailed(!(await pullCloudImage(uid, product!.id, ver))); } finally { setBusy(false); } };
+  return { canDownload: missing && failed, busy, pull };
+}
+const DownloadBtn: React.FC<{ busy: boolean; onClick: () => void; size?: number }> = ({ busy, onClick, size = 44 }) => (
+  <button type="button" title="تنزيل صورة المادة" onClick={(e) => { e.stopPropagation(); onClick(); }} style={{ width: size, height: size }}
+    className="shrink-0 rounded-lg border border-slate-200 text-emerald-600 hover:bg-emerald-50 flex items-center justify-center">
+    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+  </button>
+);
 
 interface Props { product: Product | null; onClose: () => void; }
 
@@ -13,6 +38,7 @@ export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
   const { settings, updateSettings, currentUser } = useApp() as any;
   const uid = currentUser?.uid || '';
   const [cloudOn, setCloudOn] = useState(false);
+  const cp = useCloudPull(product);
   useEffect(() => { prepareCloudImages(uid, currentUser?.enableR2Images === true).then(() => setCloudOn(!!cloudImgBase(uid))).catch(() => {}); }, [uid, currentUser?.enableR2Images]);
   const full = useProductImage(product?.id, 'full');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -106,6 +132,12 @@ export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
             </div>
           )}
 
+          {!hasImage && cp.canDownload && (
+            <button type="button" onClick={cp.pull} disabled={cp.busy} className="px-4 py-2 rounded-xl text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5 disabled:opacity-50">
+              {cp.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} تنزيل الصورة من حسابك
+            </button>
+          )}
+
           {cameraOn && (
             <div className="rounded-xl overflow-hidden bg-black relative">
               <video ref={videoRef} playsInline muted className="w-full max-h-[55vh] object-contain" />
@@ -176,7 +208,8 @@ export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
 /** صورة مصغرة قابلة للضغط لعرض الصورة الكاملة */
 export const ProductThumb: React.FC<{ product: Product; onOpen: () => void }> = ({ product, onOpen }) => {
   const thumb = useProductImage(product.id, 'thumb');
-  if (!thumb) return null;
+  const cp = useCloudPull(product);
+  if (!thumb) return cp.canDownload ? <DownloadBtn busy={cp.busy} onClick={cp.pull} /> : null;
   return (
     <button type="button" onClick={onOpen} title="عرض الصورة كاملة" className="shrink-0">
       <img src={thumb} alt={product.name} className="w-11 h-11 rounded-lg object-cover border border-slate-200 hover:ring-2 hover:ring-emerald-400 transition" />
@@ -200,6 +233,7 @@ export const ProductThumbPreview: React.FC<{ product: Product; size?: number }> 
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [wantFull, setWantFull] = useState(false);
   const full = useProductImage(wantFull ? product.id : undefined, 'full');
+  const cp = useCloudPull(product);
 
   useEffect(() => {
     if (!pos) return;
@@ -208,7 +242,7 @@ export const ProductThumbPreview: React.FC<{ product: Product; size?: number }> 
     return () => window.removeEventListener('keydown', onKey);
   }, [pos]);
 
-  if (!thumb) return null;
+  if (!thumb) return cp.canDownload ? <DownloadBtn busy={cp.busy} onClick={cp.pull} size={size} /> : null;
 
   const close = () => { setPos(null); setWantFull(false); };
   const W = 320, H = 340;
