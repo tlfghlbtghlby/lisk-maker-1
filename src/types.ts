@@ -126,6 +126,10 @@ export interface Customer {
   whatsappPhone?: string;
   /** تجهيز رسالة واتساب تلقائياً عند كل حركة دين لهذا الزبون */
   whatsappAuto?: boolean;
+  /** تاريخ الميلاد (YYYY-MM-DD) والعمر يُحسب منه */
+  birthDate?: string;
+  /** رصيد نقاط الولاء (يدعم الكسور) */
+  loyaltyPoints?: number;
 }
 
 export interface InvoiceItem {
@@ -214,6 +218,8 @@ export interface TelegramSettings {
   customerNotifications: boolean;
   /** النسخ الاحتياطي اليومي إلى تليجرام */
   backup?: TelegramBackupSettings;
+  /** ملخص نهاية اليوم برسالة واحدة */
+  summary?: { enabled: boolean; hour: number; items: Record<string, boolean>; lastDate?: string };
   /** مجموعة صور المواد على تليجرام */
   imgCode?: string;
   imgLinked?: boolean;
@@ -326,6 +332,11 @@ export interface Invoice {
   editLog?: { date: string; by: string; summary: string }[];
   /** بيع بدفع إلكتروني (لا يدخل نقد الدرج) */
   paymentMethod?: EPayMethod;
+  /** نقاط الولاء المستخدمة في هذه القائمة وقيمتها بعملة المتجر (تدخل ضمن المدفوع لكنها ليست نقداً) */
+  loyaltyPoints?: number;
+  loyaltyAmount?: number;
+  /** نقاط كسبها الزبون من هذه القائمة */
+  loyaltyEarned?: number;
 }
 
 export interface UpdateInvoiceInput {
@@ -365,6 +376,9 @@ export interface POSDraftOrder {
   showRepOnInvoice?: boolean;
   /** دفع إلكتروني مُختار لهذا الوصل (يُسجَّل على الفاتورة النقدية) */
   paymentMethod?: EPayMethod;
+  /** نقاط ولاء مستخدمة في هذا الوصل وللزبون المحدد */
+  loyaltyPoints?: number;
+  loyaltyCustomerId?: string;
 }
 
 export interface ShiftItemSold {
@@ -410,6 +424,9 @@ export interface Shift {
   debtCollected?: number;
   /** مجموع المبيعات المدفوعة إلكترونياً (لا تدخل نقد الدرج) وتفصيلها حسب الشركة */
   ePayTotal?: number;
+  /** مجموع ما سُدِّد بنقاط الولاء (لا يدخل الدرج) وعدد النقاط */
+  loyaltyTotal?: number;
+  loyaltyPointsUsed?: number;
   ePayBreakdown?: { id: string; name: string; icon?: string; amount: number }[];
   /** الواردات: ما دخل الدرج نقداً، ومجموعها، وجزء الربح منها */
   incomeCash?: number;
@@ -494,6 +511,21 @@ export interface StoreSupervisor {
 
 export type PromotionKind = 'discount' | 'qty_discount' | 'bonus_same' | 'bonus_other' | 'nth_free';
 
+export interface LoyaltySettings {
+  enabled: boolean;
+  /** الشكل الكلاسيكي: تظهر نافذة النقاط عند الحفظ إن بلغ رصيد الزبون هذا العدد */
+  promptMin?: number;
+  /** الكسب حسب المبيعات أو حسب الربح */
+  earnBy: 'sales' | 'profit';
+  /** كل هذا المبلغ (بعملة المتجر) ... */
+  earnStep: number;
+  /** ... يمنح هذا العدد من النقاط */
+  earnPoints: number;
+  /** قيمة النقطة الواحدة عند الصرف */
+  pointValue: number;
+  pointCurrency: 'store' | 'USD';
+}
+
 export interface Promotion {
   id: string;
   kind: PromotionKind;
@@ -520,6 +552,8 @@ export interface Promotion {
 }
 
 export interface CreateInvoiceInput {
+  /** نقاط ولاء يريد الزبون صرفها من هذه القائمة */
+  loyaltyPoints?: number;
   showDiscountColumn?: boolean;
   showGiftColumn?: boolean;
   type: SaleType;
@@ -566,6 +600,10 @@ export interface PaymentRecord {
   receiptNumber: string;
   /** تسديد قوائم محددة: المبلغ الموزَّع على كل قائمة (يُعاد عند إلغاء السند) */
   allocations?: PaymentAllocation[];
+  /** اسم الموظف الذي استلم التسديد */
+  employee?: string;
+  /** استُلم المبلغ نقداً في فرع آخر (لا يدخل درج هذا المحل) */
+  viaBranch?: string;
 }
 
 export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; amount: number }
@@ -581,6 +619,14 @@ export interface InvoiceDesign {
   order?: ('info' | 'table')[];
   /** عكس جهتي «الملاحظات» و«المجاميع» أسفل القائمة */
   swapBottom?: boolean;
+  /** تنسيق حر لكل قسم: إزاحة بالسحب ولون وخلفية وحجم خط وخط وإخفاء */
+  blocks?: Record<string, { dx?: number; dy?: number; color?: string; bg?: string; size?: string; font?: string; hidden?: boolean }>;
+  /** خط القائمة كلها */
+  font?: string;
+  /** ترتيب أعمدة الجدول (يُسحب في المحرر) */
+  colOrder?: string[];
+  /** شعار صغير داخل الترويسة، وصورة ترويسة كاملة تستبدلها إن فُعّل headerImageOnly */
+  logo?: string; headerImage?: string; headerImageOnly?: boolean;
 }
 
 /** ===== المحاسبة ===== */
@@ -787,6 +833,9 @@ export interface StoreSettings {
   navHidden?: string[];
   /** خريطة معرّف المادة ← file_id صورتها على تليجرام */
   tgImageMap?: Record<string, string>;
+  /** صور المواد في Storage سحابة المحل: معرّف المادة ← وقت الرفع (للتحديث)، وأساس الرابط العام */
+  cloudImgMap?: Record<string, number>;
+  cloudImgBase?: string;
   /** شركات التوصيل (للحجوزات) */
   deliveryCompanies?: { id: string; name: string }[];
   /** رسالة تأكيد الحجز: تليجرام تلقائي / واتساب بنافذة (الافتراضي مفعّلان) */
@@ -838,7 +887,15 @@ export interface StoreSettings {
   autoDebtReminderEvery?: number;
   autoDebtReminderTelegram?: boolean;
   debtOverpayMode?: 'warn' | 'block' | 'off';
+  /** طلب اسم الموظف عند أي تسديد: off بلا، template من قوالب الموظفين، manual كتابة باليد (الافتراضي) */
+  /** نسخ/لصق القوائم: تفعيل عام، نافذة تأكيد باسم/ملاحظة، وسلوك نافذة اللصق */
+  listCopyEnabled?: boolean;
+  listCopyConfirm?: boolean;
+  listPasteMode?: 'ask' | 'paste' | 'pasteRemove';
+  paymentEmployeeMode?: 'off' | 'template' | 'manual';
   promotions?: Promotion[];
+  /** نظام نقاط الولاء */
+  loyalty?: LoyaltySettings;
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';
   /** مصمم القائمة المطبوعة: نصوص وعناوين وإظهار/إخفاء وترتيب الأقسام */

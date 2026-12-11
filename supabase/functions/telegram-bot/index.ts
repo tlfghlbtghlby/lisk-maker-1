@@ -7,6 +7,7 @@
 //   status    : عدد المحادثات المرتبطة
 //   notify    : إرسال رسالة للمتجر و/أو للزبون
 //   unlink    : فك الربط
+//   summary_sync / summary_run : ملخص نهاية اليوم (المتجر يرفع آخر نسخة، وpg_cron يرسلها في الوقت المحدد)
 //   document  : إرسال ملف (نسخة احتياطية مضغوطة base64) إلى محادثات المتجر
 // وبالإضافة لذلك تستقبل ويب هوك التليجرام (رسائل المستخدمين للبوت).
 
@@ -42,6 +43,16 @@ const json = (body: unknown, status = 200) =>
 async function sha256(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// إثبات هوية صاحب الحساب (أول ربط فقط): نفس أسلوب account-status.
+const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
+const sameHash = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+async function ownsStore(storeUid: string, passwordHash: string): Promise<boolean> {
+  if (!isHash(passwordHash)) return false;
+  const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', storeUid).maybeSingle();
+  const rec: any = (data as any)?.data;
+  return !!rec && isHash(rec.passwordHash) && sameHash(rec.passwordHash, passwordHash);
 }
 
 async function tg(method: string, payload: Record<string, unknown>) {
@@ -95,7 +106,7 @@ async function authStore(storeUid: string, secret: string): Promise<boolean> {
   if (!storeUid || !secret) return false;
   const { data } = await sb.from('tg_stores').select('secret_hash').eq('store_uid', storeUid).maybeSingle();
   if (!data) return false;
-  return data.secret_hash === (await sha256(secret));
+  return sameHash(String(data.secret_hash), await sha256(secret));
 }
 
 const kindOf = (k: unknown): 'store' | 'customer' | 'rep' | 'images' => (k === 'customer' ? 'customer' : k === 'rep' ? 'rep' : k === 'images' ? 'images' : 'store');
@@ -184,7 +195,7 @@ Deno.serve(async req => {
   // ويب هوك التليجرام
   const hookHeader = req.headers.get('x-telegram-bot-api-secret-token');
   if (hookHeader !== null) {
-    if (!WEBHOOK_SECRET || hookHeader !== WEBHOOK_SECRET) return json({ error: 'forbidden' }, 403);
+    if (!WEBHOOK_SECRET || !sameHash(hookHeader, WEBHOOK_SECRET)) return json({ error: 'forbidden' }, 403);
     try {
       await handleUpdate(await req.json());
     } catch (e) {
@@ -206,6 +217,25 @@ Deno.serve(async req => {
     return json({ ok: Boolean(me.ok), username: me.result?.username || null });
   }
 
+  // ملخص نهاية اليوم: يستدعيه pg_cron كل 10 دقائق (مفتاح cron_key من tg_config) ويرسل لكل متجر حان وقته
+  if (action === 'summary_run') {
+    const { data: ck } = await sb.from('tg_config').select('value').eq('key', 'cron_key').maybeSingle();
+    const given = req.headers.get('x-cron-key') || '';
+    if (!ck?.value || !sameHash(String(ck.value), given)) return json({ error: 'forbidden' }, 403);
+    const { data: rows } = await sb.from('tg_summary').select('*').eq('enabled', true).not('body', 'is', null).limit(500);
+    let sentStores = 0;
+    for (const r of rows || []) {
+      const loc = new Date(Date.now() + (Number(r.tz) || 0) * 60000);
+      const localDay = loc.toISOString().slice(0, 10);
+      if (r.sent_day === localDay || r.day !== localDay || loc.getUTCHours() < Number(r.hour)) continue;
+      const { data: chats } = await sb.from('tg_chats').select('chat_id').eq('store_uid', r.store_uid).eq('kind', 'store');
+      let sent = 0;
+      for (const c of chats || []) if (await sendTo(Number(c.chat_id), String(r.body))) sent++;
+      if (sent > 0) { await sb.from('tg_summary').update({ sent_day: localDay }).eq('store_uid', r.store_uid); sentStores++; }
+    }
+    return json({ ok: true, sentStores });
+  }
+
   const storeUid = String(body?.storeUid || '');
   const secret = String(body?.secret || '');
 
@@ -217,9 +247,11 @@ Deno.serve(async req => {
     const { data: existing } = await sb.from('tg_stores').select('secret_hash').eq('store_uid', storeUid).maybeSingle();
     const hash = await sha256(secret);
     if (!existing) {
+      // أول ربط لهذا المتجر (أي نوع): لا بد من إثبات أنك صاحب الحساب (storeUid وحده معروف عاماً عبر رابط فاحص الأسعار)
+      if (!(await ownsStore(storeUid, String(body.passwordHash || '')))) return json({ error: 'forbidden' }, 403);
       const { error } = await sb.from('tg_stores').insert({ store_uid: storeUid, secret_hash: hash, store_name: body.storeName || null });
       if (error) return json({ error: 'store_insert_failed' }, 500);
-    } else if (existing.secret_hash !== hash) {
+    } else if (!sameHash(String(existing.secret_hash), hash)) {
       return json({ error: 'forbidden' }, 403);
     } else if (body.storeName) {
       await sb.from('tg_stores').update({ store_name: body.storeName }).eq('store_uid', storeUid);
@@ -242,6 +274,22 @@ Deno.serve(async req => {
   }
 
   if (!(await authStore(storeUid, secret))) return json({ error: 'forbidden' }, 403);
+
+  if (action === 'summary_sync') {
+    const day = String(body.day || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: 'bad_request' }, 400);
+    const { error } = await sb.from('tg_summary').upsert({
+      store_uid: storeUid,
+      enabled: body.enabled === true,
+      hour: Math.min(23, Math.max(0, Number(body.hour) || 0)),
+      tz: Math.min(840, Math.max(-720, Number(body.tz) || 0)),
+      day,
+      body: String(body.text || '').slice(0, 3800),
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'store_uid' });
+    if (error) return json({ error: 'sync_failed' }, 500);
+    return json({ ok: true });
+  }
 
   if (action === 'status') {
     const kind = kindOf(body.kind);

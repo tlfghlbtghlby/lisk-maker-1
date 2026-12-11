@@ -1,5 +1,6 @@
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
 import { resizeImageFile } from './imageResize';
+import { ownerPasswordHash } from './sharedCert';
 import type { Product } from '../types';
 
 export type ScanUnit = 'piece' | 'dozen' | 'carton' | 'kg' | 'other';
@@ -28,7 +29,7 @@ export interface ScanResult {
 }
 
 const ERRORS: Record<string, string> = {
-  no_api_key: 'ميزة قراءة الصور غير مفعّلة بعد على الخادم (لم يُضَف مفتاح Gemini). راجع صاحب النظام.',
+  no_api_key: 'ميزة قراءة الصور غير مفعّلة حالياً. تواصل مع الدعم.',
   store_limit: 'بلغت الحد اليومي لقراءة الصور لهذا المتجر. استخدم «الطريقة اليدوية» أسفل الشاشة (بلا حد) أو حاول غداً.',
   global_limit: 'بلغ النظام الحد العام لقراءة الصور حالياً. استخدم «الطريقة اليدوية» أسفل الشاشة (بلا حد) أو حاول لاحقاً.',
   store_disabled: 'تم إيقاف ميزة قراءة الصور لحسابك من الإدارة.',
@@ -67,7 +68,7 @@ export async function scanImageFile(file: File, storeId: string, onStatus?: (m: 
   // صورة أصغر = رفع أسرع على الاتصال البطيء. 1400px تكفي لقراءة القوائم.
   const dataUrl = await resizeImageFile(file, 1400, 0.72);
   const image = dataUrl.split(',')[1] || '';
-  const body = JSON.stringify({ image, mime: 'image/jpeg', storeId, ...(printed ? { printed: true } : {}) });
+  const body = JSON.stringify({ image, mime: 'image/jpeg', storeId, uid: storeId, passwordHash: ownerPasswordHash(), ...(printed ? { printed: true } : {}) });
   const kb = Math.round(body.length / 1024);
   let res: { status: number; ok: boolean; data: any } | null = null;
   let lastErr = '';

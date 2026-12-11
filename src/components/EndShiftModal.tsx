@@ -65,7 +65,7 @@ export const EndShiftModal: React.FC<EndShiftModalProps> = ({ onNavigateToShifts
   const totalPiecesSold = stats.itemsSold.reduce((acc, curr) => acc + (curr.quantity || 0), 0);
   const shiftExpensesTotal = ((settings.expenses || []) as { shiftId?: string; fromCash?: boolean; amount: number }[])
     .filter((e) => e.shiftId === activeShift.id && e.fromCash !== false).reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const expectedCash = (activeShift.startingCash || 0) + stats.totalPaid - stats.ePayTotal + stats.debtCollected + stats.incomeCash - shiftExpensesTotal;
+  const expectedCash = (activeShift.startingCash || 0) + stats.totalPaid - stats.ePayTotal - stats.loyaltyTotal + stats.debtCollected + stats.incomeCash - shiftExpensesTotal;
 
   const handleConfirmEnd = async () => {
     setIsEnding(true);
@@ -201,6 +201,7 @@ export const EndShiftModal: React.FC<EndShiftModalProps> = ({ onNavigateToShifts
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
             <div className="flex justify-between"><span className="text-slate-500">النقد الافتتاحي:</span><b>{formatMoney(activeShift.startingCash || 0)}</b></div>
             <div className="flex justify-between"><span className="text-slate-500">+ نقد المبيعات:</span><b className="text-emerald-700">{formatMoney(stats.totalPaid)}</b></div>
+            {stats.loyaltyTotal > 0 && <div className="flex justify-between"><span className="text-slate-500">− منها مخصوم بنقاط الولاء ({stats.loyaltyPointsUsed} نقطة، ليس في الدرج):</span><b className="text-violet-700">{formatMoney(stats.loyaltyTotal)}</b></div>}
             {stats.ePayTotal > 0 && <div className="flex justify-between"><span className="text-slate-500">− منها دفع إلكتروني (ليس في الدرج):</span><b className="text-sky-700">{formatMoney(stats.ePayTotal)}</b></div>}
             {stats.ePayBreakdown.map((m) => <div key={m.id} className="flex justify-between pr-3 text-[11px]"><span className="text-slate-400">{m.icon || '💳'} {m.name}</span><b className="text-sky-700">{formatMoney(m.amount)}</b></div>)}
             <div className="flex justify-between"><span className="text-slate-500">+ دين مستلم (ليس من المبيعات):</span><b className="text-emerald-700">{formatMoney(stats.debtCollected)}</b></div>

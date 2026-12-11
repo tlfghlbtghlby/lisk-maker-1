@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { logAudit } from '../utils/auditLog';
 import type { StocktakeLine, StocktakeRecord } from '../types';
+import { escapeHtml } from '../utils/escapeHtml';
 
 const DRAFT = 'mufakir_stocktake_draft';
 const rnd = (n: number) => Math.round(n * 1000) / 1000;
@@ -58,10 +59,10 @@ export function StocktakeModal({ onClose }: { onClose: () => void }) {
   };
 
   const printRec = (r: StocktakeRecord) => {
-    const rows = r.lines.filter((l) => Math.abs(l.diff) > 0.0001).map((l) => `<tr><td>${l.name}</td><td>${l.system}</td><td>${l.counted}</td><td style="color:${l.diff < 0 ? '#b91c1c' : '#047857'}">${l.diff > 0 ? '+' : ''}${l.diff}</td>${canSeeCost ? `<td>${l.diffCost}</td>` : ''}</tr>`).join('');
+    const rows = r.lines.filter((l) => Math.abs(l.diff) > 0.0001).map((l) => `<tr><td>${escapeHtml(l.name)}</td><td>${escapeHtml(l.system)}</td><td>${escapeHtml(l.counted)}</td><td style="color:${l.diff < 0 ? '#b91c1c' : '#047857'}">${l.diff > 0 ? '+' : ''}${escapeHtml(l.diff)}</td>${canSeeCost ? `<td>${escapeHtml(l.diffCost)}</td>` : ''}</tr>`).join('');
     const w = window.open('', '_blank', 'width=800,height=900');
     if (!w) return;
-    w.document.write(`<html dir="rtl"><head><meta charset="utf-8"><title>تقرير جرد</title><style>body{font-family:Tahoma,sans-serif;padding:20px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid #ccc;padding:5px 8px;text-align:center}th{background:#f1f5f9}</style></head><body><h3>تقرير جرد المخزن — ${settings.storeName || ''}</h3><p>${new Date(r.date).toLocaleString('ar-IQ')} · ${r.by || ''} · معدود ${r.counted} مادة</p>${canSeeCost ? `<p>قيمة النقص: ${r.shortageCost} · قيمة الزيادة: ${r.surplusCost}</p>` : ''}<table><tr><th>المادة</th><th>بالنظام</th><th>الفعلي</th><th>الفرق</th>${canSeeCost ? '<th>قيمة الفرق</th>' : ''}</tr>${rows || '<tr><td colspan="5">لا فروقات</td></tr>'}</table><script>window.print()</script></body></html>`);
+    w.document.write(`<html dir="rtl"><head><meta charset="utf-8"><title>تقرير جرد</title><style>body{font-family:Tahoma,sans-serif;padding:20px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid #ccc;padding:5px 8px;text-align:center}th{background:#f1f5f9}</style></head><body><h3>تقرير جرد المخزن — ${escapeHtml(settings.storeName || '')}</h3><p>${escapeHtml(new Date(r.date).toLocaleString('ar-IQ'))} · ${escapeHtml(r.by || '')} · معدود ${escapeHtml(r.counted)} مادة</p>${canSeeCost ? `<p>قيمة النقص: ${escapeHtml(r.shortageCost)} · قيمة الزيادة: ${escapeHtml(r.surplusCost)}</p>` : ''}<table><tr><th>المادة</th><th>بالنظام</th><th>الفعلي</th><th>الفرق</th>${canSeeCost ? '<th>قيمة الفرق</th>' : ''}</tr>${rows || '<tr><td colspan="5">لا فروقات</td></tr>'}</table><script>window.print()</script></body></html>`);
     w.document.close();
   };
 

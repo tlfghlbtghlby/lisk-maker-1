@@ -15,9 +15,30 @@ const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+// ---- إثبات هوية المحل: كان معرّف المحل يُصدَّق كما يُرسَل، فيستطيع أي أحد تجاوز الحد الفردي بتبديل المعرّف واستنزاف الحصة العامة.
+// الآن: (uid + passwordHash) يُثبتان الحساب؛ غير المُثبَت يُحسب باسم جهازه (عنوان مجزّأ) بحد أدنى.
+// بعد تحديث كل التطبيقات يُضبط السر SCAN_REQUIRE_AUTH=1 فيُرفض غير المُثبَت نهائياً.
+const LEGACY_ADMIN = 'admin_master_001';
+const ADMIN_UID = 'user_tlfghlbtghlby@gmail.com';
+const REQUIRE_AUTH = Deno.env.get('SCAN_REQUIRE_AUTH') === '1';
+const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
+const sameStr = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+async function verifiedUser(uid: string, ph: unknown): Promise<boolean> {
+  if (!uid.startsWith('user_') || !isHash(ph)) return false;
+  const get = async (id: string) => ((await sb.from('documents').select('data').eq('collection', 'users').eq('id', id).maybeSingle()).data as any)?.data;
+  let rec = await get(uid);
+  if (!rec && uid === ADMIN_UID) rec = await get(LEGACY_ADMIN);
+  return !!rec && rec.isActive !== false && isHash(rec.passwordHash) && sameStr(rec.passwordHash, ph);
+}
+async function ipId(req: Request): Promise<string> {
+  const raw = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'noip';
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ip:' + raw)));
+  return 'ip:' + Array.from(h.slice(0, 8), (x) => x.toString(16).padStart(2, '0')).join('');
+}
 
 // gemini-2.5-flash لم يعد متاحاً (404). الحصة المجانية لكل نموذج منفصلة، فنجرب عدة نماذج بالتتابع.
 const MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
@@ -36,43 +57,17 @@ If you cannot find a trustworthy match, return {"found": false}. Never guess.`;
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const apiKey = Deno.env.get('GEMINI_API_KEY');
-  if (req.method === 'GET') {
-    // تشخيص: يفتحه صاحب النظام في المتصفح ?barcode=... ليرى حالة كل نموذج (دون حساب في الحصة ودون كشف المفتاح)
-    if (!apiKey) return json({ diag: true, hasKey: false });
-    const code = new URL(req.url).searchParams.get('barcode') || '8695280836498';
-    const out: any[] = [];
-    for (const model of MODELS.slice(0, 2)) {
-      try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt(code) }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
-          signal: AbortSignal.timeout(25000),
-        });
-        const t = (await r.text().catch(() => '')).replaceAll(apiKey, '***').slice(0, 700);
-        out.push({ model, status: r.status, body: t });
-      } catch (e) { out.push({ model, error: String(e).slice(0, 200) }); }
-    }
-    // تشخيص إضافي: طلب عادي بلا بحث جوجل، لنعرف هل المفتاح كله بلا حصة أم أداة البحث وحدها
-    try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }] }), signal: AbortSignal.timeout(20000),
-      });
-      const raw = (await r.text().catch(() => '')).replaceAll(apiKey, '***');
-      out.push({ model: 'gemini-3.8-flash (NO search tool)', status: r.status, summary: raw.slice(0, 200) });
-    } catch (e) { out.push({ model: 'plain', error: String(e).slice(0, 150) }); }
-    return json({ diag: true, hasKey: true, code, results: out });
-  }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   if (!apiKey) return json({ error: 'no_api_key' }, 503);
 
   let body: any;
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
   const code = String(body?.barcode ?? '').trim();
-  const storeId = String(body?.storeId ?? '').trim().slice(0, 80);
   if (!/^\d{6,14}$/.test(code)) return json({ error: 'bad_barcode' }, 400);
-  if (!storeId) return json({ error: 'no_store' }, 400);
+  const uid = String(body?.uid ?? body?.storeId ?? '').trim().slice(0, 120);
+  const verified = await verifiedUser(uid, body?.passwordHash);
+  if (!verified && REQUIRE_AUTH) return json({ error: 'denied' }, 403);
+  const storeId = verified ? uid : await ipId(req);
 
   let perStore = Number(Deno.env.get('BARCODE_WEB_PER_STORE_DAILY') ?? 150);
   let global = Number(Deno.env.get('BARCODE_WEB_GLOBAL_DAILY') ?? 1500);
@@ -86,6 +81,7 @@ Deno.serve(async (req) => {
       if (Number.isFinite(gl) && gl >= 0) global = Math.min(gl, 50000);
     }
   } catch (_) { /* استخدم الافتراضي */ }
+  if (!verified) perStore = Math.min(perStore, 20);
   const { data: hit, error: hitErr } = await sb.rpc('ai_scan_hit2', { p_store: `bc:${storeId}`, p_store_limit: perStore, p_global_limit: global, p_global_hours: 24 });
   if (hitErr) return json({ error: 'usage_check_failed' }, 500);
   if (hit !== 'ok') return json({ error: hit }, 429);

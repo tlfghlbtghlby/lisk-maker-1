@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { supabaseUrl as MAIN_URL, supabaseAnonKey as MAIN_ANON } from '../supabaseConfig';
 
 /**
  * سحابة مستقلة لكل محل (اختيارية ومغلقة افتراضياً).
@@ -63,6 +64,7 @@ export function setShopCloudCfg(uid: string, raw: any): boolean {
   if (next) copy[uid] = next; else delete copy[uid];
   cfgs = copy;
   clients.delete(uid);
+  if (!next || !prev || prev.url !== next.url) { toks.delete(uid); clearTimeout(timers.get(uid)); saveToks(); }
   try { localStorage.setItem(KEY, JSON.stringify(cfgs)); } catch { /* ignore */ }
   listeners.forEach((l) => l());
   return true;
@@ -75,10 +77,112 @@ export function shopClientFor(collection: string, docId: string): SupabaseClient
   if (!c || !c.enabled) return null;
   let cl = clients.get(uid);
   if (!cl) {
-    cl = createClient(c.url, c.anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    cl = createClient(c.url, c.anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: tokenFetch(uid) },
+    });
     clients.set(uid, cl);
+    void ensureShopAuth(uid); // يهيّئ رمز الدخول (للاستماع اللحظي أيضاً)؛ الفشل يُبقي المفتاح العام كما كان
   }
   return cl;
+}
+
+// ===== رمز دخول سحابة المحل (بدل الاعتماد على المفتاح العام وحده) =====
+// shop-auth (الخادم) يتحقق من هوية صاحب الحساب ثم يعيد access/refresh token للحساب التقني للمحل.
+// التجديد يتم مباشرة مع Auth سحابة المحل بـ refresh_token، وعند فشله نعود لـ shop-auth. أي فشل => نبقى على المفتاح العام.
+interface Tok { access: string; refresh: string; exp: number }
+const TKEY = 'mufakir_shop_tok_v1';
+const toks = new globalThis.Map<string, Tok>();
+const inflight = new globalThis.Map<string, Promise<string | null>>();
+const timers = new globalThis.Map<string, any>();
+const failUntil = new globalThis.Map<string, number>();
+const failCount = new globalThis.Map<string, number>();
+// فشل دائم (حساب موقوف، أو لا ربط للمزامنة): لا فائدة من التكرار السريع، ويُعرض لصاحب المحل نص واضح
+const problems = new globalThis.Map<string, string>();
+export const shopAuthProblem = (uid: string): string | null => problems.get(uid) || null;
+const PERMANENT: Record<string, string> = {
+  inactive: 'حسابك موقوف حالياً، لذلك توقفت المزامنة. تواصل مع الدعم.',
+  no_token: 'المزامنة غير مكتملة الإعداد لحسابك. تواصل مع الدعم.',
+};
+(function loadToks() { try { const r = JSON.parse(localStorage.getItem(TKEY) || '{}'); for (const k of Object.keys(r || {})) if (r[k]?.refresh) toks.set(k, r[k]); } catch { /* ignore */ } })();
+const saveToks = () => { try { const o: any = {}; toks.forEach((v, k) => { o[k] = v; }); localStorage.setItem(TKEY, JSON.stringify(o)); } catch { /* ignore */ } };
+
+function ownerSession(uid: string): { passwordHash: string } | null {
+  try {
+    const s = JSON.parse(localStorage.getItem('active_client_session') || 'null');
+    return s && s.uid === uid && typeof s.passwordHash === 'string' && s.passwordHash.startsWith('pbkdf2$') ? s : null;
+  } catch { return null; }
+}
+
+function applyTok(uid: string, t: Tok) {
+  toks.set(uid, t); saveToks();
+  try { clients.get(uid)?.realtime.setAuth(t.access); } catch { /* ignore */ }
+  clearTimeout(timers.get(uid));
+  const wait = Math.max(30_000, t.exp * 1000 - Date.now() - 120_000);
+  timers.set(uid, setTimeout(() => { void shopToken(uid, true); }, wait));
+}
+
+async function refreshWithAuth(uid: string, c: ShopCloudCfg, t: Tok): Promise<Tok | null> {
+  try {
+    const r = await fetch(`${c.url}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: c.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: t.refresh }) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j?.access_token ? { access: j.access_token, refresh: j.refresh_token, exp: Number(j.expires_at) || Math.floor(Date.now() / 1000) + Number(j.expires_in || 3600) } : null;
+  } catch { return null; }
+}
+
+async function loginViaServer(uid: string): Promise<Tok | null> {
+  const sess = ownerSession(uid);
+  if (!sess) return null;
+  try {
+    const r = await fetch(`${MAIN_URL}/functions/v1/shop-auth`, { method: 'POST', headers: { apikey: MAIN_ANON, Authorization: `Bearer ${MAIN_ANON}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ uid, passwordHash: sess.passwordHash }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) { const m = PERMANENT[String(j?.error || '')]; if (m) problems.set(uid, m); return null; }
+    problems.delete(uid);
+    const s = j?.session;
+    return s?.access_token ? { access: s.access_token, refresh: s.refresh_token, exp: Number(s.expires_at) || Math.floor(Date.now() / 1000) + Number(s.expires_in || 3600) } : null;
+  } catch { return null; }
+}
+
+/** رمز الدخول الحالي للمحل (يجدّده أو يطلبه من الخادم)، أو null إن تعذّر فنبقى على المفتاح العام. */
+export function shopToken(uid: string, force = false): Promise<string | null> {
+  const c = cfgs[uid];
+  if (!c || !c.enabled) return Promise.resolve(null);
+  const cur = toks.get(uid);
+  if (!force && cur && cur.exp * 1000 - Date.now() > 60_000) return Promise.resolve(cur.access);
+  const running = inflight.get(uid);
+  if (running) return running;
+  if (!force && (failUntil.get(uid) || 0) > Date.now()) return Promise.resolve(cur && cur.exp * 1000 > Date.now() ? cur.access : null);
+  const p = (async () => {
+    let t: Tok | null = null;
+    if (cur?.refresh) t = await refreshWithAuth(uid, c, cur);
+    if (!t) t = await loginViaServer(uid);
+    if (t) { failUntil.delete(uid); failCount.delete(uid); applyTok(uid, t); return t.access; }
+    // تراجع تدريجي: 5 ثوانٍ ثم 15 ثم 60؛ والفشل الدائم 5 دقائق
+    const n = (failCount.get(uid) || 0) + 1; failCount.set(uid, n);
+    failUntil.set(uid, Date.now() + (problems.has(uid) ? 300_000 : n <= 1 ? 5_000 : n === 2 ? 15_000 : 60_000));
+    return cur && cur.exp * 1000 > Date.now() ? cur.access : null;
+  })().finally(() => { inflight.delete(uid); });
+  inflight.set(uid, p);
+  return p;
+}
+export const ensureShopAuth = (uid: string) => shopToken(uid);
+
+/** عند تسجيل الخروج: نمسح رموز سحابة المحل من هذا الجهاز. */
+export function clearShopTokens() {
+  toks.clear(); failUntil.clear(); timers.forEach((t) => clearTimeout(t)); timers.clear();
+  try { localStorage.removeItem(TKEY); } catch { /* ignore */ }
+}
+
+function tokenFetch(uid: string): typeof fetch {
+  return async (input: any, init?: any) => {
+    const tok = await shopToken(uid);
+    // بلا رمز لا نتصل بالمفتاح العام (لا يملك صلاحية): يبقى المحل على نسخته المحلية وتُعاد المحاولة تلقائياً
+    if (!tok) throw new TypeError(shopAuthProblem(uid) || 'تعذّر الاتصال بالمزامنة، ستُعاد المحاولة تلقائياً');
+    const headers = new Headers(init?.headers || (typeof input !== 'string' && !(input instanceof URL) ? (input as Request).headers : undefined));
+    headers.set('Authorization', `Bearer ${tok}`);
+    return fetch(input, { ...(init || {}), headers });
+  };
 }
 
 /** عميل مؤقت لاختبار إعداد قبل حفظه (لوحة الإدارة) */

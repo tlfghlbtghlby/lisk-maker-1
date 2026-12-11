@@ -1,3 +1,7 @@
+import { BranchInboxHost } from './components/BranchInboxHost';
+import { ListCopyHost } from './components/ListCopyHost';
+import { BranchBanner } from './components/BranchBanner';
+import { BranchesView } from './components/BranchesView';
 import React, { useState, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
@@ -34,6 +38,7 @@ import { InvoiceEditModal } from './components/InvoiceEditModal';
 import { SupervisorApprovalModal } from './components/SupervisorApprovalModal';
 import { GlobalBarcodeListener } from './components/GlobalBarcodeListener';
 import { DebtAutoReminder } from './components/DebtAutoReminder';
+import { TelegramDailySummary } from './components/TelegramDailySummary';
 import { ZeroSelectOnFocus } from './components/ZeroSelectOnFocus';
 import { SessionSwitchModal } from './components/SessionSwitchModal';
 import { StartShiftModal } from './components/StartShiftModal';
@@ -47,7 +52,11 @@ import { CustomerPriceChecker } from './components/CustomerPriceChecker';
 import { Product, Invoice } from './types';
 import { AndroidTopBar, AndroidBottomNav } from './components/AndroidShell';
 import { isAndroidNative } from './utils/platform';
+import { verifyPassword } from './utils/passwordHash';
 import { Boxes, FileText, Users, BarChart3, Settings, ArrowRight, Clock, Briefcase, Tag } from 'lucide-react';
+
+// بصمة PBKDF2 لرمز فتح البرنامج من صفحة فاحص الأسعار (لا تُخزَّن كلمة السر نفسها في الكود)
+const OPEN_APP_HASH = 'pbkdf2$210000$/16f3zgF6cb/8GLet9g9PA==$AwLRqEDMdH4AH/vjwkqs7zwRHiYKPJe1rBV+XNeAhZ8=';
 
 const MainContent: React.FC = () => {
   const { 
@@ -61,16 +70,17 @@ const MainContent: React.FC = () => {
     selectedShiftForDetails, 
     setSelectedShiftForDetails, 
     storeFeatures,
-    featureOn
+    featureOn,
+    parentSession
   } = useApp();
   const plus = useCheckerPlus();
   const customersAll: any[] = (useApp() as any).customers || [];
   // استعلام الحجوزات + رفع رموز الزبائن للسحابة (فقط عند تفعيل الميزة)
-  useEffect(() => { const sc = plus.uid ? getShopCloudCfg(plus.uid) : null; setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey } : null); startReservations(plus.on && plus.uid ? plus.uid : null); return () => startReservations(null); }, [plus.on, plus.uid]);
+  useEffect(() => { const sc = plus.uid ? getShopCloudCfg(plus.uid) : null; setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey, uid: plus.uid! } : null); startReservations(plus.on && plus.uid ? plus.uid : null); return () => startReservations(null); }, [plus.on, plus.uid]);
   const codesSig = JSON.stringify(customersAll.filter(c => c.reserveCode).map(c => [c.reserveCode, c.name, c.phone, c.address || '']));
   useEffect(() => {
     if (!plus.on || !plus.uid) return;
-    const t = setTimeout(() => { const sc = getShopCloudCfg(plus.uid!); setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey } : null); void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).catch(() => {}); }, 1500);
+    const t = setTimeout(() => { const sc = getShopCloudCfg(plus.uid!); setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey, uid: plus.uid! } : null); void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).catch(() => {}); }, 1500);
     return () => clearTimeout(t);
   }, [codesSig, plus.on, plus.uid]);
 
@@ -239,6 +249,7 @@ const MainContent: React.FC = () => {
         case 'offers': return hasPermission('canAccessInventory');
         case 'sales-reps': return storeFeatures?.enableSalesReps !== false && !!settings.enableSalesReps && hasPermission('canManageSalesReps');
         case 'shifts': return storeFeatures?.enableShifts !== false && settings.enableShifts !== false && hasPermission('canAccessShifts');
+        case 'branches': return (settings as any).showBranchesTab === true && sessionRole === 'admin' && !parentSession;
         case 'settings': return hasPermission('canAccessSettings');
         default: return true;
       }
@@ -247,7 +258,7 @@ const MainContent: React.FC = () => {
     if (!isTabPermitted()) {
       setActiveTab('pos');
     }
-  }, [sessionRole, activeTab, hasPermission, storeFeatures, settings.enableShifts, settings.enableSalesReps]);
+  }, [sessionRole, activeTab, hasPermission, storeFeatures, settings.enableShifts, settings.enableSalesReps, (settings as any).showBranchesTab, parentSession]);
 
   const isMobile = settings.deviceMode === 'mobile';
   const isFullComputerMode = !isMobile && (settings.desktopLayout === 'full');
@@ -447,6 +458,7 @@ const MainContent: React.FC = () => {
       case 'reports': return 'الأرباح والتقارير المالية';
       case 'sales-reps': return 'مبيعات وأرباح المندوبين';
       case 'offers': return 'العروض والخصومات';
+      case 'branches': return 'الفروع والمخازن';
       case 'settings': return 'الإعدادات العامة والنسخ الاحتياطي';
       default: return '';
     }
@@ -456,6 +468,9 @@ const MainContent: React.FC = () => {
     <div className={`app-root min-h-screen flex flex-col bg-slate-100 dark:bg-[#070d18] text-slate-800 dark:text-slate-100 transition-colors duration-200 print:min-h-0 print:h-auto print:block print:bg-white ${isMobile ? 'selection:bg-amber-500' : 'selection:bg-amber-500 selection:text-slate-950'}`}>
       
       {/* 1. الشريط الأسود العلوي (يختفي تماماً في أي نافذة منفصلة لأي خانة) */}
+      {!isStandaloneWindow && <BranchBanner />}
+      {!isStandaloneWindow && <ListCopyHost />}
+      {!isStandaloneWindow && <BranchInboxHost />}
       {!isStandaloneWindow && !isAndroidNative && (
         <Header onOpenAuth={() => setIsGuest(false)} compact={modern && activeTab !== 'home'} />
       )}
@@ -534,6 +549,10 @@ const MainContent: React.FC = () => {
               setActiveTab('settings');
             }}
           />
+        )}
+
+        {activeTab === 'branches' && (settings as any).showBranchesTab === true && sessionRole === 'admin' && !parentSession && (
+          <BranchesView />
         )}
 
         {activeTab === 'expenses' && hasPermission('canViewReports') && settings.showExpensesTab !== false && (
@@ -619,6 +638,7 @@ const MainContent: React.FC = () => {
 
       <GlobalBarcodeListener />
       <DebtAutoReminder />
+      <TelegramDailySummary />
       <ZeroSelectOnFocus />
       <InvoiceEditModal />
       <SupervisorApprovalModal />
@@ -690,9 +710,9 @@ export default function App() {
     storeId = 'store_user_azarstore';
   }
 
-  const handleVerifyPassword = (e: React.FormEvent) => {
+  const handleVerifyPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (enteredPass.trim() === '8188671219qmzpal10@') {
+    if (await verifyPassword(enteredPass.trim(), OPEN_APP_HASH)) {
       localStorage.setItem('is_admin_mode', 'true');
       setIsAdminMode(true);
       setShowPasswordModal(false);

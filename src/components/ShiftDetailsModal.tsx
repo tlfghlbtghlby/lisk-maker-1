@@ -118,11 +118,13 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
   const totalExpenses = shiftExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const liveStats = getShiftStats(shift);
   const ePayTotal = shift.ePayTotal ?? liveStats.ePayTotal;
+  const loyaltyTotal = shift.loyaltyTotal ?? liveStats.loyaltyTotal;
+  const loyaltyPointsUsed = shift.loyaltyPointsUsed ?? liveStats.loyaltyPointsUsed;
   const ePayBreakdown = shift.ePayBreakdown ?? liveStats.ePayBreakdown;
   const incomeCash = shift.incomeCash ?? liveStats.incomeCash;
   const incomeTotal = shift.incomeTotal ?? liveStats.incomeTotal;
   const shiftIncomes = ((settings.incomes || []) as IncomeEntry[]).filter((e) => e.shiftId === shift.id);
-  const expectedCash = (shift.startingCash || 0) + totalPaid - ePayTotal + debtCollected + incomeCash - totalExpenses;
+  const expectedCash = (shift.startingCash || 0) + totalPaid - ePayTotal - loyaltyTotal + debtCollected + incomeCash - totalExpenses;
 
   // احتساب المدة
   const formatDuration = () => {
@@ -540,6 +542,13 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
                     <span className="text-slate-500">إجمالي النقد المقبوض من المبيعات:</span>
                     <span className="font-extrabold text-emerald-700">+{formatMoney(totalPaid)}</span>
                   </div>
+
+                  {loyaltyTotal > 0 && (
+                    <div className="flex items-center justify-between py-1.5 border-b border-slate-50">
+                      <span className="text-slate-500">منها مخصوم بنقاط الولاء ({loyaltyPointsUsed} نقطة، ليس في الدرج):</span>
+                      <span className="font-extrabold text-violet-700">−{formatMoney(loyaltyTotal)}</span>
+                    </div>
+                  )}
 
                   {ePayTotal > 0 && (
                     <>

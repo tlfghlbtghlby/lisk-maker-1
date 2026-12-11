@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import { Product } from '../types';
+import { escapeHtml as esc, jsonForScript } from '../utils/escapeHtml';
 
 interface CustomerQRSettingsCardProps {
   storeName: string;
@@ -189,7 +190,7 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
         <head>
-          <title>لافتة قارئ الأسعار - ${storeName}</title>
+          <title>لافتة قارئ الأسعار - ${esc(storeName)}</title>
           <meta charset="utf-8" />
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
@@ -284,18 +285,18 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
         </head>
         <body>
           <div class="poster-card">
-            <h1 class="store-title">${storeName}</h1>
+            <h1 class="store-title">${esc(storeName)}</h1>
             <div class="badge">خدمة الفحص الذاتي للأسعار بالهاتف</div>
             
             <div class="qr-wrapper">
-              <img src="${unifiedQrUrl}" alt="QR Code" />
+              <img src="${esc(unifiedQrUrl)}" alt="QR Code" />
             </div>
 
             <div class="instruction-step">
               📱 افتح كاميرا هاتفك وامسح رمز الـ QR أعلاه
             </div>
             <div class="instruction-sub">
-              وتجول بحرية داخل المحل لمسح باركود أي سلعة ومعرفة سعرها فوراً بالـ ${currency} وحالة توفرها!
+              وتجول بحرية داخل المحل لمسح باركود أي سلعة ومعرفة سعرها فوراً بالـ ${esc(currency)} وحالة توفرها!
             </div>
 
             <div class="offline-note">
@@ -303,7 +304,7 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
             </div>
 
             <div class="footer-info">
-              ${phone ? `للاستفسار: ${phone} · ` : ''}يسعدنا خدمتكم دائماً
+              ${phone ? `للاستفسار: ${esc(phone)} · ` : ''}يسعدنا خدمتكم دائماً
             </div>
           </div>
           <script>
@@ -328,14 +329,14 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
       category: p.category || ''
     }));
 
-    const catalogJson = JSON.stringify(sanitizedCatalog);
+    const catalogJson = jsonForScript(sanitizedCatalog);
 
     const htmlContent = `<!DOCTYPE html>
 <html dir="rtl" lang="ar">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>قارئ أسعار - ${storeName}</title>
+  <title>قارئ أسعار - ${esc(storeName)}</title>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap');
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -469,7 +470,7 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
 <body>
   <header>
     <div>
-      <div class="header-title">${storeName}</div>
+      <div class="header-title">${esc(storeName)}</div>
       <div class="header-sub">فحص أسعار المواد بالباركود</div>
     </div>
     <div class="badge-offline">محلي (${sanitizedCatalog.length} مادة)</div>
@@ -492,7 +493,7 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
       <h2 id="prodName" style="font-size:20px; font-weight:900; color:#ffffff;"></h2>
       <div class="price-box">
         <div style="font-size:11px; color:#94a3b8; margin-bottom:4px;">سعر المفرد</div>
-        <div class="price-val"><span id="prodPrice">0</span> <span style="font-size:14px; color:#e2e8f0;">${currency}</span></div>
+        <div class="price-val"><span id="prodPrice">0</span> <span style="font-size:14px; color:#e2e8f0;">${esc(currency)}</span></div>
       </div>
       <div id="stockBadge" class="stock-badge in-stock">متوفر بالمحل</div>
       <button id="nextScanBtn" class="btn" style="margin-top:16px; background:#1e293b;">مسح مادة أخرى</button>
@@ -504,9 +505,10 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
     </div>
   </main>
   <footer style="text-align:center; padding:16px; font-size:11px; color:#64748b; border-top:1px solid #1e293b;">
-    ${storeName} · نسخة أوفلاين مستقلة تماماً لا تتطلب إنترنت
+    ${esc(storeName)} · نسخة أوفلاين مستقلة تماماً لا تتطلب إنترنت
   </footer>
   <script>
+    const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     const CATALOG = ${catalogJson};
     let videoStream = null;
     let scanningActive = false;
@@ -548,13 +550,13 @@ export const CustomerQRSettingsCard: React.FC<CustomerQRSettingsCardProps> = ({
         return;
       }
       searchResults.innerHTML = matches.map(m => \`
-        <div class="search-item" onclick="selectItem('\${m.barcode}')">
+        <div class="search-item" data-b="\${esc(m.barcode)}" onclick="selectItem(this.dataset.b)">
           <div>
-            <div style="font-size:12px; font-weight:700; color:#fff;">\${m.name}</div>
-            <div style="font-size:10px; color:#94a3b8;">#\${m.barcode}</div>
+            <div style="font-size:12px; font-weight:700; color:#fff;">\${esc(m.name)}</div>
+            <div style="font-size:10px; color:#94a3b8;">#\${esc(m.barcode)}</div>
           </div>
           <div style="font-size:12px; font-weight:900; color:#34d399;">
-            \${Number(m.price).toLocaleString('ar-IQ')} ${currency}
+            \${Number(m.price).toLocaleString('ar-IQ')} ${esc(currency)}
           </div>
         </div>
       \`).join('');

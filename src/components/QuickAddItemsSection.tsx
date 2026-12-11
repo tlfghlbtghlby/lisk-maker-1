@@ -648,7 +648,7 @@ export const QuickAddItemsSection: React.FC = () => {
 
           <div className="p-4 bg-slate-100/80 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-slate-600">
-              جاهز لحفظ <strong>{validCount}</strong> مادة ورفعها مباشرة إلى السحابة (Supabase).
+              جاهز لحفظ <strong>{validCount}</strong> مادة وحفظها مباشرة.
             </div>
 
             <button

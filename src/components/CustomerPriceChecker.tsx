@@ -5,7 +5,7 @@ import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, Shopp
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
 import { submitReservation, lookupCustomerCode, setReservationsProxy } from '../utils/reservations';
 import { offerInfoFor } from '../utils/promotions';
-import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
+import { parseCheckerToken, checkerLevelCode, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
 interface ProductItem {
   id: string;
@@ -94,6 +94,10 @@ async function barcodeImage(code: string): Promise<string | null> {
 }
 const tgLoaded = new Set<string>();
 let tgImgMap: Record<string, string> = {};
+let cloudImgMap: Record<string, number> = {};
+let cloudImgBase = '';
+let imgAuto = false; // يضبطه المدير: الصور تنزل تلقائياً مع التمرير بدل زر ⬇
+const cloudImgUrl = (id: string): string | null => { const v = cloudImgMap[id]; return cloudImgBase && v ? `${cloudImgBase}${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.jpg?v=${v}` : null; };
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
 async function approxImage(name: string, barcode?: string): Promise<string | null> {
   const bc = (barcode || '').replace(/\D/g, '');
@@ -115,11 +119,12 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 }
 
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
-  const tgSrc = lan ? null : tgImgUrl(item.id);
-  const [dl, setDl] = useState<boolean>(tgLoaded.has(item.id));
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && tgLoaded.has(item.id) ? tgSrc : null));
+  const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر بلا مرور بسحابة POS
+  const tgSrc = lan ? null : (cSrc || tgImgUrl(item.id)); // الصورة لا تُنزَّل إلا بزر ⬇ (توفيراً لحد النقل)، وبعد أول تنزيل يحفظها المتصفح
+  const [dl, setDl] = useState<boolean>(imgAuto || tgLoaded.has(item.id));
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && (imgAuto || tgLoaded.has(item.id)) ? tgSrc : null));
   const approx = !lan && !!src && !tgSrc;
-  useEffect(() => { if (lan || tgSrc || Object.keys(tgImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc]);
+  useEffect(() => { if (lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
@@ -164,6 +169,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     } catch { return ''; }
   })();
   const priceLevel = parseCheckerToken(levelSource).level;
+  const levelKey = parseCheckerToken(levelSource).lk;
+  const [levelDenied, setLevelDenied] = useState(false);
   const rawTargetToken = IS_LAN ? 'store_lan' : (initialStoreId || parseCheckerToken(currentHashToken).token);
   const resolvedStoreId = decodeStoreToken(rawTargetToken);
   const [stockCfg, setStockCfg] = useState<StockConfig>(() => {
@@ -319,12 +326,12 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         const pr = await fetch(`${SUPABASE_URL}/functions/v1/checker-proxy`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-          body: JSON.stringify({ action: 'doc', store: cleanStore }),
+          body: JSON.stringify({ action: 'doc', store: cleanStore, ...(priceLevel !== 'retail' ? { level: checkerLevelCode(priceLevel), lk: levelKey } : {}) }),
         });
         if (pr.ok) {
           const pj = await pr.json();
           viaProxy = true;
-          if (pj?.ok && pj.data) { foundData = pj.data; foundDocId = String(pj.id || ''); }
+          if (pj?.ok && pj.data) { foundData = pj.data; foundDocId = String(pj.id || ''); setLevelDenied(pj.levelDenied === true); }
         }
       } catch (err) {
         console.warn('Error fetching store document via proxy:', err);
@@ -358,7 +365,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }
 
         const st = foundData.settings || {};
+        const r2b = typeof foundData.r2Base === 'string' && /^https:\/\/[^\s"'<>]+\/$/.test(foundData.r2Base) ? foundData.r2Base : '';
+        imgAuto = foundData.enableImageAutoLoad === true || !!r2b; // R2 بلا رسوم نقل: تلقائي دائماً
         tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
+        cloudImgMap = st.cloudImgMap && typeof st.cloudImgMap === 'object' ? st.cloudImgMap : {};
+        cloudImgBase = r2b || (typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '');
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
@@ -625,7 +636,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     setScannerActive(false);
   };
 
-  const levelDisabled = priceLevel !== 'retail' && !!stockCfg.levels && !stockCfg.levels[priceLevel];
+  const levelDisabled = priceLevel !== 'retail' && (levelDenied || (!!stockCfg.levels && !stockCfg.levels[priceLevel]));
 
   const priceOf = (p: ProductItem): number | null =>
     priceLevel === 'retail'
@@ -714,7 +725,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         <div className="w-full max-w-sm bg-[#0b1424] border border-slate-700 rounded-3xl p-8 shadow-2xl space-y-3">
           <h2 className="text-xl font-black">{storeName && storeName !== 'جاري التحميل...' ? storeName : 'فاحص أسعار المواد'}</h2>
           <div className="inline-block px-3 py-1 rounded-full bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold">غير مفعّل</div>
-          <p className="text-sm text-slate-300 leading-relaxed">رابط سعر {CHECKER_LEVEL_LABELS[priceLevel]} غير مفعّل لدى هذا المتجر.</p>
+          <p className="text-sm text-slate-300 leading-relaxed">{levelDenied ? `رابط سعر ${CHECKER_LEVEL_LABELS[priceLevel]} هذا قديم أو غير صالح. اطلب من المتجر رابطاً جديداً.` : `رابط سعر ${CHECKER_LEVEL_LABELS[priceLevel]} غير مفعّل لدى هذا المتجر.`}</p>
         </div>
       </div>
     );

@@ -31,6 +31,8 @@ interface InvoicePrintModalProps {
   /** يشغّل إرسال واتساب (PDF) تلقائياً عند الفتح بنص مخصص */
   autoWhatsApp?: boolean;
   whatsappText?: string;
+  /** وضع «تحرير شكل القائمة»: كل قسم يُسحب ويُنسَّق، والنصوص تُعدَّل مباشرة */
+  editor?: { design: any; setDesign: (d: any) => void; selected: string | null; setSelected: (id: string | null) => void };
 }
 
 const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
@@ -42,8 +44,8 @@ const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
   </div>
 );
 
-export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText }) => {
-  const { settings, hasPermission, featureOn, openInvoiceEditor, invoices: allInvoices, requestApproval, clearApprovalGrant, shifts } = useApp();
+export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText, editor }) => {
+  const { settings, hasPermission, featureOn, updateSettings, openInvoiceEditor, invoices: allInvoices, requestApproval, clearApprovalGrant, shifts } = useApp();
   const modernAllowed = featureOn('enableModernDesign');
   // قديماً كانت القيمة 'cashier' تُحفظ كقالب؛ الآن «ورقة الكاشير» خيار مستقل للورق الحراري فقط، وA4/A5 تبقيان كما كانتا
   const normTpl = (t: any): 'classic' | 'modern' => (t === 'classic' ? 'classic' : 'modern');
@@ -180,7 +182,41 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     return item.unitType === 'carton' && n > 1 ? Math.round((item.unitPrice / n) * 100) / 100 : item.unitPrice;
   };
   // أعمدة العروض والخصومات (تُحدَّد وقت إنشاء القائمة فلا تتغير بتبديل الإعدادات لاحقاً)
-  const dz: any = (settings as any).invoiceDesign || {};
+  const dz: any = editor ? editor.design : (settings as any).invoiceDesign || {};
+  // خصائص قسم قابل للسحب والتنسيق (تُطبَّق في الطباعة الفعلية أيضاً، والسحب في المحرر فقط)
+  const bp = (id: string, base: React.CSSProperties = {}): any => {
+    const b = dz.blocks?.[id] || {};
+    const style: React.CSSProperties = { ...base };
+    if (b.dx || b.dy) style.transform = `translate(${b.dx || 0}px, ${b.dy || 0}px)`;
+    if (b.color) style.color = b.color;
+    if (b.bg) style.backgroundColor = b.bg;
+    if (b.size) style.fontSize = b.size;
+    if (b.font) style.fontFamily = b.font;
+    if (b.hidden) { if (editor) style.opacity = 0.25; else style.display = 'none'; }
+    if (!editor) return { 'data-blk': id, style };
+    style.cursor = 'move'; style.touchAction = 'none';
+    style.outline = editor.selected === id ? '2px solid #7c3aed' : '1px dashed #c4b5fd';
+    return {
+      'data-blk': id, style,
+      onPointerDown: (e: React.PointerEvent) => {
+        if ((e.target as HTMLElement).isContentEditable) return;
+        e.stopPropagation(); editor.setSelected(id);
+        const sx = e.clientX, sy = e.clientY, ox = b.dx || 0, oy = b.dy || 0;
+        const mv = (m: PointerEvent) => editor.setDesign({ ...dz, blocks: { ...(dz.blocks || {}), [id]: { ...(dz.blocks?.[id] || {}), dx: Math.round(ox + m.clientX - sx), dy: Math.round(oy + m.clientY - sy) } } });
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+      },
+    };
+  };
+  // نص قابل للتعديل المباشر في المحرر (عناوين شريط المعلومات والأعمدة والتواقيع)
+  const edr = (key: string): any => !editor ? {} : {
+    contentEditable: true, suppressContentEditableWarning: true,
+    onBlur: (e: React.FocusEvent<HTMLElement>) => editor.setDesign({ ...dz, [key]: e.currentTarget.textContent || '' }),
+  };
+  const ed = (grp: 'labels' | 'cols', key: string): any => !editor ? {} : {
+    contentEditable: true, suppressContentEditableWarning: true,
+    onBlur: (e: React.FocusEvent<HTMLElement>) => editor.setDesign({ ...dz, [grp]: { ...(dz[grp] || {}), [key]: e.currentTarget.textContent || '' } }),
+  };
   const L = dz.labels || {}; const C = dz.cols || {};
   const orderOf = (id: 'info' | 'table') => { const o: string[] = dz.order && dz.order.length === 2 ? dz.order : ['info', 'table']; return o.indexOf(id) + 1; };
   const effectivePromo = (settings as any).promoEffectivePrice !== false;
@@ -206,8 +242,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const invoiceTotal = invoice.total;
   const previousDebt = invoice.previousDebt || 0;
   const grandTotal = invoiceTotal + previousDebt;
-  const paid = invoice.paidAmount;
-  const totalRemainingDebt = Math.max(0, grandTotal - paid);
+  const loyAmt = Number(invoice.loyaltyAmount) || 0;
+  const paid = Math.max(0, invoice.paidAmount - loyAmt);
+  const totalRemainingDebt = Math.max(0, grandTotal - paid - loyAmt);
   const currencyLabel = settings.currency || 'د.ع';
   // صفوف المجاميع حسب ترتيب وإظهار الإعدادات
   const giftsCount = (invoice.items || []).reduce((a: number, i: any) => a + (i.isGift ? Number(i.quantity) || 0 : Number(i.giftQty) || 0), 0);
@@ -218,6 +255,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     .map((id) => {
       switch (id) {
         case 'discount': return (invoice.discount || 0) > 0 ? { id, label: 'خصم القائمة', value: `- ${Number(invoice.discount).toLocaleString()} ${currencyLabel}`, tone: 'rose' as const } : null;
+        case 'loyalty': return loyAmt > 0 ? { id, label: `خصم نقاط الولاء (${Number(invoice.loyaltyPoints) || 0})`, value: `- ${loyAmt.toLocaleString()} ${currencyLabel}`, tone: 'rose' as const } : null;
         case 'giftsValue': return giftsValue > 0 ? { id, label: 'قيمة الهدايا', value: `${giftsValue.toLocaleString()} ${currencyLabel}` } : null;
         case 'giftsCount': return giftsCount > 0 ? { id, label: 'عدد الهدايا', value: giftsCount.toLocaleString() } : null;
         case 'listTotal': return { id, label: 'مجموع القائمة', value: `${invoiceTotal.toLocaleString()} ${currencyLabel}` };
@@ -229,6 +267,76 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       }
     })
     .filter(Boolean) as any[];
+
+  // أعمدة جدول المواد: تُرتَّب بالسحب في المحرر ويُحفظ الترتيب في invoiceDesign.colOrder
+  const netOf = (item: any) => Math.max(0, item.quantity - (item.returnedQuantity || 0));
+  const colDefsAll: { id: string; show: boolean; thCls: string; tdCls: string; th: React.ReactNode; td: (item: any, n: number) => React.ReactNode }[] = [
+    { id: 'no', show: true, thCls: 'py-1 px-0.5 text-center w-6', tdCls: 'py-0.5 px-0.5 text-center font-mono text-[9px]', th: 'ت', td: (_i, n) => n },
+    { id: 'name', show: true, thCls: 'py-1 px-1.5 w-[39%]', tdCls: 'py-0.5 px-1.5 break-words', th: <span {...ed('cols', 'name')}>{C.name || 'اسم المادة'}</span>, td: (item) => (<>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span>{item.name || item.productName}</span>
+                                {item.isGift && (
+                                  <span className="text-[8.5px] font-bold text-black border border-black/60 px-1 rounded">
+                                    (هدية 🎁)
+                                  </span>
+                                )}
+                                {isThermal && (item as any).notes && !item.isGift && (
+                                  <span className="text-[8.5px] font-bold text-black">— {(item as any).notes}</span>
+                                )}
+                              </div>
+                              {item.serials && item.serials.length > 0 && (
+                                <div className="text-[8px] font-normal leading-tight" dir="ltr">S/N: {item.serials.join(' , ')}</div>
+                              )}
+                              {isThermal && (item.giftQty || 0) > 0 && (
+                                <div className="text-[8px] font-normal text-slate-700">هدية: {item.giftQty}</div>
+                              )}
+                              {isThermal && settings.separateCartonPieces === true && getPacking(item) !== null && (
+                                <div className="text-[8px] font-normal text-slate-700">
+                                  كراتين: {fmtQty(getQtyBreakdown(item).cartons)} · قطع: {fmtQty(getQtyBreakdown(item).pieces)} · تعبئة: {getPacking(item)}
+                                </div>
+                              )}
+                            </>) },
+    { id: 'notes', show: !isThermal, thCls: 'py-1 px-0.5 text-center w-14', tdCls: 'py-0.5 px-0.5 text-center text-[9px] text-slate-700 truncate max-w-[60px]', th: <span {...ed('cols', 'notes')}>{C.notes || 'الملاحظات'}</span>, td: (item) => (item as any).notes || (item.isGift ? 'هدية مجانية' : '-') },
+    { id: 'qty', show: !showCartonCols, thCls: 'py-1 px-0.5 text-center w-8', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'qty')}>{C.qty || 'العدد'}</span>, td: (item) => (item.isWeighted ? `${item.quantity} كغم` : netOf(item)) },
+    { id: 'cartons', show: showCartonCols, thCls: 'py-0 px-0 text-center w-16', tdCls: 'py-0 px-0 text-center font-mono',
+      th: (<><div className="border-b border-black py-0.5">عدد القطع</div><div className="flex"><span className="flex-1 py-0.5 border-l border-black">كراتين</span><span className="flex-1 py-0.5">قطع</span></div></>),
+      td: (item) => (<div className="flex h-full"><span className="flex-1 py-0.5 border-l border-black">{fmtQty(getQtyBreakdown(item).cartons)}</span><span className="flex-1 py-0.5">{fmtQty(getQtyBreakdown(item).pieces)}</span></div>) },
+    { id: 'packing', show: showCartonCols, thCls: 'py-1 px-0.5 text-center w-9', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: 'تعبئة الكارتون', td: (item) => fmtQty(getPacking(item)) },
+    { id: 'price', show: true, thCls: 'py-1 px-0.5 text-center w-11', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'price')}>{C.price || 'السعر'}</span>, td: (item) => (item.isGift ? '0' : rowShownPrice(item).toLocaleString()) },
+    { id: 'discount', show: !!showDiscountCol, thCls: 'py-1 px-0.5 text-center w-10', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'discount')}>{C.discount || 'الخصم'}</span>, td: (item) => (!item.isGift && !item.discountIsOffer && !foldsPromo(item) && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-') },
+    { id: 'gift', show: !!showGiftCol, thCls: 'py-1 px-0.5 text-center w-9', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'gift')}>{C.gift || 'هدية'}</span>, td: (item) => (item.giftQty ? item.giftQty.toLocaleString() : '-') },
+    { id: 'piece', show: showPiecePrice, thCls: 'py-1 px-0.5 text-center w-11', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: 'سعر القطعة', td: (item) => (item.isWeighted ? '-' : getPiecePriceOfItem(item).toLocaleString()) },
+    { id: 'amount', show: true, thCls: 'py-1 px-0.5 text-center w-12', tdCls: 'py-0.5 px-0.5 text-center font-mono font-bold', th: <span {...ed('cols', 'amount')}>{C.amount || 'المبلغ'}</span>, td: (item) => rowAmount(item).toLocaleString() },
+  ];
+  const colSaved: string[] = Array.isArray(dz.colOrder) ? dz.colOrder : [];
+  const tblCols = [...colSaved.map((id) => colDefsAll.find((c) => c.id === id)), ...colDefsAll.filter((c) => !colSaved.includes(c.id))].filter((c): c is typeof colDefsAll[number] => !!c && c.show);
+  const colDrag = (id: string): any => !editor ? {} : {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', id); e.stopPropagation(); },
+    onDragOver: (e: React.DragEvent) => e.preventDefault(),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault(); const from = e.dataTransfer.getData('text/plain');
+      if (!from || from === id) return;
+      const ids = tblCols.map((c) => c.id).filter((x) => x !== from);
+      ids.splice(ids.indexOf(id) + (tblCols.findIndex((c) => c.id === from) < tblCols.findIndex((c) => c.id === id) ? 1 : 0), 0, from);
+      editor.setDesign({ ...dz, colOrder: [...ids, ...colDefsAll.map((c) => c.id).filter((x) => !ids.includes(x))] });
+    },
+  };
+
+  const totDrag = (id: string): any => !editor ? {} : {
+    draggable: true,
+    onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', 'tot:' + id); e.stopPropagation(); },
+    onDragOver: (e: React.DragEvent) => e.preventDefault(),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault(); const raw = e.dataTransfer.getData('text/plain');
+      if (!raw.startsWith('tot:')) return; const from = raw.slice(4); if (from === id) return;
+      const o = totalsLayout.order.filter((x) => x !== from);
+      const before = totalsLayout.order.indexOf(from) > totalsLayout.order.indexOf(id);
+      o.splice(o.indexOf(id) + (before ? 0 : 1), 0, from);
+      updateSettings({ invoiceTotalsLayout: { order: o, hidden: totalsLayout.hidden } });
+    },
+  };
 
   const generateInvoicePDF = async (): Promise<{ base64: string; blob: Blob; fileName: string } | null> => {
     const pageElements = document.querySelectorAll('.printable-invoice-page');
@@ -538,7 +646,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       <div className="print-modal-card bg-white rounded-2xl border border-slate-300 shadow-2xl max-w-4xl w-full max-h-[96vh] flex flex-col overflow-hidden">
         
         {/* شريط التحكم العلوي */}
-        <div className="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 no-print">
+        {!editor && <div className="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 no-print">
           <div className="flex items-center gap-2.5 flex-wrap">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-slate-700">تنسيق الطباعة:</span>
@@ -727,7 +835,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
               <X className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </div>}
 
         {pdfNotice && (
           <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between no-print animate-fadeIn">
@@ -753,6 +861,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
           {paginatedPages.map((page, pageIdx) => (
             <div
               key={pageIdx}
+              style={dz.font ? { fontFamily: dz.font } : undefined}
               className={`keep-light printable-invoice-page ${isCashier ? 'tpl-cashier' : ''} bg-white shadow-xl text-black transition-all box-border print:p-0 print:m-0 print:border-none print:shadow-none print:rounded-none print:w-full print:page-break-after-always ${
                 is58mm
                   ? 'w-[200px] max-w-[200px] p-2 font-mono text-[9px]'
@@ -767,6 +876,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 {/* ترويسة الصفحة الأولى فقط */}
                 {page.isFirst && (
                   <>
+                    {dz.logo && (() => { const lp = bp('logo'); return <div className="flex justify-center"><img src={dz.logo} alt="" {...lp} style={{ ...lp.style, height: dz.blocks?.logo?.size ? parseInt(String(dz.blocks.logo.size), 10) : 40, position: 'relative' }} /></div>; })()}
+                    <div {...bp('header')}>
+                    {dz.headerImage && dz.headerImageOnly ? (
+                      <img src={dz.headerImage} alt="" className="w-full block" />
+                    ) : (<>
                     {isCashier && !cashierStyled ? (
                       <CashierInvoiceHeader
                         storeName={settings.storeName || 'المحل'}
@@ -801,10 +915,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                               </div>
                             </>
                           )}
-                          <h1 className={`${isThermal ? (is58mm ? 'text-sm' : 'text-base') : 'text-lg'} font-black text-black`}>
+                          <h1 {...bp('title')} className={`${isThermal ? (is58mm ? 'text-sm' : 'text-base') : 'text-lg'} font-black text-black`}>
                             {settings.storeName || 'المحل'}
                           </h1>
-                          <div className="text-[11px] font-bold text-black mt-0.5">
+                          <div {...bp('subtitle')} className="text-[11px] font-bold text-black mt-0.5">
                             {settings.managerLabel || 'بإدارة'}: {settings.ownerName || settings.storeName} · {settings.businessSubtitle || 'تجارة عامة'}
                           </div>
                         </div>
@@ -818,20 +932,23 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                       </div>
                     )}
 
+                    </>)}
+                    </div>
+
                     {/* شريط معلومات الفاتورة */}
                     {(!isCashier || cashierStyled) && dz.showInfoBar !== false && (
-                    <div style={{ order: orderOf('info') }} className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
-                      <div><span>{L.number || 'رقم القائمة'}: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
+                    <div {...bp('info', { order: orderOf('info') })} className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
+                      <div {...bp('i-number')}><span {...ed('labels','number')}>{L.number || 'رقم القائمة'}</span><span>: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
                       {invoice.seal && dz.showSealCode !== false && (
                         <div className="text-[10px]">
-                          <span>{L.sealCode || 'بصمة التحقق'}: </span>
+                          <span {...ed('labels','sealCode')}>{L.sealCode || 'بصمة التحقق'}</span><span>: </span>
                           <bdi className="font-mono underline">{invoice.seal.replace(/-/g, '').slice(0, 6)}</bdi>
                         </div>
                       )}
-                      <div><span>{L.date || 'التاريخ'}: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
-                      <div><span>{L.customer || 'السيد'}: </span><span className="underline">{invoice.customerName}</span></div>
+                      <div {...bp('i-date')}><span {...ed('labels','date')}>{L.date || 'التاريخ'}</span><span>: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
+                      <div {...bp('i-customer')}><span {...ed('labels','customer')}>{L.customer || 'السيد'}</span><span>: </span><span className="underline">{invoice.customerName}</span></div>
                       {repNameToShow && (
-                        <div><span>{L.rep || 'المندوب'}: </span><span className="underline">{repNameToShow}</span></div>
+                        <div {...bp('i-rep')}><span {...ed('labels','rep')}>{L.rep || 'المندوب'}</span><span>: </span><span className="underline">{repNameToShow}</span></div>
                       )}
                       {!isThermal && paginatedPages.length > 1 && (
                         <div className="text-[10px] bg-slate-100 px-2 py-0.5 rounded font-mono border border-slate-300">
@@ -854,120 +971,24 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 )}
 
                 {/* جدول المواد */}
-                <div style={{ order: orderOf('table') }} className={`border border-black rounded overflow-hidden ${isCashier ? 'cashier-table' : ''}`}>
+                <div {...bp('table', { order: orderOf('table') })} className={`border border-black rounded overflow-hidden ${isCashier ? 'cashier-table' : ''}`}>
                   <table className="w-full text-right border-collapse text-[10px] sm:text-[10.5px]">
                     <thead>
                       <tr className="bg-slate-100 border-b border-black text-black font-black">
-                        <th className="py-1 px-0.5 border-l border-black text-center w-6">ت</th>
-                        <th className="py-1 px-1.5 border-l border-black w-[39%]">{C.name || 'اسم المادة'}</th>
-                        {!isThermal && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-14">{C.notes || 'الملاحظات'}</th>
-                        )}
-                        {!showCartonCols && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-8">{C.qty || 'العدد'}</th>
-                        )}
-                        {showCartonCols && (
-                          <>
-                            <th className="py-0 px-0 border-l border-black text-center w-16">
-                              <div className="border-b border-black py-0.5">عدد القطع</div>
-                              <div className="flex">
-                                <span className="flex-1 py-0.5 border-l border-black">كراتين</span>
-                                <span className="flex-1 py-0.5">قطع</span>
-                              </div>
-                            </th>
-                            <th className="py-1 px-0.5 border-l border-black text-center w-9">تعبئة الكارتون</th>
-                          </>
-                        )}
-                        <th className="py-1 px-0.5 border-l border-black text-center w-11">{C.price || 'السعر'}</th>
-                        {showDiscountCol && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-10">{C.discount || 'الخصم'}</th>
-                        )}
-                        {showGiftCol && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-9">{C.gift || 'هدية'}</th>
-                        )}
-                        {showPiecePrice && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-11">سعر القطعة</th>
-                        )}
-                        <th className="py-1 px-0.5 text-center w-12">{C.amount || 'المبلغ'}</th>
+                        {tblCols.map((c, ci) => (
+                          <th key={c.id} {...colDrag(c.id)} className={`${c.thCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`} style={editor ? { cursor: 'grab', outline: '1px dashed #c4b5fd' } : undefined}>{c.th}</th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
                       {page.items.map((item, itemIdx) => {
-                        const returnedQty = item.returnedQuantity || 0;
-                        const netQty = Math.max(0, item.quantity - returnedQty);
                         const rowNumber = page.startIndex + itemIdx + 1;
                         const isLastRow = itemIdx === page.items.length - 1;
                         return (
                           <tr key={itemIdx} className={`font-semibold leading-normal ${isLastRow ? '' : 'border-b border-black/30'}`}>
-                            <td className="py-0.5 px-0.5 border-l border-black text-center font-mono text-[9px]">{rowNumber}</td>
-                            <td className="py-0.5 px-1.5 border-l border-black break-words">
-                              <div className="flex items-center gap-1 flex-wrap">
-                                <span>{item.name || item.productName}</span>
-                                {item.isGift && (
-                                  <span className="text-[8.5px] font-bold text-black border border-black/60 px-1 rounded">
-                                    (هدية 🎁)
-                                  </span>
-                                )}
-                                {isThermal && (item as any).notes && !item.isGift && (
-                                  <span className="text-[8.5px] font-bold text-black">— {(item as any).notes}</span>
-                                )}
-                              </div>
-                              {item.serials && item.serials.length > 0 && (
-                                <div className="text-[8px] font-normal leading-tight" dir="ltr">S/N: {item.serials.join(' , ')}</div>
-                              )}
-                              {isThermal && (item.giftQty || 0) > 0 && (
-                                <div className="text-[8px] font-normal text-slate-700">هدية: {item.giftQty}</div>
-                              )}
-                              {isThermal && settings.separateCartonPieces === true && getPacking(item) !== null && (
-                                <div className="text-[8px] font-normal text-slate-700">
-                                  كراتين: {fmtQty(getQtyBreakdown(item).cartons)} · قطع: {fmtQty(getQtyBreakdown(item).pieces)} · تعبئة: {getPacking(item)}
-                                </div>
-                              )}
-                            </td>
-                            {!isThermal && (
-                              <td className="py-0.5 px-0.5 border-l border-black text-center text-[9px] text-slate-700 truncate max-w-[60px]">
-                                {(item as any).notes || (item.isGift ? 'هدية مجانية' : '-')}
-                              </td>
-                            )}
-                            {!showCartonCols && (
-                              <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                {item.isWeighted ? `${item.quantity} كغم` : netQty}
-                              </td>
-                            )}
-                            {showCartonCols && (
-                              <>
-                                <td className="py-0 px-0 border-l border-black text-center font-mono">
-                                  <div className="flex h-full">
-                                    <span className="flex-1 py-0.5 border-l border-black">{fmtQty(getQtyBreakdown(item).cartons)}</span>
-                                    <span className="flex-1 py-0.5">{fmtQty(getQtyBreakdown(item).pieces)}</span>
-                                  </div>
-                                </td>
-                                <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                  {fmtQty(getPacking(item))}
-                                </td>
-                              </>
-                            )}
-                            <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                              {item.isGift ? '0' : rowShownPrice(item).toLocaleString()}
-                            </td>
-                            {showDiscountCol && (
-                              <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                {!item.isGift && !item.discountIsOffer && !foldsPromo(item) && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-'}
-                              </td>
-                            )}
-                            {showGiftCol && (
-                              <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                {item.giftQty ? item.giftQty.toLocaleString() : '-'}
-                              </td>
-                            )}
-                            {showPiecePrice && (
-                              <td className="py-0.5 px-0.5 border-l border-black text-center font-mono">
-                                {item.isWeighted ? '-' : getPiecePriceOfItem(item).toLocaleString()}
-                              </td>
-                            )}
-                            <td className="py-0.5 px-0.5 text-center font-mono font-bold">
-                              {rowAmount(item).toLocaleString()}
-                            </td>
+                            {tblCols.map((c, ci) => (
+                              <td key={c.id} className={`${c.tdCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`}>{c.td(item, rowNumber)}</td>
+                            ))}
                           </tr>
                         );
                       })}
@@ -980,10 +1001,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
               {page.isLast && !isThermal && (
                 <div className="space-y-3 pt-4 mt-auto">
                   <div className={`flex justify-between items-start gap-3 ${dz.swapBottom ? 'flex-row-reverse' : ''}`}>
-                    <div className="text-[10px] text-slate-700 flex-1 space-y-1">
+                    <div {...bp('notes')} className="text-[10px] text-slate-700 flex-1 space-y-1">
                       {invoice.notes && (
                         <div className="border border-black rounded p-1.5 bg-slate-50 font-bold leading-relaxed">
-                          <span className="text-black font-black">{L.notes || 'الملاحظات'}: </span>
+                          <span className="text-black font-black"><span {...ed('labels','notes')}>{L.notes || 'الملاحظات'}</span>: </span>
                           <span>{invoice.notes}</span>
                         </div>
                       )}
@@ -994,11 +1015,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                       )}
                     </div>
 
-                    <div className={`w-56 border border-black rounded overflow-hidden shrink-0 ${isCashier ? 'cashier-totals' : ''}`}>
+                    <div {...bp('totals')} className={`w-56 border border-black rounded overflow-hidden shrink-0 ${isCashier ? 'cashier-totals' : ''}`}>
                       <table className="w-full text-right border-collapse text-[10.5px] font-bold">
                         <tbody>
                           {totalsRows.map((r, idx) => (
-                            <tr key={r.id} data-testid={`print-total-${r.id}`} className={`${idx < totalsRows.length - 1 ? 'border-b border-black' : ''} ${r.strong ? 'bg-slate-50 font-black' : ''}`}>
+                            <tr key={r.id} data-testid={`print-total-${r.id}`} {...totDrag(r.id)} className={`${idx < totalsRows.length - 1 ? 'border-b border-black' : ''} ${r.strong ? 'bg-slate-50 font-black' : ''}`}>
                               <td className={`py-0.5 px-2 border-l border-black ${r.strong ? '' : 'bg-slate-100'}`}>{r.label}</td>
                               <td className={`py-0.5 px-2 font-mono text-left ${r.strong ? 'text-xs' : ''} ${r.tone === 'rose' ? 'text-rose-700' : r.tone === 'green' ? 'text-emerald-700' : ''}`}>{r.value}</td>
                             </tr>
@@ -1009,9 +1030,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                   </div>
 
                   {dz.showSignatures !== false && (
-                  <div className="flex justify-between pt-2 px-6 text-[10.5px] font-bold border-t border-black/40">
-                    <div>{dz.signReceiver || 'توقيع المستلم'}: .....................</div>
-                    <div>{dz.signSeller || 'توقيع البائع'}: .....................</div>
+                  <div {...bp('sign')} className="flex justify-between pt-2 px-6 text-[10.5px] font-bold border-t border-black/40">
+                    <div><span {...edr('signReceiver')}>{dz.signReceiver || 'توقيع المستلم'}</span>: .....................</div>
+                    <div><span {...edr('signSeller')}>{dz.signSeller || 'توقيع البائع'}</span>: .....................</div>
                   </div>
                   )}
                   <PromoFooter />
@@ -1020,7 +1041,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
               {/* أسفل الفاتورة للورق الحراري (مضبوط بالكامل ضد الانقطاع الجانبي) */}
               {isThermal && (
-                <div className={`border-t border-black pt-1.5 mt-2 space-y-0.5 text-[9.5px] font-bold w-full ${isCashier ? 'cashier-totals' : ''}`}>
+                <div {...bp('totals')} className={`border-t border-black pt-1.5 mt-2 space-y-0.5 text-[9.5px] font-bold w-full ${isCashier ? 'cashier-totals' : ''}`}>
                   {totalsRows.map((r) => (
                     <div key={r.id} data-testid={`print-total-${r.id}`} className={`flex justify-between items-center px-0.5 ${r.strong ? 'font-black border-t border-dotted border-black pt-0.5' : ''}`}>
                       <span>{r.label}:</span>

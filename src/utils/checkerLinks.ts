@@ -1,4 +1,5 @@
 import type { PriceType, Product } from '../types';
+import { supabaseUrl, supabaseAnonKey } from '../supabase';
 
 /** رموز مستويات السعر في رابط الزبائن: بعد الرمز المشفر للمتجر ~ ثم الرمز. المفرد بلا لاحقة (متوافق مع الروابط القديمة). */
 const LEVEL_SUFFIX: Record<PriceType, string> = {
@@ -15,18 +16,22 @@ export const CHECKER_LEVEL_LABELS: Record<PriceType, string> = {
   special: 'خاص',
 };
 
-export function parseCheckerToken(raw: string | null | undefined): { token: string; level: PriceType } {
+/** رمز المستوى كما يفهمه الخادم ('' للمفرد) */
+export const checkerLevelCode = (level: PriceType): string => LEVEL_SUFFIX[level];
+
+/** اللاحقة بعد ~ : المستوى ثم نقطة ثم رمز التحقق الذي يصدره الخادم (مثال: w.3fa9…). الروابط القديمة بلا رمز تعمل للمفرد فقط. */
+export function parseCheckerToken(raw: string | null | undefined): { token: string; level: PriceType; lk: string } {
   const clean = String(raw || '').trim().replace(/^#\/?/, '');
   const idx = clean.lastIndexOf('~');
-  if (idx < 0) return { token: clean, level: 'retail' };
-  const suffix = clean.slice(idx + 1).toLowerCase();
+  if (idx < 0) return { token: clean, level: 'retail', lk: '' };
+  const [suffix, lk = ''] = clean.slice(idx + 1).toLowerCase().split('.');
   const level = (Object.keys(LEVEL_SUFFIX) as PriceType[]).find(k => LEVEL_SUFFIX[k] && LEVEL_SUFFIX[k] === suffix) || 'retail';
-  return { token: clean.slice(0, idx), level };
+  return { token: clean.slice(0, idx), level, lk: /^[0-9a-f]{8,40}$/.test(lk) ? lk : '' };
 }
 
-export function buildCheckerUrl(baseUrl: string, encodedStoreToken: string, level: PriceType): string {
+export function buildCheckerUrl(baseUrl: string, encodedStoreToken: string, level: PriceType, lk = ''): string {
   const suffix = LEVEL_SUFFIX[level];
-  return `${baseUrl}#${encodedStoreToken}${suffix ? '~' + suffix : ''}`;
+  return `${baseUrl}#${encodedStoreToken}${suffix ? '~' + suffix + (lk ? '.' + lk : '') : ''}`;
 }
 
 type PricedProduct = Pick<Product, 'retailPrice' | 'wholesalePrice' | 'superWholesalePrice' | 'specialPrice'>;
@@ -67,4 +72,21 @@ export function stockLevelOf(stock: number, redMax: number, yellowMax: number): 
   if (stock <= redMax) return 'red';
   if (stock <= yellowMax) return 'yellow';
   return 'green';
+}
+
+/** رموز روابط الجملة/جملة الجملة/الخاص من الخادم (لصاحب المحل فقط). null عند التعذر. */
+export async function fetchLevelMacs(store: string): Promise<Partial<Record<PriceType, string>> | null> {
+  try {
+    const s = JSON.parse(localStorage.getItem('active_client_session') || 'null');
+    const ph = typeof s?.passwordHash === 'string' && s.passwordHash.startsWith('pbkdf2$') ? s.passwordHash : '';
+    if (!ph || !store) return null;
+    const r = await fetch(`${supabaseUrl}/functions/v1/checker-proxy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ action: 'level_links', store, passwordHash: ph }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!j?.ok || !j.macs) return null;
+    return { wholesale: j.macs.w || '', superWholesale: j.macs.sw || '', special: j.macs.sp || '' };
+  } catch { return null; }
 }

@@ -1,3 +1,4 @@
+import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Plus, Trash2, Printer, Pencil, Eye, EyeOff, ChevronRight, ChevronLeft, Move } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -247,13 +248,30 @@ export const AccountingView: React.FC = () => {
     const each = Math.floor((total / n) * 1000) / 1000; const items = Array.from({ length: n }, (_, i) => { const d = new Date(pstart); d.setDate(d.getDate() + i * (Number(pdays) || 30)); return { n: i + 1, due: d.toISOString().slice(0, 10), amount: i === n - 1 ? Math.round((total - each * (n - 1)) * 1000) / 1000 : each }; });
     save({ plans: [...plans, { id: 'pl_' + Date.now().toString(36), customerId: custSel.id, customerName: custSel.name, total, count: n, startDate: pstart, everyDays: Number(pdays) || 30, items, createdAt: new Date().toISOString() }] }); setPtotal('');
   };
-  const payInst = (pl: any, it: any) => {
-    if (!confirm(`استلام القسط ${it.n} بمبلغ ${m(it.amount)} من ${pl.customerName}؟ سيُخصم من دينه.`)) return;
-    recordPayment(pl.customerId, it.amount, `قسط ${it.n}/${pl.count}`);
+  const [instPick, setInstPick] = useState<{ pl: any; it: any } | null>(null);
+  const [instEmp, setInstEmp] = useState('');
+  const empMode = usePaymentEmployeeMode();
+  const payInst = (pl: any, it: any) => { setInstEmp(''); setInstPick({ pl, it }); };
+  const doPayInst = () => {
+    if (!instPick) return;
+    const { pl, it } = instPick;
+    if (!employeeOk(empMode, instEmp)) return;
+    recordPayment(pl.customerId, it.amount, `قسط ${it.n}/${pl.count}`, { employee: instEmp });
+    setInstPick(null);
     save({ plans: plans.map(x => x.id === pl.id ? { ...x, items: x.items.map((y: any) => y.n === it.n ? { ...y, paidAt: today() } : y) } : x) });
   };
   const Installments = (
     <div className="space-y-4">
+      {instPick && (
+        <div className="fixed inset-0 z-[95] bg-slate-900/60 flex items-center justify-center p-4" dir="rtl" onMouseDown={(e) => { if (e.target === e.currentTarget) setInstPick(null); }}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-3" data-testid="inst-pay-modal">
+            <h3 className="font-black text-sm text-slate-800">استلام القسط {instPick.it.n} من {instPick.pl.customerName}</h3>
+            <p className="text-xs text-slate-600">المبلغ {m(instPick.it.amount)} — سيُخصم من دينه.</p>
+            <PaymentEmployeeField value={instEmp} onChange={setInstEmp} />
+            <div className="flex gap-2"><button onClick={() => setInstPick(null)} className="flex-1 py-2 text-xs font-bold bg-slate-100 rounded-lg">إلغاء</button><button disabled={!employeeOk(empMode, instEmp)} onClick={doPayInst} className="flex-1 py-2 text-xs font-bold bg-emerald-600 text-white rounded-lg disabled:opacity-50">تأكيد الاستلام</button></div>
+          </div>
+        </div>
+      )}
       <div className="bg-slate-50 p-3 rounded-xl border grid sm:grid-cols-3 gap-2 items-end">
         <label className="text-xs sm:col-span-3">الزبون<select value={pc} onChange={e => { setPc(e.target.value); const c = (customers || []).find((x: any) => x.id === e.target.value); setPtotal(c?.totalDebt ? String(c.totalDebt) : ''); }} className="w-full px-2 py-1.5 border rounded-lg text-sm"><option value="">— اختر زبوناً مديناً —</option>{(customers || []).filter((c: any) => (c.totalDebt || 0) > 0).map((c: any) => <option key={c.id} value={c.id}>{c.name} — {fm0(c.totalDebt)}</option>)}</select></label>
         <label className="text-xs">المبلغ المقسَّط<input type="number" value={ptotal} onChange={e => setPtotal(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>

@@ -4,7 +4,16 @@ export * from './telegramCore';
 
 export const TG_FUNCTION_URL = `${supabaseUrl}/functions/v1/telegram-bot`;
 
+// بصمة كلمة سر صاحب الحساب الحالية (لإثبات أول ربط تليجرام للمتجر). نفس مفتاح الجلسة المستعمل في بقية الدوال.
+function ownerPasswordHash(): string | undefined {
+  try {
+    const s = JSON.parse(localStorage.getItem('active_client_session') || 'null');
+    return typeof s?.passwordHash === 'string' && s.passwordHash.startsWith('pbkdf2$') ? s.passwordHash : undefined;
+  } catch { return undefined; }
+}
+
 async function call(body: Record<string, unknown>): Promise<any> {
+  if (body.action === 'register' && !body.passwordHash) body.passwordHash = ownerPasswordHash();
   const res = await fetch(TG_FUNCTION_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey },
@@ -25,7 +34,7 @@ async function call(body: Record<string, unknown>): Promise<any> {
 export const tgInfo = () => call({ action: 'info' });
 export const tgRegister = (p: {
   storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; code: string;
-  customerId?: string; customerName?: string; storeName?: string; repId?: string; repName?: string;
+  customerId?: string; customerName?: string; storeName?: string; repId?: string; repName?: string; passwordHash?: string;
 }) => call({ action: 'register', ...p });
 export const tgStatus = (p: { storeUid: string; secret: string; kind: 'store' | 'customer' | 'rep' | 'images'; customerId?: string; repId?: string }) =>
   call({ action: 'status', ...p });
@@ -43,9 +52,9 @@ export const describeTelegramError = (e: any): string => {
   if (m === 'too_large') return 'حجم النسخة أكبر من المسموح للإرسال.';
   if (m === 'forbidden') return 'رُفض الطلب: سرّ المتجر لا يطابق المسجّل. أعد إنشاء الرمز.';
   if (m === 'code_taken') return 'الرمز مستخدم، أعد المحاولة.';
-  if (m === 'bot_token_not_configured') return 'لم يُضبط توكن البوت في Supabase بعد (راجع ملف الإعداد).';
+  if (m === 'bot_token_not_configured') return 'خدمة التليجرام غير مفعّلة حالياً. تواصل مع الدعم.';
   if (e?.status === 404 || m.includes('Failed to fetch') || m.includes('NetworkError'))
-    return 'تعذر الوصول إلى دالة التليجرام. تأكد من نشرها في Supabase واتصال الإنترنت.';
+    return 'تعذر الوصول إلى خدمة التليجرام. تأكد من اتصال الإنترنت وحاول لاحقاً.';
   return 'حدث خطأ غير متوقع: ' + m;
 };
 

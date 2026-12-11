@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { ageFromBirth, fmtPoints } from '../utils/loyalty';
 import { fmtDateTime } from '../utils/dateFmt';
 import { matchAr } from '../utils/arabicSearch';
 import { useApp } from '../context/AppContext';
@@ -10,6 +11,11 @@ import CustomerWhatsAppModal from './CustomerWhatsAppModal';
 import CustomerStatementPrint from './CustomerStatementPrint';
 import OverdueRemindersModal from './OverdueRemindersModal';
 import DebtAgingModal from './DebtAgingModal';
+import { BranchDebtsModal } from './BranchDebtsModal';
+import { BranchDebtTarget, type DebtTarget } from './BranchDebtTarget';
+import { reqAdd } from '../utils/branches';
+import { InvoicePayModal, InvoicePayInfo } from './InvoicePayModal';
+import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 import { Customer, Invoice, PaymentRecord } from '../types';
 import { DateTimeField } from './DateTimeField';
 import { MultiInvoicePayModal } from './MultiInvoicePayModal';
@@ -59,8 +65,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     requestApproval,
     openSessionModal,
     sendDebtReminder,
-    featureOn
+    featureOn,
   } = useApp();
+  const { updateSettings, activeShift, currentUser } = useApp() as any;
   const telegramOn = featureOn('enableTelegram');
 
   const [reminderState, setReminderState] = useState<Record<string, string>>({});
@@ -79,8 +86,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [telegramCustomer, setTelegramCustomer] = useState<Customer | null>(null);
   const [infoFor, setInfoFor] = useState<Customer | null>(null);
-  const [infoForm, setInfoForm] = useState({ name: '', phone: '', whatsappPhone: '', address: '', notes: '', reserveCode: '' });
-  const openInfo = (c: Customer) => { setInfoFor(c); setInfoForm({ name: c.name || '', phone: c.phone || '', whatsappPhone: c.whatsappPhone || '', address: c.address || '', notes: c.notes || '', reserveCode: c.reserveCode || '' }); };
+  const [infoForm, setInfoForm] = useState({ name: '', phone: '', whatsappPhone: '', address: '', notes: '', reserveCode: '', birthDate: '' });
+  const openInfo = (c: Customer) => { setInfoFor(c); setInfoForm({ name: c.name || '', phone: c.phone || '', whatsappPhone: c.whatsappPhone || '', address: c.address || '', notes: c.notes || '', reserveCode: c.reserveCode || '', birthDate: c.birthDate || '' }); };
   const [waCustomer, setWaCustomer] = useState<Customer | null>(null);
   const [isStatementOpen, setIsStatementOpen] = useState(false);
   // عرض الكشف: sections (كل نوع في جدول) | timeline (كل الحركات بالترتيب الزمني معاً)
@@ -98,6 +105,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   // فترة التصفية (تحدد قوائم ودفعات ومواد الزبون في كشف الحساب). فارغة = كل الفترة
   const [showOverdue, setShowOverdue] = useState(false);
   const [showAging, setShowAging] = useState(false);
+  const [showBranchDebts, setShowBranchDebts] = useState(false);
   const [periodFrom, setPeriodFrom] = useState('');
   const [periodTo, setPeriodTo] = useState('');
   const [showPurchasedItems, setShowPurchasedItems] = useState(false);
@@ -189,6 +197,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
    * الرصيد بعد كل عملية: نرتّب كل حركات الزبون (قوائم آجلة + ديون يدوية + سندات تسديد غير ملغاة) زمنياً،
    * ثم نحسب للخلف انطلاقاً من الدين الحالي الفعلي، فيتطابق الرصيد بعد آخر عملية مع الدين الحالي دائماً.
    */
+  const [debtTarget, setDebtTarget] = useState<DebtTarget>({ branch: null, debt: null, custName: '' });
+  const [payInv, setPayInv] = useState<any>(null);
+  const [payEmp, setPayEmp] = useState('');
+  const empMode = usePaymentEmployeeMode();
+  const canPayInv = (inv: any) => inv.status !== 'returned' && inv.debtApplied !== false && (Number(inv.remainingAmount) || 0) > 0.0001 && hasPermission('canReceiveDebtPayment');
   const balCache: { id: string; m: Map<string, number> | null } = { id: '', m: null };
   const balanceAfterMap = (cust: Customer): Map<string, number> => {
     if (balCache.m && balCache.id === cust.id) return balCache.m;
@@ -248,6 +261,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     setSelectedCustomer(cust);
     setPaymentAmount(cust.totalDebt > 0 ? cust.totalDebt : '');
     setPaymentNotes('');
+    setPayEmp('');
     setRecentReceipt(null);
     setPaymentError(null);
     setIsPaymentModalOpen(true);
@@ -258,6 +272,28 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     e.preventDefault();
     if (!selectedCustomer || !paymentAmount || Number(paymentAmount) <= 0) {
       setPaymentError('الرجاء إدخال مبلغ سداد صحيح أكبر من الصفر');
+      return;
+    }
+    if (!employeeOk(empMode, payEmp)) { setPaymentError('اختر أو اكتب اسم الموظف المستلم'); return; }
+    if (debtTarget.branch) {
+      // تسديد دين فرع آخر: النقد يدخل درج هذا المحل (وارد بلا ربح)، والفرع يسجّل التسديد عند فتحه، والفرق يظهر في الحسابات الداخلية
+      const amt = Number(paymentAmount);
+      const owed = Math.max(0, debtTarget.debt || 0);
+      if (amt > owed + 0.0001) { setPaymentError(`المبلغ أكبر من دينه عند الفرع (${formatMoney(owed)}).`); return; }
+      if (!activeShift) { setPaymentError('افتح شفتاً أولاً ليدخل المبلغ إلى درج هذا المحل.'); return; }
+      const b = debtTarget.branch;
+      (async () => {
+        try {
+          await reqAdd('debt_payment', String(currentUser?.uid || ''), b.uid, {
+            amount: amt, phone: selectedCustomer.phone, customerName: debtTarget.custName, employee: payEmp, notes: paymentNotes.trim(),
+            byName: currentUser?.storeName || currentUser?.displayName || currentUser?.username || '',
+          });
+          const list = ((settings as any).incomes || []) as any[];
+          updateSettings({ incomes: [...list, { id: 'inc_' + Date.now().toString(36), date: new Date().toISOString().slice(0, 10), category: 'تسديد دين لفرع آخر', description: `${debtTarget.custName} ← ${b.name}`, amount: amt, profitMode: 'none', shiftId: activeShift.id, shiftNumber: activeShift.shiftNumber, toCash: true, createdAt: new Date().toISOString() }] });
+          setIsPaymentModalOpen(false);
+          window.alert(`تم استلام ${formatMoney(amt)} في درجك وأُرسل التسديد إلى «${b.name}». يُسجَّل في حسابه عند فتح برنامجه، وتظهر عليك مبلغ للفرع في الحسابات الداخلية.`);
+        } catch (e: any) { setPaymentError(e?.message || 'تعذّر إرسال التسديد للفرع.'); }
+      })();
       return;
     }
     setPaymentError(null);
@@ -277,7 +313,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     const receipt = recordPayment(
       selectedCustomer.id,
       Number(paymentAmount),
-      paymentNotes.trim() || 'تسديد دفعة نقدية على الحساب'
+      paymentNotes.trim() || 'تسديد دفعة نقدية على الحساب',
+      { employee: payEmp }
     );
 
     setRecentReceipt(receipt);
@@ -357,6 +394,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-end gap-3">
         {plusRsv.on && plusRsv.uid && <ReservationsPanel owner={plusRsv.uid} inline />}
         <button type="button" data-testid="open-aging" onClick={() => setShowAging(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-700 hover:bg-slate-800 text-white cursor-pointer">📊 أعمار الديون</button>
+        {(settings as any).showBranchesTab === true && !localStorage.getItem('parent_client_session') && <button type="button" data-testid="open-branch-debts" onClick={() => setShowBranchDebts(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">🏬 ديون الفروع</button>}
         <button type="button" data-testid="open-overdue" onClick={() => setShowOverdue(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white cursor-pointer">⏰ تذكير المتأخرين</button>
         <div className="text-xs font-bold text-slate-700 self-center">📅 الديون والقوائم حسب الفترة:</div>
         <label className="text-[11px] font-bold text-slate-600">من تاريخ
@@ -758,10 +796,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(inv.date)}</td>
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">{ret ? 'قائمة (مرتجعة)' : inv.type === 'direct' ? 'قائمة نقدية' : 'قائمة آجلة'}</span></td>
                       <td className="py-2 px-3 font-mono font-bold">{inv.invoiceNumber}</td>
-                      <td className="py-2 px-3 text-slate-600">إجمالي {formatMoney(inv.total)} · مدفوع {formatMoney(inv.paidAmount)}{inv.specialNote && <div className="text-[10px] font-bold text-amber-800">📝 {inv.specialNote}</div>}</td>
+                      <td className="py-2 px-3 text-slate-600">إجمالي {formatMoney(inv.total)} · مدفوع {formatMoney(inv.paidAmount)}<InvoicePayInfo invoiceId={inv.id} />{inv.specialNote && <div className="text-[10px] font-bold text-amber-800">📝 {inv.specialNote}</div>}</td>
                       <td className={`py-2 px-3 font-black ${ret || !(Number(inv.remainingAmount) > 0) ? 'text-slate-400' : 'text-amber-700'}`}>{ret ? '—' : Number(inv.remainingAmount) > 0 ? '+ ' + formatMoney(inv.remainingAmount) : formatMoney(0)}</td>
                       <td className="py-2 px-3">{balCell(bmap.get('inv_' + inv.id))}</td>
                       <td className="py-2 px-3 whitespace-nowrap">
+                        {canPayInv(inv) && <button data-testid="stmt-pay-inv" onClick={() => setPayInv(inv)} className="text-blue-700 hover:underline font-bold ml-3">تسديد</button>}
                         <button onClick={() => { setIsStatementOpen(false); onViewInvoice(inv); }} className="text-emerald-600 hover:underline font-bold">معاينة</button>
                         {!ret && <button onClick={() => { requestApproval('edit', inv.id, () => { setIsStatementOpen(false); openInvoiceEditor(inv.id); }); }} className="text-amber-700 hover:underline font-bold mr-3">تعديل</button>}
                         {!ret && <button onClick={() => { setIsStatementOpen(false); setReturnInvoiceId(inv.id); }} className="text-rose-700 hover:underline font-bold mr-3">استرجاع</button>}
@@ -793,7 +832,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(pay.date)}</td>
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{pay.voided ? 'تسديد (ملغى)' : 'تسديد'}</span></td>
                       <td className="py-2 px-3 font-mono font-bold text-blue-800">{pay.receiptNumber}</td>
-                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}</td>
+                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}{pay.employee && <div className="text-[10px] font-bold text-slate-500">الموظف: {pay.employee}</div>}</td>
                       <td className="py-2 px-3 font-black text-emerald-700">− {formatMoney(pay.amount)}</td>
                       <td className="py-2 px-3">{pay.voided ? <span className="text-slate-400">-</span> : balCell(bmap.get('pay_' + pay.id))}</td>
                       <td className="py-2 px-3 no-underline">
@@ -880,13 +919,14 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                               </td>
                               <td className="py-2 px-3 font-bold">{formatMoney(inv.total)}</td>
                               <td className="py-2 px-3 text-emerald-700 font-bold">
-                                {formatMoney(inv.paidAmount)}
+                                {formatMoney(inv.paidAmount)}<InvoicePayInfo invoiceId={inv.id} />
                               </td>
                               <td className="py-2 px-3 font-bold text-amber-800">
                                 {formatMoney(inv.remainingAmount)}
                               </td>
                               <td className="py-2 px-3">{balCell(balanceAfterMap(selectedCustomer).get('inv_' + inv.id))}</td>
                               <td className="py-2 px-3 text-center">
+                                {canPayInv(inv) && <button data-testid="stmt-pay-inv" onClick={() => setPayInv(inv)} className="text-blue-700 hover:underline font-bold ml-3">تسديد</button>}
                                 <button
                                   onClick={() => {
                                     setIsStatementOpen(false);
@@ -1127,6 +1167,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                   </div>
                 )}
                 
+                <BranchDebtTarget customer={selectedCustomer} enabled={(settings as any).showBranchesTab === true && !localStorage.getItem('parent_client_session')} onChange={setDebtTarget} />
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs flex justify-between items-center text-amber-900">
                   <span>الدين الحالي المستحق:</span>
                   <span className={`font-black text-sm ${selectedCustomer.totalDebt < 0 ? 'text-emerald-600' : ''}`}>{formatMoney(selectedCustomer.totalDebt)}</span>
@@ -1158,6 +1199,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                     </div>
                   )}
                 </div>
+
+                <PaymentEmployeeField value={payEmp} onChange={setPayEmp} />
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1196,6 +1239,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       )}
 
       {/* إضافة دين بمبلغ محدد */}
+      {payInv && <InvoicePayModal invoice={payInv} onClose={() => setPayInv(null)} />}
       {multiPayFor && <MultiInvoicePayModal customer={multiPayFor} onClose={() => setMultiPayFor(null)} />}
 
       {debtFor && (
@@ -1348,6 +1392,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
               <label key={k} className="block text-xs font-bold text-slate-700">{label}
                 <input data-testid={'ci-' + k} value={(infoForm as any)[k]} onChange={(e) => setInfoForm({ ...infoForm, [k]: e.target.value })} dir={k === 'name' || k === 'address' ? 'rtl' : 'ltr'} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 font-normal" />
               </label>))}
+            <label className="block text-xs font-bold text-slate-700">تاريخ الميلاد {ageFromBirth(infoForm.birthDate) !== null && <span className="text-emerald-700">(العمر: {ageFromBirth(infoForm.birthDate)} سنة)</span>}
+              <input type="date" data-testid="ci-birthDate" max={new Date().toISOString().slice(0, 10)} value={infoForm.birthDate} onChange={(e) => setInfoForm({ ...infoForm, birthDate: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 font-normal" />
+            </label>
+            {(infoFor.loyaltyPoints || 0) > 0 && <div className="text-[11px] text-slate-500">⭐ نقاط الولاء: <b>{fmtPoints(infoFor.loyaltyPoints || 0)}</b></div>}
             <label className="block text-xs font-bold text-slate-700">ملاحظات
               <textarea data-testid="ci-notes" rows={3} value={infoForm.notes} onChange={(e) => setInfoForm({ ...infoForm, notes: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 font-normal" />
             </label>
@@ -1356,7 +1404,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
               <button data-testid="ci-save" disabled={!infoForm.name.trim()} onClick={() => {
                 const code = infoForm.reserveCode.trim();
                 if (code && customers.some((x) => x.id !== infoFor.id && x.reserveCode === code)) { alert('هذا الرمز مستخدم لزبون آخر'); return; }
-                updateCustomer(infoFor.id, { name: infoForm.name.trim(), phone: infoForm.phone.trim(), whatsappPhone: infoForm.whatsappPhone.trim() || undefined, address: infoForm.address.trim() || undefined, notes: infoForm.notes.trim() || undefined, reserveCode: code || undefined });
+                updateCustomer(infoFor.id, { name: infoForm.name.trim(), phone: infoForm.phone.trim(), whatsappPhone: infoForm.whatsappPhone.trim() || undefined, address: infoForm.address.trim() || undefined, notes: infoForm.notes.trim() || undefined, reserveCode: code || undefined, birthDate: infoForm.birthDate || undefined });
                 setInfoFor(null);
               }} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-sm disabled:opacity-40">حفظ التعديل</button>
               <button onClick={() => setInfoFor(null)} className="px-5 rounded-xl bg-slate-100 font-bold text-sm">إلغاء</button>
@@ -1370,6 +1418,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       {telegramCustomer && (
         <CustomerTelegramModal customer={telegramCustomer} onClose={() => setTelegramCustomer(null)} />
       )}
+      {showBranchDebts && <BranchDebtsModal onClose={() => setShowBranchDebts(false)} />}
       {showAging && <DebtAgingModal onClose={() => setShowAging(false)} />}
       {showOverdue && <OverdueRemindersModal onClose={() => setShowOverdue(false)} />}
       {returnInvoiceId && <ReturnItemsModal initialInvoiceId={returnInvoiceId} onClose={() => setReturnInvoiceId(null)} />}

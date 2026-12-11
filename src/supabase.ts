@@ -330,6 +330,13 @@ function toSession(record: any) {
   return rest;
 }
 
+/** يحفظ سجل حساب كجلسة نشطة على هذا الجهاز (يُستعمل عند دخول المالك لفرعه والعودة منه). */
+export function storeSessionFromRecord(record: any) {
+  const s = toSession(record);
+  saveSession(s);
+  return s;
+}
+
 function saveSession(session: any) {
   try {
     localStorage.setItem('active_client_session', JSON.stringify(session));
@@ -407,6 +414,8 @@ export interface UpdateClientInput {
   enableAccounting?: boolean;
   enableStaff?: boolean;
   enableCheckerPlus?: boolean;
+  /** يضبطه المدير: تنزيل صور قارئ الأسعار تلقائياً مع التمرير (الافتراضي بالضغط على ⬇) */
+  enableImageAutoLoad?: boolean;
   enableSessions?: boolean;
   /** مدد تفعيل الميزات (من/إلى لكل ميزة) */
   featureTimers?: Record<string, { from?: string; to?: string } | undefined>;

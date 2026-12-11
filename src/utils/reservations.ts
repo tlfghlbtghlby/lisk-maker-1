@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { supabaseUrl, supabaseAnonKey } from '../supabaseConfig';
+import { shopToken } from './shopCloud';
 
 export interface ReservationItem { id: string; name: string; barcode?: string; price: number; qty: number }
 export interface ReservationMeta {
@@ -16,9 +17,9 @@ export interface Reservation {
 }
 
 /** وجهة الحجوزات: السحابة الرئيسية افتراضياً، أو سحابة المحل الخاصة إن وُجدت */
-let target = { url: supabaseUrl, key: supabaseAnonKey };
+let target: { url: string; key: string; uid?: string } = { url: supabaseUrl, key: supabaseAnonKey };
 let viaProxy = false;
-export const setReservationsCloud = (t: { url: string; key: string } | null) => { viaProxy = false; target = t && t.url && t.key ? { url: t.url.replace(/\/+$/, ''), key: t.key } : { url: supabaseUrl, key: supabaseAnonKey }; };
+export const setReservationsCloud = (t: { url: string; key: string; uid?: string } | null) => { viaProxy = false; target = t && t.url && t.key ? { url: t.url.replace(/\/+$/, ''), key: t.key, uid: t.uid } : { url: supabaseUrl, key: supabaseAnonKey }; };
 
 /** صفحة فاحص الأسعار العامة: الحجز يمرّ عبر وسيط الخادم (بلا مفتاح سحابة المحل). */
 export const setReservationsProxy = (b: boolean) => { viaProxy = b; };
@@ -30,7 +31,10 @@ async function rpc<T = any>(fn: string, body: any): Promise<T> {
     if (!r.ok || !j?.ok) throw new Error(String(j?.message || j?.error || 'failed').slice(0, 200));
     return j.result as T;
   }
-  const r = await fetch(`${target.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: target.key, Authorization: `Bearer ${target.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // سحابة المحل الخاصة: رمز الدخول بدل المفتاح العام
+  const bearer = target.uid ? await shopToken(target.uid) : target.key;
+  if (!bearer) throw new Error('تعذّر الاتصال بالمزامنة، ستُعاد المحاولة تلقائياً');
+  const r = await fetch(`${target.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: target.key, Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const t = await r.text();
   if (!r.ok) throw new Error(t.slice(0, 200));
   return (t ? JSON.parse(t) : null) as T;

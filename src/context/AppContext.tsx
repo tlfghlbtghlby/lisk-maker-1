@@ -1,9 +1,11 @@
+import { loyaltyPointValue, loyaltyEarnedFor } from '../utils/loyalty';
 import { featureTimerOk } from '../utils/featureTimers';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
-import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired } from '../utils/shopCloud';
-import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
+import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired, clearShopTokens } from '../utils/shopCloud';
+import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword, storeSessionFromRecord } from '../supabase';
+import { enterBranchRecord, listBranchesFull, unlinkNotice } from '../utils/branches';
 import { 
   Product, 
   Customer, 
@@ -147,6 +149,8 @@ interface AppContextType {
     totalCost: number;
     totalProfit: number;
     ePayTotal: number;
+    loyaltyTotal: number;
+    loyaltyPointsUsed: number;
     ePayBreakdown: { id: string; name: string; icon?: string; amount: number }[];
     incomeCash: number;
     incomeTotal: number;
@@ -215,9 +219,9 @@ interface AppContextType {
     opts?: { grantId?: string; consume?: boolean }
   ) => { success: boolean; error?: string; refund: number; debtReduction: number; cashRefund: number };
   applyBulkPriceAdjustment: (percentage: number, priceTargets: { retail: boolean; wholesale: boolean; cost: boolean }, roundToHundreds?: boolean) => Promise<{ updatedCount: number }>;
-  recordPayment: (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[] }) => PaymentRecord;
+  recordPayment: (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[]; employee?: string; viaBranch?: string }) => PaymentRecord;
   /** تسديد عدة قوائم لزبون برقم القائمة والمبلغ لكل واحدة (يُنقص دين الزبون ويُحدّث متبقي كل قائمة) */
-  payInvoices: (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string) => { success: boolean; error?: string; payment?: PaymentRecord };
+  payInvoices: (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string, employee?: string) => { success: boolean; error?: string; payment?: PaymentRecord };
   /** إضافة دين بمبلغ محدد على زبون (يزيد رصيده ويُسجَّل في كشف حسابه) */
   addManualDebt: (customerId: string, amount: number, notes?: string) => CustomerDebtEntry | null;
   /** حذف دين مضاف بمبلغ محدد (يُنقص رصيد الزبون بمقداره) */
@@ -238,6 +242,9 @@ interface AppContextType {
   importDataJSON: (jsonStr: string) => { success: boolean; error?: string };
   /** يُخرج فواتير من المزامنة السحابية (بدون سلة محذوفات ولا تعديل مخزون/دين). الأرشفة المحلية مسؤولية المستدعي. */
   archiveInvoicesByIds: (ids: string[]) => number;
+  stateSnapshot: () => any;
+  archiveRecords: (section: string, ids: string[]) => number;
+  restoreArchived: (section: string, list: any[]) => { added: number; skipped: number };
   /** يستعيد فواتير من نسخة قديمة (يضيف غير الموجود فقط، بلا تعديل مخزون/دين) */
   restoreInvoicesFromBackup: (list: Invoice[]) => { added: number; skipped: number };
   importProductsOnly: (
@@ -258,6 +265,11 @@ interface AppContextType {
   syncNow: () => Promise<void>;
   loginUser: (user: any) => Promise<{ success: boolean; error?: string } | void>;
   logout: () => Promise<void>;
+  /** حساب المالك الأصلي عندما يكون المستخدم داخل فرع (وإلا null) */
+  parentSession: any;
+  branchPerm: 'full' | 'read';
+  enterBranch: (branchUid: string) => Promise<{ success: boolean; error?: string }>;
+  returnToParent: () => Promise<{ success: boolean; error?: string }>;
   sessionRole: SessionRole;
   permissions: RolePermissions;
   switchSession: (targetRole: SessionRole, passwordOrPin?: string, targetSupervisorId?: string) => Promise<{ success: boolean; error?: string }>;
@@ -1345,6 +1357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const prevUid = currentUser?.uid;
     // إزالة سجل جلسة هذا الجهاز من السحابة حتى لا يظهر كجلسة مفتوحة
     try { if (prevUid) await sessDelete(currentSessionId); } catch (e) {}
+    try { clearShopTokens(); } catch (e) {}
     setCurrentUser(null);
     setProducts([]);
     setCustomers([]);
@@ -1721,6 +1734,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }>({ timer: null, override: {} });
 
   const uploadFailedRef = useRef('');
+  /** المالك داخل فرع بصلاحية «قراءة فقط»: لا يُرفع أي تعديل لسحابة الفرع (الفرض هنا في مسار الرفع الوحيد). */
+  const isReadOnlyBranch = () => { try { return localStorage.getItem('branch_perm') === 'read' && !!localStorage.getItem('parent_client_session'); } catch { return false; } };
 
   const saveStoreToCloud = async (
     overridePartial?: Partial<{
@@ -1735,6 +1750,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     immediate: boolean = false
   ) => {
     if (!currentUser?.uid) return;
+    if (isReadOnlyBranch() && !((window as any).__brApproveUntil > Date.now())) { pendingCloudSyncRef.current.override = {}; setSyncNotice('هذا الفرع بصلاحية «قراءة فقط»: التعديلات لا تُحفظ.'); return; }
     const storeDocId = `store_${currentUser.uid}`;
 
     if (overridePartial) {
@@ -1788,6 +1804,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           offers: [],
           features: storeFeatures,
           enableCheckerPlus: (currentUser as any)?.enableCheckerPlus === true,
+          enableImageAutoLoad: (currentUser as any)?.enableImageAutoLoad === true,
           lastSavedByClient: currentSessionId,
           updatedAt: new Date().toISOString()
         });
@@ -2385,11 +2402,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const total = Math.max(0, subtotal - (data.discount || 0));
-    const paidAmount = data.type === 'direct' ? total : (data.paidAmount || 0);
+    // نقاط الولاء: تُصرف من رصيد الزبون المسجل فقط، وقيمتها لا تتجاوز قيمة القائمة
+    const loy: any = (settings as any).loyalty;
+    const loyCust = data.customerId ? customers.find(c => c.id === data.customerId) : undefined;
+    let loyaltyPoints = 0, loyaltyAmount = 0;
+    if (loy?.enabled && loyCust && Number(data.loyaltyPoints) > 0) {
+      const pv = loyaltyPointValue(loy, Number(settings.usdRate) || 0);
+      if (pv > 0) {
+        loyaltyPoints = Math.min(Number(data.loyaltyPoints), Number(loyCust.loyaltyPoints) || 0, total / pv);
+        loyaltyPoints = Math.floor(loyaltyPoints * 1e6) / 1e6;
+        loyaltyAmount = Math.min(total, Math.round(loyaltyPoints * pv * 1000) / 1000);
+      }
+    }
+    // المدفوع يشمل ما سُدِّد بالنقاط؛ النقد/الإلكتروني = المدفوع − النقاط
+    const paidAmount = data.type === 'direct' ? total : Math.min(total, (data.paidAmount || 0) + loyaltyAmount);
     const remainingAmount = Math.max(0, total - paidAmount);
     const status: InvoiceStatus = remainingAmount === 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
 
-    const rawNetProfit = total - totalCost;
+    const rawNetProfit = total - totalCost - loyaltyAmount;
+    const loyaltyEarned = loyCust ? loyaltyEarnedFor(loy, total - loyaltyAmount, rawNetProfit) : 0;
 
     let salesRepId: string | undefined = data.salesRepId;
     let salesRepName: string | undefined = data.salesRepName;
@@ -2488,6 +2519,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notes: data.notes || '',
       specialNote: data.specialNote?.trim() ? data.specialNote.trim() : undefined,
       paymentMethod: data.type === 'direct' && data.paymentMethod ? data.paymentMethod : undefined,
+      loyaltyPoints: loyaltyPoints > 0 ? loyaltyPoints : undefined,
+      loyaltyAmount: loyaltyAmount > 0 ? loyaltyAmount : undefined,
+      loyaltyEarned: loyaltyEarned > 0 ? loyaltyEarned : undefined,
       totalCost,
       netProfit: rawNetProfit,
       shiftId: activeShift ? activeShift.id : undefined,
@@ -2546,7 +2580,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         totalPaid: (activeShift.totalPaid || 0) + paidAmount,
         totalRemaining: (activeShift.totalRemaining || 0) + remainingAmount,
         totalCost: (activeShift.totalCost || 0) + totalCost,
-        totalProfit: (activeShift.totalProfit || 0) + (total - totalCost),
+        totalProfit: (activeShift.totalProfit || 0) + (total - totalCost - loyaltyAmount),
       };
       liveUpdatedShift = updatedShift;
       setActiveShift(updatedShift);
@@ -2564,9 +2598,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // إضافة الباقي (الدين الجديد) إلى مجموع دين الزبون السابق
     let updatedCustomersList = customers;
-    if (debtCustomer && (remainingAmount > 0 || extraPaid > 0)) {
+    const debtChanged = !!debtCustomer && (remainingAmount > 0 || extraPaid > 0);
+    const pointsDelta = loyaltyEarned - loyaltyPoints;
+    if (debtCustomer && (debtChanged || pointsDelta !== 0)) {
       updatedCustomersList = customers.map(c =>
-        c.id === debtCustomer.id ? { ...c, updatedAt: new Date().toISOString(), totalDebt: previousDebt + remainingAmount - extraPaid } : c
+        c.id === debtCustomer.id ? {
+          ...c, updatedAt: new Date().toISOString(),
+          ...(debtChanged ? { totalDebt: previousDebt + remainingAmount - extraPaid } : {}),
+          ...(pointsDelta !== 0 ? { loyaltyPoints: Math.max(0, Math.round(((Number(c.loyaltyPoints) || 0) + pointsDelta) * 1e6) / 1e6) } : {}),
+        } : c
       );
       setCustomers(updatedCustomersList);
       try {
@@ -2645,6 +2685,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newInv;
   };
 
+  // إلغاء أثر نقاط الولاء لقائمة حُذفت/أُرجعت كاملة: تُردّ النقاط المصروفة وتُسحب المكتسبة
+  const reverseLoyalty = (list: Customer[], inv: any): Customer[] => {
+    const d = (Number(inv.loyaltyPoints) || 0) - (Number(inv.loyaltyEarned) || 0);
+    if (!inv.customerId || !d) return list;
+    return list.map(c => c.id === inv.customerId ? { ...c, updatedAt: new Date().toISOString(), loyaltyPoints: Math.max(0, Math.round(((Number(c.loyaltyPoints) || 0) + d) * 1e6) / 1e6) } : c);
+  };
+
   const deleteInvoice = (id: string) => {
     if (!hasPermission('canDeleteInvoice')) {
       setSyncNotice('⚠️ لا تملك صلاحية حذف الفواتير.');
@@ -2675,6 +2722,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem('cached_pos_customers', JSON.stringify(customersAfterDelete));
       } catch {}
     }
+    if (inv.status !== 'returned') {
+      const rl = reverseLoyalty(customersAfterDelete, inv);
+      if (rl !== customersAfterDelete) { customersAfterDelete = rl; setCustomers(rl); try { localStorage.setItem('cached_pos_customers', JSON.stringify(rl)); } catch {} }
+    }
     saveStoreToCloud(customersAfterDelete !== customers ? { invoices: updated, customers: customersAfterDelete } : { invoices: updated });
     broadcastSyncEvent('INVOICE_DELETED', { invoiceId: id, updatedInvoices: updated }, currentSessionId, currentUser?.uid);
   };
@@ -2699,6 +2750,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
     saveStoreToCloud({ invoices: updated });
     return moved.length;
+  };
+
+
+  // ===== أرشفة شاملة: يُخرج سجلات قديمة من السحابة (الأرشيف المحلي والنسخ الاحتياطية مسؤولية المستدعي) أو يعيدها =====
+  const stateSnapshot = () => ({ invoices: stateRef.current.invoices as any[], payments: stateRef.current.payments as any[], shifts: stateRef.current.shifts as any[], customers: stateRef.current.customers as any[], products: stateRef.current.products as any[], promotions: ((stateRef.current.settings as any)?.promotions || []) as any[] });
+  const archiveRecords = (section: string, ids: string[]): number => {
+    if (section === 'invoices') return archiveInvoicesByIds(ids);
+    const idSet = new Set(ids.map(String));
+    if (!idSet.size) return 0;
+    const nowIso = new Date().toISOString();
+    if (section === 'payments' || section === 'shifts') {
+      const key = section as 'payments' | 'shifts';
+      const cur: any[] = stateRef.current[key] || [];
+      const moved = cur.filter(x => idSet.has(String(x.id)));
+      if (!moved.length) return 0;
+      logAudit('أرشفة سجلات قديمة', `${moved.length} ${section === 'payments' ? 'سند' : 'شفت'} أُخرجت من المزامنة`, getActorLabel());
+      const tombs: Tombstones = { ...stateRef.current.tombstones };
+      const m = { ...((tombs as any)[key] || {}) };
+      moved.forEach(x => { m[String(x.id)] = nowIso; });
+      (tombs as any)[key] = m;
+      persistTrash(stateRef.current.trash, tombs);
+      const next = cur.filter(x => !idSet.has(String(x.id)));
+      if (key === 'payments') setPayments(next as any); else setShifts(next as any);
+      stateRef.current = { ...stateRef.current, [key]: next };
+      try { localStorage.setItem(`cached_pos_${key}`, JSON.stringify(next)); } catch {}
+      saveStoreToCloud({ [key]: next } as any);
+      return moved.length;
+    }
+    if (section === 'promotions') {
+      const cur: any[] = (stateRef.current.settings as any)?.promotions || [];
+      const next = cur.filter(x => !idSet.has(String(x.id)));
+      if (next.length === cur.length) return 0;
+      updateSettings({ promotions: next } as any);
+      return cur.length - next.length;
+    }
+    if (section === 'movements') {
+      let n = 0;
+      const next = (stateRef.current.products as Product[]).map(p => {
+        const log = p.purchaseLog || [];
+        const keep = log.filter(e => !idSet.has(`${p.id}__${e.id}`));
+        if (keep.length === log.length) return p;
+        n += log.length - keep.length;
+        return { ...p, purchaseLog: keep, updatedAt: nowIso };
+      });
+      if (!n) return 0;
+      setProducts(next);
+      stateRef.current = { ...stateRef.current, products: next };
+      try { localStorage.setItem('cached_pos_products', JSON.stringify(next)); } catch {}
+      saveStoreToCloud({ products: next });
+      return n;
+    }
+    return 0;
+  };
+  const restoreArchived = (section: string, list: any[]): { added: number; skipped: number } => {
+    if (section === 'invoices') return restoreInvoicesFromBackup(list);
+    const nowIso = new Date().toISOString();
+    if (section === 'payments' || section === 'shifts') {
+      const key = section as 'payments' | 'shifts';
+      const cur: any[] = stateRef.current[key] || [];
+      const have = new Set(cur.map(x => String(x.id)));
+      const fresh = (list || []).filter(x => x && x.id !== undefined && !have.has(String(x.id))).map(x => ({ ...x, updatedAt: nowIso }));
+      if (!fresh.length) return { added: 0, skipped: (list || []).length };
+      let tombs: Tombstones = stateRef.current.tombstones;
+      fresh.forEach(x => { tombs = cleanTombstone(key, String(x.id), tombs); });
+      persistTrash(stateRef.current.trash, tombs);
+      const next = [...fresh, ...cur];
+      if (key === 'payments') setPayments(next as any); else setShifts(next as any);
+      stateRef.current = { ...stateRef.current, [key]: next };
+      try { localStorage.setItem(`cached_pos_${key}`, JSON.stringify(next)); } catch {}
+      saveStoreToCloud({ [key]: next } as any);
+      logAudit('استعادة سجلات من نسخة', `${fresh.length} ${section === 'payments' ? 'سند' : 'شفت'}`, getActorLabel());
+      return { added: fresh.length, skipped: (list || []).length - fresh.length };
+    }
+    if (section === 'promotions') {
+      const cur: any[] = (stateRef.current.settings as any)?.promotions || [];
+      const have = new Set(cur.map(x => String(x.id)));
+      const fresh = (list || []).filter(x => x && x.id && !have.has(String(x.id)));
+      if (fresh.length) updateSettings({ promotions: [...cur, ...fresh] } as any);
+      return { added: fresh.length, skipped: (list || []).length - fresh.length };
+    }
+    if (section === 'movements') {
+      let added = 0;
+      const by = new Map<string, any[]>();
+      (list || []).forEach(e => { if (e?.productId) by.set(String(e.productId), [...(by.get(String(e.productId)) || []), e]); });
+      const next = (stateRef.current.products as Product[]).map(p => {
+        const es = by.get(String(p.id));
+        if (!es) return p;
+        const log = p.purchaseLog || [];
+        const have = new Set(log.map(e => String(e.id)));
+        const add = es.filter(e => !have.has(String(e.entryId))).map(({ productId: _a, productName: _b, entryId, ...rest }) => ({ ...rest, id: entryId }));
+        if (!add.length) return p;
+        added += add.length;
+        return { ...p, purchaseLog: [...log, ...add].sort((a: any, b: any) => String(b.date).localeCompare(String(a.date))), updatedAt: nowIso };
+      });
+      if (added) { setProducts(next); stateRef.current = { ...stateRef.current, products: next }; try { localStorage.setItem('cached_pos_products', JSON.stringify(next)); } catch {} saveStoreToCloud({ products: next }); }
+      return { added, skipped: (list || []).length - added };
+    }
+    return { added: 0, skipped: (list || []).length };
   };
 
   const restoreInvoicesFromBackup = (list: Invoice[]): { added: number; skipped: number } => {
@@ -2756,6 +2905,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem('cached_pos_customers', JSON.stringify(updatedCustomers));
       } catch {}
     }
+
+    { const rl = reverseLoyalty(updatedCustomers, inv); if (rl !== updatedCustomers) { updatedCustomers = rl; setCustomers(rl); try { localStorage.setItem('cached_pos_customers', JSON.stringify(rl)); } catch {} } }
 
     const updatedInv: Invoice = {
       ...inv,
@@ -3290,7 +3441,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const applyBulkPriceAdjustment = async () => ({ updatedCount: 0 });
 
-  const recordPayment = (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[] }): PaymentRecord => {
+  const recordPayment = (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[]; employee?: string; viaBranch?: string }): PaymentRecord => {
     const newId = 'pay_' + Date.now();
     const cust = customers.find(c => c.id === customerId);
     const paid = Math.max(0, Number(amount) || 0);
@@ -3303,6 +3454,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notes: notes || '',
       receiptNumber: `REC-${Date.now()}`,
       ...(opts?.allocations?.length ? { allocations: opts.allocations } : {}),
+      ...(opts?.employee?.trim() ? { employee: opts.employee.trim().slice(0, 80) } : {}),
+      ...(opts?.viaBranch ? { viaBranch: String(opts.viaBranch).slice(0, 80) } : {}),
     };
     const updatedPayments = [p, ...payments];
     setPayments(updatedPayments);
@@ -3334,7 +3487,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return p;
   };
 
-  const payInvoices = (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string): { success: boolean; error?: string; payment?: PaymentRecord } => {
+  const payInvoices = (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string, employee?: string): { success: boolean; error?: string; payment?: PaymentRecord } => {
     const cust = customers.find(c => c.id === customerId);
     if (!cust) return { success: false, error: 'الزبون غير موجود.' };
     const seen = new Set<string>();
@@ -3354,7 +3507,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!allocs.length) return { success: false, error: 'أضف قائمة واحدة على الأقل.' };
     const total = allocs.reduce((a, x) => a + x.amount, 0);
     const label = `تسديد قوائم: ${allocs.map(a => `${a.invoiceNumber} (${a.amount.toLocaleString()})`).join('، ')}`;
-    const payment = recordPayment(customerId, total, [label, (notes || '').trim()].filter(Boolean).join(' — '), { allocations: allocs });
+    const payment = recordPayment(customerId, total, [label, (notes || '').trim()].filter(Boolean).join(' — '), { allocations: allocs, employee });
     const nowIso = new Date().toISOString();
     const byId = new Map(allocs.map(a => [a.invoiceId, a.amount]));
     const updatedInvoices = invoices.map((i: any) => {
@@ -3774,7 +3927,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const sEnd = shift.endTime ? new Date(shift.endTime).getTime() : Date.now();
     let debtCollected = 0;
     (payments || []).forEach(pm => {
-      if (pm.voided) return;
+      if (pm.voided || (pm as any).viaBranch) return; // المستلَم في فرع آخر لا يدخل درج هذا الشفت
       const t = new Date(pm.date).getTime();
       if (t >= sStart && t <= sEnd) debtCollected += Number(pm.amount) || 0;
     });
@@ -3785,12 +3938,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let ePayTotal = 0;
     shiftInvoices.forEach(inv => {
       if (inv.status === 'returned' || !inv.paymentMethod) return;
-      const amt = Number(inv.paidAmount) || 0;
+      const amt = Math.max(0, (Number(inv.paidAmount) || 0) - (Number((inv as any).loyaltyAmount) || 0));
       ePayTotal += amt;
       const k = inv.paymentMethod.id || inv.paymentMethod.name;
       const cur = ePayMap.get(k);
       if (cur) cur.amount += amt; else ePayMap.set(k, { id: k, name: inv.paymentMethod.name, icon: inv.paymentMethod.icon, amount: amt });
     });
+    // نقاط الولاء: جزء من المدفوع لكنه ليس نقداً في الدرج
+    let loyaltyTotal = 0, loyaltyPointsUsed = 0;
+    shiftInvoices.forEach(inv => { if (inv.status === 'returned') return; loyaltyTotal += Number((inv as any).loyaltyAmount) || 0; loyaltyPointsUsed += Number((inv as any).loyaltyPoints) || 0; });
     // الواردات المسجّلة داخل هذا الشفت
     let incomeCash = 0, incomeTotal = 0, incomeProfit = 0;
     ((settings.incomes || []) as IncomeEntry[]).forEach(inc => {
@@ -3803,6 +3959,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return {
       ePayTotal,
+      loyaltyTotal,
+      loyaltyPointsUsed,
       ePayBreakdown: Array.from(ePayMap.values()),
       incomeCash,
       incomeTotal,
@@ -3999,6 +4157,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalPaid: stats.totalPaid,
       debtCollected: stats.debtCollected,
       ePayTotal: stats.ePayTotal,
+      loyaltyTotal: stats.loyaltyTotal,
+      loyaltyPointsUsed: stats.loyaltyPointsUsed,
       ePayBreakdown: stats.ePayBreakdown,
       incomeCash: stats.incomeCash,
       incomeTotal: stats.incomeTotal,
@@ -4201,7 +4361,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!currentUser?.uid) return;
     checkAndBeat();
-    const t = setInterval(checkAndBeat, 20000);
+    // كل دقيقة بدل 20 ثانية (كل نبضة = طلبان للسيرفر)، وتتوقف والتبويب مخفي؛ تعود فوراً عند ظهوره
+    const t = setInterval(() => { if (document.visibilityState !== 'hidden') void checkAndBeat(); }, 60000);
     const onVis = () => { if (document.visibilityState === 'visible') checkAndBeat(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
@@ -4262,6 +4423,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         store: formatSimple('🗑️ <b>حذف مندوب</b>', [`الاسم: ${tgEsc(goneRep.name)}`, `🧑‍💼 المنفذ: ${tgEsc(ctx.actor || '')}`, 'ℹ️ نُقل إلى سلة المحذوفات (3 أيام).'], ctx),
       }));
     }
+  };
+
+  // ===== الدخول لفرع والعودة منه: تسجيل دخول حقيقي بحساب الفرع بعد رفع تغييرات المحل الحالي =====
+  const PARENT_KEY = 'parent_client_session';
+  const [parentSession, setParentSession] = useState<any>(() => { try { const r = localStorage.getItem(PARENT_KEY); return r ? JSON.parse(r) : null; } catch { return null; } });
+  const [branchPerm, setBranchPerm] = useState<'full' | 'read'>(() => { try { return localStorage.getItem('branch_perm') === 'read' ? 'read' : 'full'; } catch { return 'full'; } });
+  const switchAccount = async (record: any, parent: any | null, perm: 'full' | 'read'): Promise<{ success: boolean; error?: string }> => {
+    await syncNow(); // لا نترك تغييرات غير مرفوعة للمحل الحالي
+    if (uploadFailedRef.current) return { success: false, error: 'تعذّر رفع تغييرات هذا المحل للسحابة. تحقق من الاتصال ثم حاول مرة ثانية.' };
+    try {
+      if (parent) localStorage.setItem(PARENT_KEY, JSON.stringify(parent)); else localStorage.removeItem(PARENT_KEY);
+      localStorage.setItem('branch_perm', perm);
+    } catch {}
+    setParentSession(parent);
+    setBranchPerm(perm);
+    await logout();
+    setShopCloudRequired(record.uid, record.requiresCloud === true);
+    if (record.cloud) setShopCloudCfg(record.uid, record.cloud);
+    await loginUser(storeSessionFromRecord(record));
+    return { success: true };
+  };
+  // فحص كل ساعة: الفروع التي تغيّرت كلمة سرها تُفكّ تلقائياً من حساب المالك ويُبلَّغ بذلك
+  useEffect(() => {
+    if (!currentUser?.uid || parentSession || currentUser.role === 'admin') return;
+    const run = async () => {
+      try { const r = await listBranchesFull(); if (r.removed.length) setSyncNotice(unlinkNotice(r.removed)); } catch { /* لا اتصال أو لا فروع: نتجاهل */ }
+    };
+    const first = setTimeout(run, 20_000);
+    const t = setInterval(run, 60 * 60 * 1000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [currentUser?.uid, parentSession]);
+  const enterBranch = async (branchUid: string) => {
+    try { const { record, perm } = await enterBranchRecord(branchUid); return await switchAccount(record, currentUser, perm); }
+    catch (e: any) { return { success: false, error: e?.message || 'تعذّر الدخول للفرع.' }; }
+  };
+  const returnToParent = async () => {
+    if (!parentSession) return { success: false, error: 'لا يوجد حساب رئيسي للعودة إليه.' };
+    return switchAccount(parentSession, null, 'full');
   };
 
   const loginUser = async (user: any): Promise<{ success: boolean; error?: string } | void> => {
@@ -4368,6 +4567,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportCustomBackup,
         importDataJSON,
         archiveInvoicesByIds,
+        stateSnapshot,
+        archiveRecords,
+        restoreArchived,
         restoreInvoicesFromBackup,
         importProductsOnly,
         addProductsBulk,
@@ -4383,6 +4585,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncNow,
         loginUser,
         logout,
+        parentSession,
+        branchPerm,
+        enterBranch,
+        returnToParent,
         sessionRole,
         permissions,
         switchSession,

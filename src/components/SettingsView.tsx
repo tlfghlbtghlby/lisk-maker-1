@@ -1,3 +1,4 @@
+import { ListCopySettingsCard } from './ListCopySettingsCard';
 import { LanScannerCard } from './LanScannerCard';
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { QRCode } from '../utils/lazyQr';
@@ -77,6 +78,11 @@ import { readBackupFileText } from '../utils/backupFile';
 import { InvoiceArchiveModal } from './InvoiceArchiveModal';
 import { AuditLogCard } from './AuditLogCard';
 import { DeviceNamesCard } from './DeviceNamesCard';
+import { BranchesSettingsCard } from './BranchesSettingsCard';
+import { BranchCatalogCard } from './BranchCatalogCard';
+import { BranchCopyOutCard } from './BranchCopyOutCard';
+import { ArchiveRetentionCard } from './ArchiveRetentionCard';
+import { LoyaltySettingsCard } from './LoyaltySettingsCard';
 import { WipeProductsModal } from './WipeProductsModal';
 import { ModernInvoiceHeader } from './ModernInvoiceHeader';
 import { resizeImageFile } from '../utils/imageResize';
@@ -84,7 +90,7 @@ import { loadLocalHeaderImage, saveLocalHeaderImage } from '../utils/localImageS
 import { collectImageBackup, restoreImageBackup, describeRestore } from '../utils/imageBackup';
 import { DuplicateProductsModal } from './DuplicateProductsModal';
 import { ActiveSessionsModal } from './ActiveSessionsModal';
-import { buildCheckerUrl, CHECKER_LEVEL_LABELS, STOCK_COLOR_DEFAULTS } from '../utils/checkerLinks';
+import { buildCheckerUrl, fetchLevelMacs, CHECKER_LEVEL_LABELS, STOCK_COLOR_DEFAULTS } from '../utils/checkerLinks';
 import ThemeCustomizer from './ThemeCustomizer';
 import ExpensesSettingsCard, { SupervisorLoginSettings } from './ExpensesSettingsCard';
 import NavLayoutSettings from './NavLayoutSettings';
@@ -99,6 +105,7 @@ import BarcodeSetting from './BarcodeSetting';
 import CatalogPriceSetting from './CatalogPriceSetting';
 import ReturnModeSetting from './ReturnModeSetting';
 import PrintTotalsOrderSetting from './PrintTotalsOrderSetting';
+import { InvoiceDesignEditor } from './InvoiceDesignEditor';
 import NoteFieldsSetting from './NoteFieldsSetting';
 import UiScaleSetting from './UiScaleSetting';
 import UpdatesPanel from './UpdatesPanel';
@@ -185,11 +192,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
     }
   })();
   const customerPriceCheckerUrl = buildCheckerUrl('https://ckeckprice.vercel.app/', encodedStoreToken, 'retail');
+  // رموز روابط الجملة/الخاص تصدر من الخادم (تمنع تخمين الرابط)؛ إلى أن تصل لا يُعرض الرابط
+  const [levelMacs, setLevelMacs] = useState<Partial<Record<'wholesale' | 'superWholesale' | 'special', string>> | null>(null);
+  useEffect(() => { let off = false; void fetchLevelMacs(String(realStoreId)).then(m => { if (!off) setLevelMacs(m as any); }); return () => { off = true; }; }, [realStoreId]);
   const extraLinks = ([
     { level: 'wholesale' as const, enabled: !!settings.enableWholesale && priceTypeOn('wholesale') },
     { level: 'superWholesale' as const, enabled: !!settings.enableWholesale && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false },
     { level: 'special' as const, enabled: !!settings.enableWholesale && priceTypeOn('special') && settings.showSpecialPrice !== false },
-  ]).map(x => ({ ...x, url: buildCheckerUrl('https://ckeckprice.vercel.app/', encodedStoreToken, x.level) }));
+  ]).map(x => ({ ...x, url: buildCheckerUrl('https://ckeckprice.vercel.app/', encodedStoreToken, x.level, levelMacs?.[x.level] || '') }));
   const copyLevelLink = (level: string, url: string) => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url);
@@ -319,10 +329,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [autoDebtReminderEvery, setAutoDebtReminderEvery] = useState<number>(settings.autoDebtReminderEvery || 7);
   const [autoDebtReminderTelegram, setAutoDebtReminderTelegram] = useState<boolean>(settings.autoDebtReminderTelegram === true);
   const [debtOverpayMode, setDebtOverpayMode] = useState<'warn' | 'block' | 'off'>(settings.debtOverpayMode || 'warn');
+  const [paymentEmployeeMode, setPaymentEmployeeMode] = useState<'off' | 'template' | 'manual'>(settings.paymentEmployeeMode || 'manual');
   const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
   const [invDesign, setInvDesign] = useState<any>(settings.invoiceDesign || {});
+  const [designEditorOpen, setDesignEditorOpen] = useState(false);
   const setDz = (patch: any) => setInvDesign((d: any) => ({ ...d, ...patch }));
   const setDzIn = (k: 'labels' | 'cols', f: string, v: string) => setInvDesign((d: any) => ({ ...d, [k]: { ...(d[k] || {}), [f]: v } }));
   const [showPromoNotes, setShowPromoNotes] = useState<boolean>(settings.showPromoNotes !== false);
@@ -534,6 +546,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setGlobalBarcodeCapture(settings.globalBarcodeCapture !== false);
       setBackgroundBarcodeCapture(settings.backgroundBarcodeCapture === true);
       setDebtOverpayMode(settings.debtOverpayMode || 'warn');
+      setPaymentEmployeeMode(settings.paymentEmployeeMode || 'manual');
       setAutoDebtReminder(settings.autoDebtReminder === true);
       setAutoDebtReminderEvery(settings.autoDebtReminderEvery || 7);
       setAutoDebtReminderTelegram(settings.autoDebtReminderTelegram === true);
@@ -664,6 +677,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       globalBarcodeCapture,
       backgroundBarcodeCapture,
       debtOverpayMode,
+      paymentEmployeeMode,
       autoDebtReminder,
       autoDebtReminderEvery: Math.max(1, Math.round(Number(autoDebtReminderEvery) || 7)),
       autoDebtReminderTelegram,
@@ -1039,6 +1053,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           ['products', '📦', 'المواد والأسعار', true],
           ['customer-qr', '📱', 'قارئ الأسعار والباركود', true],
           ['sessions', '👥', 'الموظفون والصلاحيات', true],
+          ['branches', '🏬', 'الفروع والمخازن', sessionRole === 'admin'],
           ['security', '🔒', 'الأمان والنسخ الاحتياطي', true],
           ['telegram', '✈️', 'بوت التليجرام', featureOn('enableTelegram')],
           ['updates', '🔄', 'التحديثات', true],
@@ -2040,6 +2055,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 <option value="off">سماح دون تنبيه</option>
               </select>
             </div>
+            <ListCopySettingsCard />
+            <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700" data-testid="set-pay-employee">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">اسم الموظف عند تسديد الديون</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">يُطلب اسم الموظف المستلم عند أي تسديد (عادي، عدة قوائم، أو قائمة من كشف الحساب): اختياره من قوالب الموظفين أو كتابته باليد، ويظهر في كشف الحساب.</span>
+              </div>
+              <select value={paymentEmployeeMode} onChange={(e) => setPaymentEmployeeMode(e.target.value as any)} className="text-xs border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1.5 bg-white dark:bg-[#0b1728] text-slate-800 dark:text-slate-200">
+                <option value="manual">كتابة باليد</option>
+                <option value="template">من قوالب الموظفين</option>
+                <option value="off">بلا (لا يُطلب)</option>
+              </select>
+            </div>
             {(window as any).electronAPI?.platform === 'win32' && (
               <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer" data-testid="set-bg-barcode">
                 <div>
@@ -2370,6 +2397,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
           <NoteFieldsSetting />
 
+          <button type="button" data-testid="open-design-editor" onClick={() => setDesignEditorOpen(true)} className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm cursor-pointer">🎨 تحرير شكل القائمة بشكل مباشر</button>
+          {designEditorOpen && <InvoiceDesignEditor onClose={() => setDesignEditorOpen(false)} />}
           <PrintTotalsOrderSetting />
           </>)}
 
@@ -2753,13 +2782,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center group-hover:bg-violet-600 group-hover:text-white transition">
                     <Upload className="w-4 h-4" />
                   </div>
-                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-900 text-violet-800 dark:text-violet-200">الفواتير فقط 🧾</span>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-900 text-violet-800 dark:text-violet-200">كل السجلات القديمة 🗄</span>
                 </div>
                 <div>
-                  <div className="font-extrabold text-sm text-slate-900 dark:text-white">تصفح أو استعادة القوائم والفواتير من نسخة قديمة</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">افتح ملف نسخة (أو الأرشيف المحلي) وتصفح فواتيره فقط، أو استعدها إلى البرنامج دون المساس بالمواد والزبائن.</div>
+                  <div className="font-extrabold text-sm text-slate-900 dark:text-white">تصفح أو استعادة من نسخة قديمة</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">افتح ملف نسخة (تليجرام أو اليومية) أو الأرشيف المحلي، وتصفح الفواتير والسندات والشفتات وعروض الخصم وحركات المواد بصفحات من 50، أو استعدها للبرنامج.</div>
                 </div>
               </button>
+
+              <ArchiveRetentionCard />
+              <LoyaltySettingsCard />
 
               <div className="col-span-full"><LocalBackupSection /></div>
 
@@ -2874,6 +2906,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       )}
 
       {sec('security') && sessionRole === 'admin' && <AuditLogCard />}
+      {sec('branches') && sessionRole === 'admin' && <BranchesSettingsCard />}
+      {sec('branches') && sessionRole === 'admin' && <BranchCatalogCard />}
+      {sec('branches') && sessionRole === 'admin' && <><BranchCopyOutCard mode="stock" /><BranchCopyOutCard mode="prices" /></>}
       {sec('sessions') && <SupervisorLoginSettings />}
 
       {/* إدارة الجلسات والصلاحيات (المشرفين، الشفتات، الأجهزة، والصلاحيات مع canViewCostPrice) */}
