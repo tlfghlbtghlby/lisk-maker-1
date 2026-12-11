@@ -31,6 +31,8 @@ interface InvoicePrintModalProps {
   /** يشغّل إرسال واتساب (PDF) تلقائياً عند الفتح بنص مخصص */
   autoWhatsApp?: boolean;
   whatsappText?: string;
+  /** وضع «تحرير شكل القائمة»: كل قسم يُسحب ويُنسَّق، والنصوص تُعدَّل مباشرة */
+  editor?: { design: any; setDesign: (d: any) => void; selected: string | null; setSelected: (id: string | null) => void };
 }
 
 const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
@@ -42,7 +44,7 @@ const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
   </div>
 );
 
-export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText }) => {
+export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText, editor }) => {
   const { settings, hasPermission, featureOn, openInvoiceEditor, invoices: allInvoices, requestApproval, clearApprovalGrant, shifts } = useApp();
   const modernAllowed = featureOn('enableModernDesign');
   // قديماً كانت القيمة 'cashier' تُحفظ كقالب؛ الآن «ورقة الكاشير» خيار مستقل للورق الحراري فقط، وA4/A5 تبقيان كما كانتا
@@ -180,7 +182,37 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     return item.unitType === 'carton' && n > 1 ? Math.round((item.unitPrice / n) * 100) / 100 : item.unitPrice;
   };
   // أعمدة العروض والخصومات (تُحدَّد وقت إنشاء القائمة فلا تتغير بتبديل الإعدادات لاحقاً)
-  const dz: any = (settings as any).invoiceDesign || {};
+  const dz: any = editor ? editor.design : (settings as any).invoiceDesign || {};
+  // خصائص قسم قابل للسحب والتنسيق (تُطبَّق في الطباعة الفعلية أيضاً، والسحب في المحرر فقط)
+  const bp = (id: string, base: React.CSSProperties = {}): any => {
+    const b = dz.blocks?.[id] || {};
+    const style: React.CSSProperties = { ...base };
+    if (b.dx || b.dy) style.transform = `translate(${b.dx || 0}px, ${b.dy || 0}px)`;
+    if (b.color) style.color = b.color;
+    if (b.bg) style.backgroundColor = b.bg;
+    if (b.size) style.fontSize = b.size;
+    if (b.font) style.fontFamily = b.font;
+    if (b.hidden) { if (editor) style.opacity = 0.25; else style.display = 'none'; }
+    if (!editor) return { 'data-blk': id, style };
+    style.cursor = 'move'; style.touchAction = 'none';
+    style.outline = editor.selected === id ? '2px solid #7c3aed' : '1px dashed #c4b5fd';
+    return {
+      'data-blk': id, style,
+      onPointerDown: (e: React.PointerEvent) => {
+        if ((e.target as HTMLElement).isContentEditable) return;
+        e.stopPropagation(); editor.setSelected(id);
+        const sx = e.clientX, sy = e.clientY, ox = b.dx || 0, oy = b.dy || 0;
+        const mv = (m: PointerEvent) => editor.setDesign({ ...dz, blocks: { ...(dz.blocks || {}), [id]: { ...(dz.blocks?.[id] || {}), dx: Math.round(ox + m.clientX - sx), dy: Math.round(oy + m.clientY - sy) } } });
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+      },
+    };
+  };
+  // نص قابل للتعديل المباشر في المحرر (عناوين شريط المعلومات والأعمدة والتواقيع)
+  const ed = (grp: 'labels' | 'cols', key: string): any => !editor ? {} : {
+    contentEditable: true, suppressContentEditableWarning: true,
+    onBlur: (e: React.FocusEvent<HTMLElement>) => editor.setDesign({ ...dz, [grp]: { ...(dz[grp] || {}), [key]: e.currentTarget.textContent || '' } }),
+  };
   const L = dz.labels || {}; const C = dz.cols || {};
   const orderOf = (id: 'info' | 'table') => { const o: string[] = dz.order && dz.order.length === 2 ? dz.order : ['info', 'table']; return o.indexOf(id) + 1; };
   const effectivePromo = (settings as any).promoEffectivePrice !== false;
@@ -540,7 +572,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       <div className="print-modal-card bg-white rounded-2xl border border-slate-300 shadow-2xl max-w-4xl w-full max-h-[96vh] flex flex-col overflow-hidden">
         
         {/* شريط التحكم العلوي */}
-        <div className="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 no-print">
+        {!editor && <div className="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 no-print">
           <div className="flex items-center gap-2.5 flex-wrap">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-slate-700">تنسيق الطباعة:</span>
@@ -729,7 +761,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
               <X className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </div>}
 
         {pdfNotice && (
           <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between no-print animate-fadeIn">
@@ -755,6 +787,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
           {paginatedPages.map((page, pageIdx) => (
             <div
               key={pageIdx}
+              style={dz.font ? { fontFamily: dz.font } : undefined}
               className={`keep-light printable-invoice-page ${isCashier ? 'tpl-cashier' : ''} bg-white shadow-xl text-black transition-all box-border print:p-0 print:m-0 print:border-none print:shadow-none print:rounded-none print:w-full print:page-break-after-always ${
                 is58mm
                   ? 'w-[200px] max-w-[200px] p-2 font-mono text-[9px]'
@@ -769,6 +802,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 {/* ترويسة الصفحة الأولى فقط */}
                 {page.isFirst && (
                   <>
+                    <div {...bp('header')}>
+                    {dz.headerImage && dz.headerImageOnly ? (
+                      <img src={dz.headerImage} alt="" className="w-full block" />
+                    ) : (<>
                     {isCashier && !cashierStyled ? (
                       <CashierInvoiceHeader
                         storeName={settings.storeName || 'المحل'}
@@ -803,6 +840,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                               </div>
                             </>
                           )}
+                          {dz.logo && (() => { const lp = bp('logo'); return <img src={dz.logo} alt="" {...lp} style={{ ...lp.style, height: dz.blocks?.logo?.size ? parseInt(String(dz.blocks.logo.size), 10) : 40, position: 'relative' }} />; })()}
                           <h1 className={`${isThermal ? (is58mm ? 'text-sm' : 'text-base') : 'text-lg'} font-black text-black`}>
                             {settings.storeName || 'المحل'}
                           </h1>
@@ -820,20 +858,23 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                       </div>
                     )}
 
+                    </>)}
+                    </div>
+
                     {/* شريط معلومات الفاتورة */}
                     {(!isCashier || cashierStyled) && dz.showInfoBar !== false && (
-                    <div style={{ order: orderOf('info') }} className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
-                      <div><span>{L.number || 'رقم القائمة'}: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
+                    <div {...bp('info', { order: orderOf('info') })} className="border border-black rounded px-2 py-1 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold text-black flex-wrap gap-1">
+                      <div><span {...ed('labels','number')}>{L.number || 'رقم القائمة'}</span><span>: </span><span className="font-mono underline">{invoice.invoiceNumber}</span></div>
                       {invoice.seal && dz.showSealCode !== false && (
                         <div className="text-[10px]">
-                          <span>{L.sealCode || 'بصمة التحقق'}: </span>
+                          <span {...ed('labels','sealCode')}>{L.sealCode || 'بصمة التحقق'}</span><span>: </span>
                           <bdi className="font-mono underline">{invoice.seal.replace(/-/g, '').slice(0, 6)}</bdi>
                         </div>
                       )}
-                      <div><span>{L.date || 'التاريخ'}: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
-                      <div><span>{L.customer || 'السيد'}: </span><span className="underline">{invoice.customerName}</span></div>
+                      <div><span {...ed('labels','date')}>{L.date || 'التاريخ'}</span><span>: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
+                      <div><span {...ed('labels','customer')}>{L.customer || 'السيد'}</span><span>: </span><span className="underline">{invoice.customerName}</span></div>
                       {repNameToShow && (
-                        <div><span>{L.rep || 'المندوب'}: </span><span className="underline">{repNameToShow}</span></div>
+                        <div><span {...ed('labels','rep')}>{L.rep || 'المندوب'}</span><span>: </span><span className="underline">{repNameToShow}</span></div>
                       )}
                       {!isThermal && paginatedPages.length > 1 && (
                         <div className="text-[10px] bg-slate-100 px-2 py-0.5 rounded font-mono border border-slate-300">
@@ -856,14 +897,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                 )}
 
                 {/* جدول المواد */}
-                <div style={{ order: orderOf('table') }} className={`border border-black rounded overflow-hidden ${isCashier ? 'cashier-table' : ''}`}>
+                <div {...bp('table', { order: orderOf('table') })} className={`border border-black rounded overflow-hidden ${isCashier ? 'cashier-table' : ''}`}>
                   <table className="w-full text-right border-collapse text-[10px] sm:text-[10.5px]">
                     <thead>
                       <tr className="bg-slate-100 border-b border-black text-black font-black">
                         <th className="py-1 px-0.5 border-l border-black text-center w-6">ت</th>
-                        <th className="py-1 px-1.5 border-l border-black w-[39%]">{C.name || 'اسم المادة'}</th>
+                        <th className="py-1 px-1.5 border-l border-black w-[39%]"><span {...ed('cols','name')}>{C.name || 'اسم المادة'}</span></th>
                         {!isThermal && (
-                          <th className="py-1 px-0.5 border-l border-black text-center w-14">{C.notes || 'الملاحظات'}</th>
+                          <th className="py-1 px-0.5 border-l border-black text-center w-14"><span {...ed('cols','notes')}>{C.notes || 'الملاحظات'}</span></th>
                         )}
                         {!showCartonCols && (
                           <th className="py-1 px-0.5 border-l border-black text-center w-8">{C.qty || 'العدد'}</th>
@@ -982,10 +1023,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
               {page.isLast && !isThermal && (
                 <div className="space-y-3 pt-4 mt-auto">
                   <div className={`flex justify-between items-start gap-3 ${dz.swapBottom ? 'flex-row-reverse' : ''}`}>
-                    <div className="text-[10px] text-slate-700 flex-1 space-y-1">
+                    <div {...bp('notes')} className="text-[10px] text-slate-700 flex-1 space-y-1">
                       {invoice.notes && (
                         <div className="border border-black rounded p-1.5 bg-slate-50 font-bold leading-relaxed">
-                          <span className="text-black font-black">{L.notes || 'الملاحظات'}: </span>
+                          <span className="text-black font-black"><span {...ed('labels','notes')}>{L.notes || 'الملاحظات'}</span>: </span>
                           <span>{invoice.notes}</span>
                         </div>
                       )}
@@ -996,7 +1037,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                       )}
                     </div>
 
-                    <div className={`w-56 border border-black rounded overflow-hidden shrink-0 ${isCashier ? 'cashier-totals' : ''}`}>
+                    <div {...bp('totals')} className={`w-56 border border-black rounded overflow-hidden shrink-0 ${isCashier ? 'cashier-totals' : ''}`}>
                       <table className="w-full text-right border-collapse text-[10.5px] font-bold">
                         <tbody>
                           {totalsRows.map((r, idx) => (
@@ -1011,7 +1052,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                   </div>
 
                   {dz.showSignatures !== false && (
-                  <div className="flex justify-between pt-2 px-6 text-[10.5px] font-bold border-t border-black/40">
+                  <div {...bp('sign')} className="flex justify-between pt-2 px-6 text-[10.5px] font-bold border-t border-black/40">
                     <div>{dz.signReceiver || 'توقيع المستلم'}: .....................</div>
                     <div>{dz.signSeller || 'توقيع البائع'}: .....................</div>
                   </div>
@@ -1022,7 +1063,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
               {/* أسفل الفاتورة للورق الحراري (مضبوط بالكامل ضد الانقطاع الجانبي) */}
               {isThermal && (
-                <div className={`border-t border-black pt-1.5 mt-2 space-y-0.5 text-[9.5px] font-bold w-full ${isCashier ? 'cashier-totals' : ''}`}>
+                <div {...bp('totals')} className={`border-t border-black pt-1.5 mt-2 space-y-0.5 text-[9.5px] font-bold w-full ${isCashier ? 'cashier-totals' : ''}`}>
                   {totalsRows.map((r) => (
                     <div key={r.id} data-testid={`print-total-${r.id}`} className={`flex justify-between items-center px-0.5 ${r.strong ? 'font-black border-t border-dotted border-black pt-0.5' : ''}`}>
                       <span>{r.label}:</span>

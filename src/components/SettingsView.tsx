@@ -105,6 +105,7 @@ import BarcodeSetting from './BarcodeSetting';
 import CatalogPriceSetting from './CatalogPriceSetting';
 import ReturnModeSetting from './ReturnModeSetting';
 import PrintTotalsOrderSetting from './PrintTotalsOrderSetting';
+import { InvoiceDesignEditor } from './InvoiceDesignEditor';
 import NoteFieldsSetting from './NoteFieldsSetting';
 import UiScaleSetting from './UiScaleSetting';
 import UpdatesPanel from './UpdatesPanel';
@@ -330,6 +331,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
   const [invDesign, setInvDesign] = useState<any>(settings.invoiceDesign || {});
+  const [designEditorOpen, setDesignEditorOpen] = useState(false);
   const setDz = (patch: any) => setInvDesign((d: any) => ({ ...d, ...patch }));
   const setDzIn = (k: 'labels' | 'cols', f: string, v: string) => setInvDesign((d: any) => ({ ...d, [k]: { ...(d[k] || {}), [f]: v } }));
   const [showPromoNotes, setShowPromoNotes] = useState<boolean>(settings.showPromoNotes !== false);
@@ -2392,6 +2394,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
           <NoteFieldsSetting />
 
+          <button type="button" data-testid="open-design-editor" onClick={() => setDesignEditorOpen(true)} className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm cursor-pointer">🎨 تحرير شكل القائمة بشكل مباشر</button>
+          {designEditorOpen && <InvoiceDesignEditor onClose={() => setDesignEditorOpen(false)} />}
           <PrintTotalsOrderSetting />
           </>)}
 

@@ -617,6 +617,12 @@ export interface InvoiceDesign {
   order?: ('info' | 'table')[];
   /** عكس جهتي «الملاحظات» و«المجاميع» أسفل القائمة */
   swapBottom?: boolean;
+  /** تنسيق حر لكل قسم: إزاحة بالسحب ولون وخلفية وحجم خط وخط وإخفاء */
+  blocks?: Record<string, { dx?: number; dy?: number; color?: string; bg?: string; size?: string; font?: string; hidden?: boolean }>;
+  /** خط القائمة كلها */
+  font?: string;
+  /** شعار صغير داخل الترويسة، وصورة ترويسة كاملة تستبدلها إن فُعّل headerImageOnly */
+  logo?: string; headerImage?: string; headerImageOnly?: boolean;
 }
 
 /** ===== المحاسبة ===== */
