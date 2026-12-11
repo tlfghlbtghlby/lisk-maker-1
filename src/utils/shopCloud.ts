@@ -96,6 +96,14 @@ const toks = new globalThis.Map<string, Tok>();
 const inflight = new globalThis.Map<string, Promise<string | null>>();
 const timers = new globalThis.Map<string, any>();
 const failUntil = new globalThis.Map<string, number>();
+const failCount = new globalThis.Map<string, number>();
+// فشل دائم (حساب موقوف، أو لا ربط للمزامنة): لا فائدة من التكرار السريع، ويُعرض لصاحب المحل نص واضح
+const problems = new globalThis.Map<string, string>();
+export const shopAuthProblem = (uid: string): string | null => problems.get(uid) || null;
+const PERMANENT: Record<string, string> = {
+  inactive: 'حسابك موقوف حالياً، لذلك توقفت المزامنة. تواصل مع الدعم.',
+  no_token: 'المزامنة غير مكتملة الإعداد لحسابك. تواصل مع الدعم.',
+};
 (function loadToks() { try { const r = JSON.parse(localStorage.getItem(TKEY) || '{}'); for (const k of Object.keys(r || {})) if (r[k]?.refresh) toks.set(k, r[k]); } catch { /* ignore */ } })();
 const saveToks = () => { try { const o: any = {}; toks.forEach((v, k) => { o[k] = v; }); localStorage.setItem(TKEY, JSON.stringify(o)); } catch { /* ignore */ } };
 
@@ -128,8 +136,9 @@ async function loginViaServer(uid: string): Promise<Tok | null> {
   if (!sess) return null;
   try {
     const r = await fetch(`${MAIN_URL}/functions/v1/shop-auth`, { method: 'POST', headers: { apikey: MAIN_ANON, Authorization: `Bearer ${MAIN_ANON}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ uid, passwordHash: sess.passwordHash }) });
-    if (!r.ok) return null;
-    const j = await r.json();
+    const j = await r.json().catch(() => null);
+    if (!r.ok) { const m = PERMANENT[String(j?.error || '')]; if (m) problems.set(uid, m); return null; }
+    problems.delete(uid);
     const s = j?.session;
     return s?.access_token ? { access: s.access_token, refresh: s.refresh_token, exp: Number(s.expires_at) || Math.floor(Date.now() / 1000) + Number(s.expires_in || 3600) } : null;
   } catch { return null; }
@@ -148,8 +157,10 @@ export function shopToken(uid: string, force = false): Promise<string | null> {
     let t: Tok | null = null;
     if (cur?.refresh) t = await refreshWithAuth(uid, c, cur);
     if (!t) t = await loginViaServer(uid);
-    if (t) { failUntil.delete(uid); applyTok(uid, t); return t.access; }
-    failUntil.set(uid, Date.now() + 20_000);
+    if (t) { failUntil.delete(uid); failCount.delete(uid); applyTok(uid, t); return t.access; }
+    // تراجع تدريجي: 5 ثوانٍ ثم 15 ثم 60؛ والفشل الدائم 5 دقائق
+    const n = (failCount.get(uid) || 0) + 1; failCount.set(uid, n);
+    failUntil.set(uid, Date.now() + (problems.has(uid) ? 300_000 : n <= 1 ? 5_000 : n === 2 ? 15_000 : 60_000));
     return cur && cur.exp * 1000 > Date.now() ? cur.access : null;
   })().finally(() => { inflight.delete(uid); });
   inflight.set(uid, p);
@@ -166,7 +177,8 @@ export function clearShopTokens() {
 function tokenFetch(uid: string): typeof fetch {
   return async (input: any, init?: any) => {
     const tok = await shopToken(uid);
-    if (!tok) return fetch(input, init);
+    // بلا رمز لا نتصل بالمفتاح العام (لا يملك صلاحية): يبقى المحل على نسخته المحلية وتُعاد المحاولة تلقائياً
+    if (!tok) throw new TypeError(shopAuthProblem(uid) || 'تعذّر الاتصال بالمزامنة، ستُعاد المحاولة تلقائياً');
     const headers = new Headers(init?.headers || (typeof input !== 'string' && !(input instanceof URL) ? (input as Request).headers : undefined));
     headers.set('Authorization', `Bearer ${tok}`);
     return fetch(input, { ...(init || {}), headers });
