@@ -1,4 +1,5 @@
 import { BranchBanner } from './components/BranchBanner';
+import { BranchesView } from './components/BranchesView';
 import React, { useState, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
@@ -64,7 +65,8 @@ const MainContent: React.FC = () => {
     selectedShiftForDetails, 
     setSelectedShiftForDetails, 
     storeFeatures,
-    featureOn
+    featureOn,
+    parentSession
   } = useApp();
   const plus = useCheckerPlus();
   const customersAll: any[] = (useApp() as any).customers || [];
@@ -242,6 +244,7 @@ const MainContent: React.FC = () => {
         case 'offers': return hasPermission('canAccessInventory');
         case 'sales-reps': return storeFeatures?.enableSalesReps !== false && !!settings.enableSalesReps && hasPermission('canManageSalesReps');
         case 'shifts': return storeFeatures?.enableShifts !== false && settings.enableShifts !== false && hasPermission('canAccessShifts');
+        case 'branches': return (settings as any).showBranchesTab === true && sessionRole === 'admin' && !parentSession;
         case 'settings': return hasPermission('canAccessSettings');
         default: return true;
       }
@@ -250,7 +253,7 @@ const MainContent: React.FC = () => {
     if (!isTabPermitted()) {
       setActiveTab('pos');
     }
-  }, [sessionRole, activeTab, hasPermission, storeFeatures, settings.enableShifts, settings.enableSalesReps]);
+  }, [sessionRole, activeTab, hasPermission, storeFeatures, settings.enableShifts, settings.enableSalesReps, (settings as any).showBranchesTab, parentSession]);
 
   const isMobile = settings.deviceMode === 'mobile';
   const isFullComputerMode = !isMobile && (settings.desktopLayout === 'full');
@@ -379,6 +382,7 @@ const MainContent: React.FC = () => {
       case 'reports': return 'الأرباح والتقارير المالية';
       case 'sales-reps': return 'مبيعات وأرباح المندوبين';
       case 'offers': return 'العروض والخصومات';
+      case 'branches': return 'الفروع والمخازن';
       case 'settings': return 'الإعدادات العامة والنسخ الاحتياطي';
       default: return '';
     }
@@ -461,6 +465,10 @@ const MainContent: React.FC = () => {
               setActiveTab('settings');
             }}
           />
+        )}
+
+        {activeTab === 'branches' && (settings as any).showBranchesTab === true && sessionRole === 'admin' && !parentSession && (
+          <BranchesView />
         )}
 
         {activeTab === 'expenses' && hasPermission('canViewReports') && settings.showExpensesTab !== false && (

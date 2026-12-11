@@ -50,3 +50,8 @@ export const enterBranchRecord = async (branchUid: string): Promise<{ record: an
   const j = await call('enter', { branchUid });
   return { record: j.record, perm: j.perm === 'read' ? 'read' : 'full' };
 };
+/** جلسة سحابة الفرع (access token) لقراءة بياناته مباشرة. */
+export const branchCloudSession = async (branchUid: string): Promise<{ access_token: string; cloud: NonNullable<Branch['cloud']> }> => {
+  const j = await call('auth', { branchUid });
+  return { access_token: j.session.access_token, cloud: j.cloud };
+};

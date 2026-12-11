@@ -4,7 +4,7 @@ import { addBranch, listBranchesFull, removeBranch, unlinkNotice, type Branch } 
 
 /** إعدادات الفروع والمخازن: ربط حساب فرع بحساب المالك (اسم مستخدم وكلمة سر مرة واحدة للتحقق، ولا تُحفظ). */
 export const BranchesSettingsCard: React.FC = () => {
-  const { enterBranch, parentSession } = useApp();
+  const { enterBranch, parentSession, settings, updateSettings } = useApp();
   const [rows, setRows] = useState<Branch[] | null>(null);
   const [err, setErr] = useState('');
   const [ident, setIdent] = useState('');
@@ -46,6 +46,11 @@ export const BranchesSettingsCard: React.FC = () => {
           اربط حساب فرع أو مخزن بحسابك لتراه وتديره من هنا. تكتب اسم مستخدم الفرع وكلمة سره مرة واحدة للتحقق فقط، ولا نحفظ كلمة السر.
         </p>
       </div>
+
+      <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+        <input type="checkbox" checked={(settings as any).showBranchesTab === true} onChange={(e) => updateSettings({ showBranchesTab: e.target.checked } as any)} data-testid="branches-show-tab" />
+        إظهار خانة «الفروع والمخازن» بجانب نقطة البيع
+      </label>
 
       <div className="space-y-2">
         {rows === null && <div className="text-xs text-slate-500">جاري التحميل…</div>}

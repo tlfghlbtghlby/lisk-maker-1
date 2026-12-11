@@ -1,11 +1,11 @@
 import React, { useMemo } from 'react';
-import { Home, ShoppingCart, Boxes, FileText, Users, BarChart3, Settings, Briefcase, Clock, Tag, Truck, Wallet, BookOpen } from 'lucide-react';
+import { Home, ShoppingCart, Boxes, FileText, Users, BarChart3, Settings, Briefcase, Clock, Tag, Truck, Wallet, BookOpen, Building2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ContextMenuWrapper } from './ContextMenuWrapper';
 import { useModernMode } from '../utils/modernMode';
 import { useDeskMode } from '../utils/uiMode';
 
-export type TabType = 'home' | 'pos' | 'inventory' | 'suppliers' | 'invoices' | 'customers' | 'reports' | 'expenses' | 'accounting' | 'employees' | 'staff-attendance' | 'sales-reps' | 'offers' | 'shifts' | 'settings';
+export type TabType = 'home' | 'pos' | 'inventory' | 'suppliers' | 'invoices' | 'customers' | 'reports' | 'expenses' | 'accounting' | 'employees' | 'staff-attendance' | 'sales-reps' | 'offers' | 'shifts' | 'branches' | 'settings';
 
 interface NavigationProps {
   activeTab: TabType;
@@ -49,7 +49,8 @@ export function useNavItems(opts?: { includeHidden?: boolean }) {
     sessionRole,
     activeSupervisorId,
     currentDeviceId,
-    featureOn
+    featureOn,
+    parentSession
   } = useApp();
 
   // فحص صارم: الميزة يجب أن تكون مفعلة في ترخيص المتجر أولاً، ثم مطابقة لصلاحية الجلسة
@@ -95,6 +96,12 @@ export function useNavItems(opts?: { includeHidden?: boolean }) {
       label: 'نقطة البيع وقائمة جديدة',
       icon: <ShoppingCart className="w-4 h-4" />,
       permitted: hasPermission('canSell'),
+    },
+    {
+      id: 'branches',
+      label: 'الفروع والمخازن',
+      icon: <Building2 className="w-4 h-4" />,
+      permitted: (settings as any).showBranchesTab === true && sessionRole === 'admin' && !parentSession,
     },
     {
       id: 'inventory',
