@@ -206,8 +206,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const invoiceTotal = invoice.total;
   const previousDebt = invoice.previousDebt || 0;
   const grandTotal = invoiceTotal + previousDebt;
-  const paid = invoice.paidAmount;
-  const totalRemainingDebt = Math.max(0, grandTotal - paid);
+  const loyAmt = Number(invoice.loyaltyAmount) || 0;
+  const paid = Math.max(0, invoice.paidAmount - loyAmt);
+  const totalRemainingDebt = Math.max(0, grandTotal - paid - loyAmt);
   const currencyLabel = settings.currency || 'د.ع';
   // صفوف المجاميع حسب ترتيب وإظهار الإعدادات
   const giftsCount = (invoice.items || []).reduce((a: number, i: any) => a + (i.isGift ? Number(i.quantity) || 0 : Number(i.giftQty) || 0), 0);
@@ -218,6 +219,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
     .map((id) => {
       switch (id) {
         case 'discount': return (invoice.discount || 0) > 0 ? { id, label: 'خصم القائمة', value: `- ${Number(invoice.discount).toLocaleString()} ${currencyLabel}`, tone: 'rose' as const } : null;
+        case 'loyalty': return loyAmt > 0 ? { id, label: `خصم نقاط الولاء (${Number(invoice.loyaltyPoints) || 0})`, value: `- ${loyAmt.toLocaleString()} ${currencyLabel}`, tone: 'rose' as const } : null;
         case 'giftsValue': return giftsValue > 0 ? { id, label: 'قيمة الهدايا', value: `${giftsValue.toLocaleString()} ${currencyLabel}` } : null;
         case 'giftsCount': return giftsCount > 0 ? { id, label: 'عدد الهدايا', value: giftsCount.toLocaleString() } : null;
         case 'listTotal': return { id, label: 'مجموع القائمة', value: `${invoiceTotal.toLocaleString()} ${currencyLabel}` };

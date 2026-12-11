@@ -511,6 +511,8 @@ export type PromotionKind = 'discount' | 'qty_discount' | 'bonus_same' | 'bonus_
 
 export interface LoyaltySettings {
   enabled: boolean;
+  /** الشكل الكلاسيكي: تظهر نافذة النقاط عند الحفظ إن بلغ رصيد الزبون هذا العدد */
+  promptMin?: number;
   /** الكسب حسب المبيعات أو حسب الربح */
   earnBy: 'sales' | 'profit';
   /** كل هذا المبلغ (بعملة المتجر) ... */

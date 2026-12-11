@@ -1,8 +1,9 @@
 /** صفوف مجاميع الوصل المطبوع: ترتيبها وإظهارها يضبطه صاحب المتجر من إعدادات الطباعة */
-export type TotalsRowId = 'discount' | 'giftsValue' | 'giftsCount' | 'listTotal' | 'prevDebt' | 'grandTotal' | 'paid' | 'remaining';
+export type TotalsRowId = 'discount' | 'loyalty' | 'giftsValue' | 'giftsCount' | 'listTotal' | 'prevDebt' | 'grandTotal' | 'paid' | 'remaining';
 
 export const TOTALS_ROWS: { id: TotalsRowId; label: string; hiddenByDefault?: boolean }[] = [
   { id: 'discount', label: 'خصم القائمة' },
+  { id: 'loyalty', label: 'خصم نقاط الولاء' },
   { id: 'giftsValue', label: 'قيمة الهدايا', hiddenByDefault: true },
   { id: 'giftsCount', label: 'عدد الهدايا', hiddenByDefault: true },
   { id: 'listTotal', label: 'مجموع القائمة' },

@@ -374,6 +374,9 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   // الدفع الإلكتروني: نافذة اختيار الشركة، وحفظ البيع بعد تحويل الوصل إلى نقدي
   const [ePayOpen, setEPayOpen] = useState(false);
   const [loyOpen, setLoyOpen] = useState(false);
+  const [loyContinue, setLoyContinue] = useState<{ andPrint: boolean } | null>(null);
+  const [loyGo, setLoyGo] = useState<{ andPrint: boolean } | null>(null);
+  const loySkipRef = useRef(false);
   const [loySearch, setLoySearch] = useState('');
   const [loyInput, setLoyInput] = useState('');
   const [pendingEPay, setPendingEPay] = useState(false);
@@ -1347,6 +1350,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const quickCashSaleRef = useRef<() => void>(() => {});
   useEffect(() => {
     handleSaveInvoiceRef.current = handleSaveInvoice;
+    if (loyGo) { const g = loyGo; setLoyGo(null); loySkipRef.current = true; setTimeout(() => handleSaveInvoiceRef.current(g.andPrint), 0); }
   });
 
   // بعد أن تُطبَّق حالة (آجل + الزبون المختار) على المسودة نحفظ القائمة مرة واحدة
@@ -2199,6 +2203,20 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       setPendingPrintAfterRepSelect(andPrint);
       setIsSelectRepModalOpen(true);
       return;
+    }
+
+    // الشكل الكلاسيكي: إن كان لدى الزبون نقاط بمقدار الحد الذي حدده صاحب المتجر نسأل قبل الحفظ
+    if (loySkipRef.current) loySkipRef.current = false;
+    else if (loyCfg.enabled && settings.quickCreditButton !== true && loyAmount === 0 && selectedCustomer && loyPv > 0) {
+      const bal = Number(selectedCustomer.loyaltyPoints) || 0;
+      if (bal > 0 && bal >= (Number(loyCfg.promptMin) || 0)) {
+        const mx = Math.floor(Math.min(bal, finalTotal / loyPv) * 1e6) / 1e6;
+        if (mx > 0) {
+          updateActiveDraft({ loyaltyCustomerId: selectedCustomer.id, loyaltyPoints: mx });
+          setLoyInput(String(mx)); setLoySearch(''); setLoyContinue({ andPrint }); setLoyOpen(true);
+          return;
+        }
+      }
     }
 
     executeFinalizeInvoice(selectedSalesRepId, andPrint);
@@ -3835,9 +3853,15 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                       <span>الخصم: <span className="font-mono">- {formatMoney(discountAmount)}</span></span>
                     </div>
                   )}
+                  {loyAmount > 0 && (
+                    <div className="grid grid-cols-2 rounded-lg border border-violet-300 overflow-hidden text-[11px] font-black" data-testid="loyalty-line">
+                      <span className="px-2 py-1 bg-violet-50 text-violet-800 border-l border-violet-300">خصم نقاط الولاء ({fmtPoints(loyPts)})</span>
+                      <span className="px-2 py-1 bg-white text-violet-800 font-mono text-left">- {formatMoney(loyAmount)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between items-center text-xs sm:text-sm font-black text-slate-900 desk-total-row">
                     <span>المبلغ المطلوب:</span>
-                    <span className="text-emerald-700 font-mono">{formatMoney(finalTotal)}</span>
+                    <span className="text-emerald-700 font-mono">{formatMoney(payable)}</span>
                   </div>
 
                   {/* إخفاء صافي الربح عند عدم وجود الصلاحية */}
@@ -3907,16 +3931,6 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     </div>
                   )}
 
-                  {loyAmount > 0 && (
-                    <div className="text-[11px] flex items-center justify-between font-bold text-violet-700 pt-0.5 border-t border-slate-100" data-testid="loyalty-line">
-                      <span>⭐ نقاط الولاء ({fmtPoints(loyPts)}):</span><span className="font-mono">−{formatMoney(loyAmount)}</span>
-                    </div>
-                  )}
-                  {loyAmount > 0 && (
-                    <div className="text-[11px] flex items-center justify-between font-black text-slate-800">
-                      <span>المطلوب بعد النقاط:</span><span className="font-mono">{formatMoney(payable)}</span>
-                    </div>
-                  )}
                   {selectedCustomer && (
                     <div className="text-[10px] flex items-center justify-between text-slate-600 pt-0.5 border-t border-slate-100">
                       <span>الدين السابق: <strong className={selectedCustomer.totalDebt > 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatMoney(selectedCustomer.totalDebt)}</strong></span>
@@ -4847,7 +4861,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         const use = Math.min(typed, loyMax);
         const ded = use > 0 ? Math.min(finalTotal, Math.round(use * loyPv * 1000) / 1000) : 0;
         return (
-          <div className="fixed inset-0 z-[60] bg-black/50 flex items-end justify-center" data-testid="loyalty-modal" onClick={() => setLoyOpen(false)}>
+          <div className="fixed inset-0 z-[60] bg-black/50 flex items-end justify-center" data-testid="loyalty-modal" onClick={() => { if (!loyContinue) setLoyOpen(false); }}>
             <div className="bg-white dark:bg-[#0b1728] rounded-t-2xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-auto p-4 space-y-3" dir="rtl" onClick={(e) => e.stopPropagation()}>
               <div className="text-sm font-black text-slate-800 dark:text-white">⭐ الدفع بنقاط الولاء</div>
               {!loyCust ? (
@@ -4873,12 +4887,12 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     <div className="flex justify-between text-slate-500"><span>يبقى للزبون</span><span>{fmtPoints((Number(loyCust.loyaltyPoints) || 0) - use)} نقطة</span></div>
                   </div>
                   <div className="flex gap-2">
-                    <button type="button" data-testid="loyalty-apply" disabled={use <= 0} onClick={() => { updateActiveDraft({ loyaltyPoints: use }); setLoyOpen(false); }} className="flex-1 py-2 rounded-xl bg-violet-600 text-white font-black text-sm disabled:opacity-50 cursor-pointer">تطبيق ثم اختر نقد / آجل / إلكتروني</button>
-                    <button type="button" onClick={() => { updateActiveDraft({ loyaltyPoints: 0, loyaltyCustomerId: undefined }); setLoyOpen(false); }} className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold cursor-pointer">إزالة</button>
+                    <button type="button" data-testid="loyalty-apply" disabled={use <= 0} onClick={() => { updateActiveDraft({ loyaltyPoints: use }); setLoyOpen(false); if (loyContinue) { setLoyGo(loyContinue); setLoyContinue(null); } }} className="flex-1 py-2 rounded-xl bg-violet-600 text-white font-black text-sm disabled:opacity-50 cursor-pointer">{loyContinue ? 'استخدام النقاط ومتابعة الحفظ' : 'تطبيق ثم اختر نقد / آجل / إلكتروني'}</button>
+                    <button type="button" onClick={() => { updateActiveDraft({ loyaltyPoints: 0, loyaltyCustomerId: undefined }); setLoyOpen(false); if (loyContinue) { setLoyGo(loyContinue); setLoyContinue(null); } }} className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold cursor-pointer">{loyContinue ? 'بدون نقاط' : 'إزالة'}</button>
                   </div>
                 </>
               )}
-              <button type="button" onClick={() => setLoyOpen(false)} className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">إغلاق</button>
+              <button type="button" onClick={() => { setLoyOpen(false); setLoyContinue(null); }} className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">{loyContinue ? 'إلغاء الحفظ' : 'إغلاق'}</button>
             </div>
           </div>
         );

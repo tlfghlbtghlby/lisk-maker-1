@@ -1,6 +1,6 @@
 import type { LoyaltySettings } from '../types';
 
-export const DEFAULT_LOYALTY: LoyaltySettings = { enabled: false, earnBy: 'sales', earnStep: 100000, earnPoints: 1, pointValue: 1000, pointCurrency: 'store' };
+export const DEFAULT_LOYALTY: LoyaltySettings = { enabled: false, promptMin: 1, earnBy: 'sales', earnStep: 100000, earnPoints: 1, pointValue: 1000, pointCurrency: 'store' };
 export const getLoyalty = (s: any): LoyaltySettings => ({ ...DEFAULT_LOYALTY, ...(s?.loyalty || {}) });
 
 /** قيمة النقطة الواحدة بعملة المتجر (إن كانت محددة بالدولار تُحوَّل بسعر الصرف المحفوظ). */

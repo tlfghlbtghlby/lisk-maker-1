@@ -35,6 +35,11 @@ export const LoyaltySettingsCard: React.FC = () => {
               <option value="USD">بالدولار</option>
             </select>
           </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span>الشكل الكلاسيكي: اسأل عن النقاط عند الحفظ إذا كان رصيد الزبون</span>
+            <input type="number" min={0} step="any" className={inp} value={l.promptMin ?? 1} onChange={(e) => set({ promptMin: Number(e.target.value) })} />
+            <span>نقطة فأكثر</span>
+          </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">تُحسب النقاط على المبلغ المدفوع فعليًا بعد خصم النقاط المستخدمة، وتدعم الكسور (2.5 نقطة). تُلغى عند حذف الفاتورة أو إرجاعها بالكامل.</p>
         </div>
       )}
