@@ -31,6 +31,12 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Audit.init(this)
+        val crashFile = java.io.File(filesDir, "last_crash.txt")
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { crashFile.writeText(android.util.Log.getStackTraceString(e).take(1500)) } catch (_: Throwable) {}
+            prev?.uncaughtException(t, e)
+        }
         locked = AppLock.enabled(this) && SessionStore.load(this) != null
         setContent {
             var theme by remember { mutableStateOf(Prefs.loadTheme(this)) }
@@ -41,6 +47,13 @@ class MainActivity : FragmentActivity() {
             // التطبيق عربي بالكامل: الاتجاه من اليمين لليسار دائماً
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MufakirTheme(theme) {
+                    var crash by remember { mutableStateOf(crashFile.takeIf { it.exists() }?.readText()) }
+                    if (crash != null) androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { crashFile.delete(); crash = null },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = { crashFile.delete(); crash = null }) { androidx.compose.material3.Text("إغلاق") } },
+                        title = { androidx.compose.material3.Text("توقف التطبيق في المرة السابقة") },
+                        text = { androidx.compose.material3.Text(crash!!.lines().take(14).joinToString("\n"), fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)) },
+                    )
                     var session by remember { mutableStateOf(SessionStore.load(this)) }
                     // ميزات الحساب ومددها: تُحفظ داخل الجهاز وتُقيَّم كل نصف دقيقة دون حاجة لإنترنت
                     var featTick by remember { mutableStateOf(0) }
