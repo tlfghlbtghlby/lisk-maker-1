@@ -50,6 +50,7 @@ fun ToolsScreen(key: String, onBack: () -> Unit) {
         }
         AlertsCard(key)
         CloudPushCard(key)
+        ArchiveApprovalsCard(key)
         AiLimitsCard(key)
         ReleaseCard(key)
     }
@@ -66,6 +67,56 @@ internal fun ToolCard(title: String, content: @Composable () -> Unit) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
             content()
         }
+    }
+}
+
+/** طلبات المحلات لزيادة مدة بقاء السجلات في سحابتها (من 3 إلى 6/9/12 شهراً): تُفعَّل عند الموافقة فقط. */
+@Composable
+private fun ArchiveApprovalsCard(key: String) {
+    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    fun lab(m: Int) = if (m == 12) "سنة" else "$m أشهر"
+
+    LaunchedEffect(tick) {
+        try {
+            val r = Api.call(key, "list", "archive-policy")
+            val a = r.optJSONArray("items")
+            items = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
+        } catch (e: ApiError) { msg = e.message }
+    }
+
+    ToolCard("🗄 طلبات مدة الاحتفاظ بالسجلات") {
+        Text("المدة الافتراضية 3 أشهر. أي محل يطلب زيادتها يظهر هنا، ولا تتغير عنده إلا بموافقتك.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (items.isEmpty()) Text("لا توجد طلبات الآن.", fontSize = 13.sp)
+        items.forEach { it ->
+            val p = it.optJSONObject("pending")
+            val to = p?.optInt("months") ?: 0
+            val uid = it.optString("uid")
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text((it.optString("name").ifEmpty { uid }) + ": من " + lab(it.optInt("months", 3)) + " إلى " + lab(to), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                        busy = true; msg = null
+                        scope.launch {
+                            try { Api.call(key, "decide", "archive-policy") { put("uid", uid); put("approve", true) }; msg = "تمت الموافقة ✅"; tick++ } catch (e: ApiError) { msg = e.message }
+                            busy = false
+                        }
+                    }) { Text("موافقة") }
+                    OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                        busy = true; msg = null
+                        scope.launch {
+                            try { Api.call(key, "decide", "archive-policy") { put("uid", uid); put("approve", false) }; msg = "تم الرفض"; tick++ } catch (e: ApiError) { msg = e.message }
+                            busy = false
+                        }
+                    }) { Text("رفض") }
+                }
+            }
+        }
+        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { tick++ }) { Text("تحديث") }
+        if (msg != null) Text(msg!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
