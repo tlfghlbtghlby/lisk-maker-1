@@ -10,6 +10,7 @@ import CustomerWhatsAppModal from './CustomerWhatsAppModal';
 import CustomerStatementPrint from './CustomerStatementPrint';
 import OverdueRemindersModal from './OverdueRemindersModal';
 import DebtAgingModal from './DebtAgingModal';
+import { BranchDebtsModal } from './BranchDebtsModal';
 import { InvoicePayModal, InvoicePayInfo } from './InvoicePayModal';
 import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 import { Customer, Invoice, PaymentRecord } from '../types';
@@ -100,6 +101,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   // فترة التصفية (تحدد قوائم ودفعات ومواد الزبون في كشف الحساب). فارغة = كل الفترة
   const [showOverdue, setShowOverdue] = useState(false);
   const [showAging, setShowAging] = useState(false);
+  const [showBranchDebts, setShowBranchDebts] = useState(false);
   const [periodFrom, setPeriodFrom] = useState('');
   const [periodTo, setPeriodTo] = useState('');
   const [showPurchasedItems, setShowPurchasedItems] = useState(false);
@@ -366,6 +368,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-end gap-3">
         {plusRsv.on && plusRsv.uid && <ReservationsPanel owner={plusRsv.uid} inline />}
         <button type="button" data-testid="open-aging" onClick={() => setShowAging(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-700 hover:bg-slate-800 text-white cursor-pointer">📊 أعمار الديون</button>
+        {(settings as any).showBranchesTab === true && !localStorage.getItem('parent_client_session') && <button type="button" data-testid="open-branch-debts" onClick={() => setShowBranchDebts(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">🏬 ديون الفروع</button>}
         <button type="button" data-testid="open-overdue" onClick={() => setShowOverdue(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white cursor-pointer">⏰ تذكير المتأخرين</button>
         <div className="text-xs font-bold text-slate-700 self-center">📅 الديون والقوائم حسب الفترة:</div>
         <label className="text-[11px] font-bold text-slate-600">من تاريخ
@@ -1384,6 +1387,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       {telegramCustomer && (
         <CustomerTelegramModal customer={telegramCustomer} onClose={() => setTelegramCustomer(null)} />
       )}
+      {showBranchDebts && <BranchDebtsModal onClose={() => setShowBranchDebts(false)} />}
       {showAging && <DebtAgingModal onClose={() => setShowAging(false)} />}
       {showOverdue && <OverdueRemindersModal onClose={() => setShowOverdue(false)} />}
       {returnInvoiceId && <ReturnItemsModal initialInvoiceId={returnInvoiceId} onClose={() => setReturnInvoiceId(null)} />}
