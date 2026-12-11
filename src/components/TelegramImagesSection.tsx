@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Image as ImageIcon, Link2, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload, tgInfo } from '../utils/telegram';
+import { cloudImgBase, uploadCloudImage } from '../utils/cloudImages';
 import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -28,9 +29,11 @@ export const TelegramImagesSection: React.FC = () => {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const stop = useRef(false);
   const mapRef = useRef<Record<string, string>>({});
+  const cloudMap = useRef<Record<string, number>>({});
 
   const saveTg = (patch: any) => updateSettings({ telegram: { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}), ...patch } });
-  const mapped = Object.keys(settings.tgImageMap || {}).length;
+  const cloudOn = !!cloudImgBase(storeUid);
+  const mapped = Object.keys(settings.cloudImgBase ? (settings.cloudImgMap || {}) : (settings.tgImageMap || {})).length;
 
   const ensureCode = async () => {
     const code = tg.imgCode || generateTelegramCode('IM');
@@ -64,7 +67,7 @@ export const TelegramImagesSection: React.FC = () => {
   const upload = async (redo = false) => {
     setBusy(true); stop.current = false; setMsg(null);
     try {
-      if (!tg.imgLinked) {
+      if (!cloudImgBase(storeUid) && !tg.imgLinked) {
         const r0 = await tgStatus({ storeUid, secret: tg.secret, kind: 'images' });
         if (!(r0?.linked > 0)) { setMsg({ ok: false, text: 'المجموعة غير مرتبطة بعد. اضغط «ربط مجموعة» أولاً وأضف البوت لمجموعتك.' }); return; }
         saveTg({ imgLinked: true });
@@ -72,8 +75,10 @@ export const TelegramImagesSection: React.FC = () => {
       const ids = await listProductImageIds();
       const nameOf = new Map<string, string>((products || []).map((p: any) => [p.id, p.name]));
       mapRef.current = { ...(settings.tgImageMap || {}) };
-      const todo = ids.filter(id => nameOf.has(id) && (redo || !mapRef.current[id]));
+      const todo = ids.filter(id => nameOf.has(id) && (redo || !(cloudImgBase(storeUid) ? (settings.cloudImgMap || {})[id] : mapRef.current[id])));
       if (!todo.length) { setMsg({ ok: true, text: ids.length ? 'كل الصور مرفوعة مسبقاً.' : 'لا توجد صور محلية للمواد على هذا الجهاز.' }); return; }
+      const useCloud = !!cloudImgBase(storeUid);
+      cloudMap.current = { ...(settings.cloudImgMap || {}) };
       let done = 0, skipped = 0;
       for (const id of todo) {
         if (stop.current) break;
@@ -81,6 +86,14 @@ export const TelegramImagesSection: React.FC = () => {
         const b64 = d ? strip(await shrink(d)) : '';
         if (!b64) { skipped++; continue; }
         setMsg({ ok: true, text: `جاري الرفع... ${done}/${todo.length}` });
+        if (useCloud) {
+          // سحابة المحل: رابط مباشر بلا مرور بسحابة POS؛ عند الفشل نتوقف ونعرض السبب (لا نرمي الصور على تليجرام بصمت)
+          const err = await uploadCloudImage(storeUid, id, `data:image/jpeg;base64,${b64}`).catch((e: any) => String(e?.message || e));
+          if (err) { updateSettings({ cloudImgMap: { ...cloudMap.current }, cloudImgBase: cloudImgBase(storeUid) }); setMsg({ ok: false, text: `تعذّر الرفع إلى سحابة المحل: ${err}. تأكد من تطبيق تعديل الصور (رقم 8) عبر «رفع تعديلات السحابات» في تطبيق الإدارة.` }); return; }
+          cloudMap.current[id] = Date.now(); done++;
+          if (done % 10 === 0) updateSettings({ cloudImgMap: { ...cloudMap.current }, cloudImgBase: cloudImgBase(storeUid) });
+          continue;
+        }
         let ok = false;
         for (let attempt = 0; attempt < 3 && !ok; attempt++) {
           let r: any;
@@ -97,7 +110,8 @@ export const TelegramImagesSection: React.FC = () => {
         if (ok) { done++; if (done % 10 === 0) updateSettings({ tgImageMap: { ...mapRef.current } }); }
         await sleep(3200);
       }
-      updateSettings({ tgImageMap: { ...mapRef.current } });
+      if (useCloud) updateSettings({ cloudImgMap: { ...cloudMap.current }, cloudImgBase: cloudImgBase(storeUid) });
+      else updateSettings({ tgImageMap: { ...mapRef.current } });
       setMsg({ ok: true, text: `${stop.current ? 'أُوقف الرفع' : 'اكتمل الرفع'}: رُفعت ${done} صورة${skipped ? `، وتعذّر ${skipped}` : ''}.` });
     } catch (e) {
       updateSettings({ tgImageMap: { ...mapRef.current } });
@@ -119,11 +133,11 @@ export const TelegramImagesSection: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || !tg.secret} onClick={addGroup} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />ربط مجموعة</button>
         <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">تحقق من الربط</button>
-        <button type="button" disabled={busy || !tg.imgCode} onClick={() => upload()} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
-        <button type="button" disabled={busy || !tg.imgCode || !mapped} onClick={() => { if (window.confirm('إعادة رفع كل الصور بحجم أصغر؟ يستغرق وقتاً (نحو 3 ثوانٍ لكل صورة) ويوفّر استهلاك الإنترنت لقارئ الأسعار.')) upload(true); }} data-testid="img-reupload" className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">إعادة الرفع بحجم أصغر</button>
+        <button type="button" disabled={busy || (!tg.imgCode && !cloudOn)} onClick={() => upload()} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
+        <button type="button" disabled={busy || (!tg.imgCode && !cloudOn) || !mapped} onClick={() => { if (window.confirm('إعادة رفع كل الصور بحجم أصغر؟ يستغرق وقتاً (نحو 3 ثوانٍ لكل صورة) ويوفّر استهلاك الإنترنت لقارئ الأسعار.')) upload(true); }} data-testid="img-reupload" className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">إعادة الرفع بحجم أصغر</button>
         {busy && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">إيقاف</button>}
       </div>
-      <div className="text-[11px] text-slate-600 dark:text-slate-400">{tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
+      <div className="text-[11px] text-slate-600 dark:text-slate-400">{cloudOn ? 'الوجهة: سحابة المحل (بلا استهلاك من POS)' : tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
       {msg && <div className={`text-xs font-bold rounded-lg px-3 py-2 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-300' : 'text-rose-800 bg-rose-50 border-rose-300'}`}>{msg.text}</div>}
     </div>
   );

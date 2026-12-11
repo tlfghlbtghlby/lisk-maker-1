@@ -94,6 +94,9 @@ async function barcodeImage(code: string): Promise<string | null> {
 }
 const tgLoaded = new Set<string>();
 let tgImgMap: Record<string, string> = {};
+let cloudImgMap: Record<string, number> = {};
+let cloudImgBase = '';
+const cloudImgUrl = (id: string): string | null => { const v = cloudImgMap[id]; return cloudImgBase && v ? `${cloudImgBase}${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.jpg?v=${v}` : null; };
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
 async function approxImage(name: string, barcode?: string): Promise<string | null> {
   const bc = (barcode || '').replace(/\D/g, '');
@@ -115,11 +118,12 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 }
 
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
-  const tgSrc = lan ? null : tgImgUrl(item.id);
+  const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر يُحمَّل تلقائياً (lazy) بلا مرور بسحابة POS
+  const tgSrc = lan || cSrc ? null : tgImgUrl(item.id);
   const [dl, setDl] = useState<boolean>(tgLoaded.has(item.id));
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && tgLoaded.has(item.id) ? tgSrc : null));
-  const approx = !lan && !!src && !tgSrc;
-  useEffect(() => { if (lan || tgSrc || Object.keys(tgImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc]);
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (cSrc || (tgSrc && tgLoaded.has(item.id) ? tgSrc : null)));
+  const approx = !lan && !!src && !tgSrc && !cSrc;
+  useEffect(() => { if (lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
       <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
@@ -359,6 +363,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
         const st = foundData.settings || {};
         tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
+        cloudImgMap = st.cloudImgMap && typeof st.cloudImgMap === 'object' ? st.cloudImgMap : {};
+        cloudImgBase = typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '';
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);

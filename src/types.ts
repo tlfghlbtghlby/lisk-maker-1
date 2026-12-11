@@ -833,6 +833,9 @@ export interface StoreSettings {
   navHidden?: string[];
   /** خريطة معرّف المادة ← file_id صورتها على تليجرام */
   tgImageMap?: Record<string, string>;
+  /** صور المواد في Storage سحابة المحل: معرّف المادة ← وقت الرفع (للتحديث)، وأساس الرابط العام */
+  cloudImgMap?: Record<string, number>;
+  cloudImgBase?: string;
   /** شركات التوصيل (للحجوزات) */
   deliveryCompanies?: { id: string; name: string }[];
   /** رسالة تأكيد الحجز: تليجرام تلقائي / واتساب بنافذة (الافتراضي مفعّلان) */
