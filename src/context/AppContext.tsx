@@ -238,6 +238,9 @@ interface AppContextType {
   importDataJSON: (jsonStr: string) => { success: boolean; error?: string };
   /** يُخرج فواتير من المزامنة السحابية (بدون سلة محذوفات ولا تعديل مخزون/دين). الأرشفة المحلية مسؤولية المستدعي. */
   archiveInvoicesByIds: (ids: string[]) => number;
+  stateSnapshot: () => any;
+  archiveRecords: (section: string, ids: string[]) => number;
+  restoreArchived: (section: string, list: any[]) => { added: number; skipped: number };
   /** يستعيد فواتير من نسخة قديمة (يضيف غير الموجود فقط، بلا تعديل مخزون/دين) */
   restoreInvoicesFromBackup: (list: Invoice[]) => { added: number; skipped: number };
   importProductsOnly: (
@@ -2710,6 +2713,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return moved.length;
   };
 
+
+  // ===== أرشفة شاملة: يُخرج سجلات قديمة من السحابة (الأرشيف المحلي والنسخ الاحتياطية مسؤولية المستدعي) أو يعيدها =====
+  const stateSnapshot = () => ({ invoices: stateRef.current.invoices as any[], payments: stateRef.current.payments as any[], shifts: stateRef.current.shifts as any[], customers: stateRef.current.customers as any[], products: stateRef.current.products as any[], promotions: ((stateRef.current.settings as any)?.promotions || []) as any[] });
+  const archiveRecords = (section: string, ids: string[]): number => {
+    if (section === 'invoices') return archiveInvoicesByIds(ids);
+    const idSet = new Set(ids.map(String));
+    if (!idSet.size) return 0;
+    const nowIso = new Date().toISOString();
+    if (section === 'payments' || section === 'shifts') {
+      const key = section as 'payments' | 'shifts';
+      const cur: any[] = stateRef.current[key] || [];
+      const moved = cur.filter(x => idSet.has(String(x.id)));
+      if (!moved.length) return 0;
+      logAudit('أرشفة سجلات قديمة', `${moved.length} ${section === 'payments' ? 'سند' : 'شفت'} أُخرجت من المزامنة`, getActorLabel());
+      const tombs: Tombstones = { ...stateRef.current.tombstones };
+      const m = { ...((tombs as any)[key] || {}) };
+      moved.forEach(x => { m[String(x.id)] = nowIso; });
+      (tombs as any)[key] = m;
+      persistTrash(stateRef.current.trash, tombs);
+      const next = cur.filter(x => !idSet.has(String(x.id)));
+      if (key === 'payments') setPayments(next as any); else setShifts(next as any);
+      stateRef.current = { ...stateRef.current, [key]: next };
+      try { localStorage.setItem(`cached_pos_${key}`, JSON.stringify(next)); } catch {}
+      saveStoreToCloud({ [key]: next } as any);
+      return moved.length;
+    }
+    if (section === 'promotions') {
+      const cur: any[] = (stateRef.current.settings as any)?.promotions || [];
+      const next = cur.filter(x => !idSet.has(String(x.id)));
+      if (next.length === cur.length) return 0;
+      updateSettings({ promotions: next } as any);
+      return cur.length - next.length;
+    }
+    if (section === 'movements') {
+      let n = 0;
+      const next = (stateRef.current.products as Product[]).map(p => {
+        const log = p.purchaseLog || [];
+        const keep = log.filter(e => !idSet.has(`${p.id}__${e.id}`));
+        if (keep.length === log.length) return p;
+        n += log.length - keep.length;
+        return { ...p, purchaseLog: keep, updatedAt: nowIso };
+      });
+      if (!n) return 0;
+      setProducts(next);
+      stateRef.current = { ...stateRef.current, products: next };
+      try { localStorage.setItem('cached_pos_products', JSON.stringify(next)); } catch {}
+      saveStoreToCloud({ products: next });
+      return n;
+    }
+    return 0;
+  };
+  const restoreArchived = (section: string, list: any[]): { added: number; skipped: number } => {
+    if (section === 'invoices') return restoreInvoicesFromBackup(list);
+    const nowIso = new Date().toISOString();
+    if (section === 'payments' || section === 'shifts') {
+      const key = section as 'payments' | 'shifts';
+      const cur: any[] = stateRef.current[key] || [];
+      const have = new Set(cur.map(x => String(x.id)));
+      const fresh = (list || []).filter(x => x && x.id !== undefined && !have.has(String(x.id))).map(x => ({ ...x, updatedAt: nowIso }));
+      if (!fresh.length) return { added: 0, skipped: (list || []).length };
+      let tombs: Tombstones = stateRef.current.tombstones;
+      fresh.forEach(x => { tombs = cleanTombstone(key, String(x.id), tombs); });
+      persistTrash(stateRef.current.trash, tombs);
+      const next = [...fresh, ...cur];
+      if (key === 'payments') setPayments(next as any); else setShifts(next as any);
+      stateRef.current = { ...stateRef.current, [key]: next };
+      try { localStorage.setItem(`cached_pos_${key}`, JSON.stringify(next)); } catch {}
+      saveStoreToCloud({ [key]: next } as any);
+      logAudit('استعادة سجلات من نسخة', `${fresh.length} ${section === 'payments' ? 'سند' : 'شفت'}`, getActorLabel());
+      return { added: fresh.length, skipped: (list || []).length - fresh.length };
+    }
+    if (section === 'promotions') {
+      const cur: any[] = (stateRef.current.settings as any)?.promotions || [];
+      const have = new Set(cur.map(x => String(x.id)));
+      const fresh = (list || []).filter(x => x && x.id && !have.has(String(x.id)));
+      if (fresh.length) updateSettings({ promotions: [...cur, ...fresh] } as any);
+      return { added: fresh.length, skipped: (list || []).length - fresh.length };
+    }
+    if (section === 'movements') {
+      let added = 0;
+      const by = new Map<string, any[]>();
+      (list || []).forEach(e => { if (e?.productId) by.set(String(e.productId), [...(by.get(String(e.productId)) || []), e]); });
+      const next = (stateRef.current.products as Product[]).map(p => {
+        const es = by.get(String(p.id));
+        if (!es) return p;
+        const log = p.purchaseLog || [];
+        const have = new Set(log.map(e => String(e.id)));
+        const add = es.filter(e => !have.has(String(e.entryId))).map(({ productId: _a, productName: _b, entryId, ...rest }) => ({ ...rest, id: entryId }));
+        if (!add.length) return p;
+        added += add.length;
+        return { ...p, purchaseLog: [...log, ...add].sort((a: any, b: any) => String(b.date).localeCompare(String(a.date))), updatedAt: nowIso };
+      });
+      if (added) { setProducts(next); stateRef.current = { ...stateRef.current, products: next }; try { localStorage.setItem('cached_pos_products', JSON.stringify(next)); } catch {} saveStoreToCloud({ products: next }); }
+      return { added, skipped: (list || []).length - added };
+    }
+    return { added: 0, skipped: (list || []).length };
+  };
+
   const restoreInvoicesFromBackup = (list: Invoice[]): { added: number; skipped: number } => {
     const cur: Invoice[] = stateRef.current.invoices as Invoice[];
     const have = new Set(cur.map(i => String(i.id)));
@@ -4407,6 +4508,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportCustomBackup,
         importDataJSON,
         archiveInvoicesByIds,
+        stateSnapshot,
+        archiveRecords,
+        restoreArchived,
         restoreInvoicesFromBackup,
         importProductsOnly,
         addProductsBulk,

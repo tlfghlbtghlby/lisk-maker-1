@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { bytesToB64, gzipText } from '../utils/backupFile';
-import { archiveGetAll } from '../utils/invoiceArchive';
+import { archiveAllForBackup, archiveGetAll } from '../utils/invoiceArchive';
+import { runArchiveOld } from '../utils/archiveOld';
 
 /** النسخة اليومية المحلية (ويندوز/Electron): الإعداد خاص بكل جهاز ولا يُزامَن. */
 interface LocalBk { enabled: boolean; dir: string; hour: number; keep: number; lastDate?: string }
@@ -16,7 +17,9 @@ const load = (): LocalBk => { try { return { ...DEF, ...JSON.parse(localStorage.
 const store = (v: LocalBk) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {} };
 
 function useLocalBackup() {
-  const { exportCustomBackup } = useApp() as any;
+  const app = useApp() as any;
+  const { exportCustomBackup } = app;
+  const appRef = useRef(app); appRef.current = app;
   const [cfg, setCfg] = useState<LocalBk>(load);
   const exp = useRef(exportCustomBackup); exp.current = exportCustomBackup;
   const running = useRef(false);
@@ -31,14 +34,16 @@ function useLocalBackup() {
       const now = new Date();
       const archived = await archiveGetAll().catch(() => []);
       let json: string = exp.current({ scope: 'all' });
-      json = json.replace(/\s*}\s*$/, () => `,\n  "archivedInvoices": ${JSON.stringify(archived)}\n}`);
+      const others = JSON.stringify(await archiveAllForBackup());
+      json = json.replace(/\s*}\s*$/, () => `,\n  "archivedInvoices": ${JSON.stringify(archived)},\n  "archived": ${others}\n}`);
       const b64 = bytesToB64(await gzipText(json));
       const date = todayStr(now);
       const filename = scheduled ? `mufakir-backup-${date}.json.gz` : `mufakir-backup-${date}-${pad(now.getHours())}${pad(now.getMinutes())}.json.gz`;
       const r = await api().saveLocalBackup({ dir: c.dir, filename, dataB64: b64, keep: c.keep });
       if (!r?.success) return { ok: false, text: 'تعذر الحفظ في المجلد (' + (r?.error || '؟') + '). تأكد أن المجلد موجود وقابل للكتابة.' };
       if (scheduled) save({ lastDate: date });
-      return { ok: true, text: `حُفظت النسخة: ${r.path} (${(r.size / 1024).toFixed(0)} KB)${r.removed ? ` · حُذفت ${r.removed} نسخة أقدم` : ''}` };
+      const extra = await runArchiveOld(appRef.current, Number((appRef.current.settings as any)?.archiveMonths) || 0).catch(() => '');
+      return { ok: true, text: `حُفظت النسخة: ${r.path} (${(r.size / 1024).toFixed(0)} KB)${r.removed ? ` · حُذفت ${r.removed} نسخة أقدم` : ''}${extra}` };
     } catch (e: any) {
       return { ok: false, text: 'تعذر إنشاء النسخة: ' + (e?.message || '') };
     } finally { running.current = false; }

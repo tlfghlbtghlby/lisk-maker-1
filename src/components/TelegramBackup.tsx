@@ -3,7 +3,8 @@ import { useApp } from '../context/AppContext';
 import type { Invoice, TelegramBackupSettings, TelegramSettings } from '../types';
 import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, tgDocument } from '../utils/telegram';
 import { bytesToB64, gzipText } from '../utils/backupFile';
-import { archiveCount, archiveGetAll, archiveHasAll, archivePutMany } from '../utils/invoiceArchive';
+import { archiveAllForBackup, archiveCount, archiveGetAll } from '../utils/invoiceArchive';
+import { runArchiveOld } from '../utils/archiveOld';
 
 export const DEFAULT_BACKUP: TelegramBackupSettings = {
   enabled: false,
@@ -12,7 +13,6 @@ export const DEFAULT_BACKUP: TelegramBackupSettings = {
   archiveOld: false,
 };
 
-const ARCHIVE_MONTHS = 6;
 const pad = (n: number) => String(n).padStart(2, '0');
 const todayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
@@ -21,21 +21,10 @@ export const normalizeHashtag = (h: string) => {
   return '#' + (t || 'نسخة_احتياطية');
 };
 
-/** الفواتير المؤهلة للإخراج من المزامنة: أقدم من 6 أشهر وبلا دين متبقٍّ عليها. */
-export function pickArchivable(invoices: Invoice[], now = new Date()): Invoice[] {
-  const cut = new Date(now);
-  cut.setMonth(cut.getMonth() - ARCHIVE_MONTHS);
-  const cutMs = cut.getTime();
-  return invoices.filter((i) => {
-    const t = new Date(i.date || (i as any).createdAt || '').getTime();
-    if (!t || isNaN(t) || t >= cutMs) return false;
-    if ((Number(i.remainingAmount) || 0) > 0 && i.status !== 'returned') return false;
-    return true;
-  });
-}
-
 export function useTelegramBackup() {
-  const { settings, updateSettings, currentUser, exportCustomBackup, invoices, products, customers, archiveInvoicesByIds } = useApp() as any;
+  const app = useApp() as any;
+  const { settings, updateSettings, currentUser, exportCustomBackup, invoices, products, customers } = app;
+  const appRef = useRef(app); appRef.current = app;
   const tg: TelegramSettings = { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}) };
   const bk: TelegramBackupSettings = { ...DEFAULT_BACKUP, ...(tg.backup || {}) };
   const storeUid: string = currentUser?.uid || '';
@@ -59,7 +48,8 @@ export function useTelegramBackup() {
       const archived = await archiveGetAll().catch(() => []);
       let json: string = exportCustomBackup({ scope: 'all' });
       const archivedJson = JSON.stringify(archived);
-      json = json.replace(/\s*}\s*$/, () => `,\n  "archivedInvoices": ${archivedJson}\n}`);
+      const others = JSON.stringify(await archiveAllForBackup());
+      json = json.replace(/\s*}\s*$/, () => `,\n  "archivedInvoices": ${archivedJson},\n  "archived": ${others}\n}`);
       const gz = await gzipText(json);
       const b64 = bytesToB64(gz);
       const date = todayStr(now);
@@ -74,24 +64,8 @@ export function useTelegramBackup() {
       if (!r?.sent) {
         return { ok: false, text: r?.linked ? 'تعذر إرسال الملف إلى تيليجرام.' : 'لا توجد محادثة تليجرام مرتبطة بالمتجر. اربط البوت أولاً.' };
       }
-      let extra = '';
-      if (cur.bk.archiveOld) {
-        // الأمان: نُخرج الفواتير من المزامنة فقط بعد تأكّد وصول النسخة (sent>0) وكتابتها في الأرشيف المحلي والتحقق منها
-        const cands = pickArchivable(snapshotInvoices, now);
-        if (cands.length) {
-          try {
-            await archivePutMany(cands);
-            if (await archiveHasAll(cands.map((c) => String(c.id)))) {
-              const n = archiveInvoicesByIds(cands.map((c) => String(c.id)));
-              extra = ` · أُخرجت ${n} فاتورة قديمة من المزامنة السحابية (محفوظة في النسخة وفي الأرشيف المحلي)`;
-            } else {
-              extra = ' · تعذر التحقق من الأرشيف المحلي فلم تُخرَج أي فاتورة';
-            }
-          } catch {
-            extra = ' · تعذرت الأرشفة المحلية فلم تُخرَج أي فاتورة';
-          }
-        }
-      }
+      const months = Number((appRef.current.settings as any)?.archiveMonths) || (cur.bk.archiveOld ? 6 : 0);
+      const extra = await runArchiveOld(appRef.current, months).catch(() => '');
       if (scheduled) saveBackup({ lastDate: date });
       return { ok: true, text: `وصلت النسخة (${filename})${extra}` };
     } catch (e: any) {
@@ -146,16 +120,6 @@ export const TelegramBackupSection: React.FC = () => {
     const r = await run(false);
     setMsg(r); setBusy(false);
   };
-  const toggleArchive = (v: boolean) => {
-    if (v && !window.confirm(
-      'تفعيل إخراج الفواتير الأقدم من 6 أشهر من المزامنة السحابية؟\n\n' +
-      '• يحدث فقط بعد نجاح إرسال نسخة تليجرام تحتوي هذه الفواتير.\n' +
-      '• تبقى محفوظة في ملفات تليجرام وفي أرشيف محلي على هذا الجهاز، لكنها تختفي من قائمة الفواتير ومن بقية الأجهزة والتقارير.\n' +
-      '• لا تُخرَج الفواتير التي بقي عليها دين.\n' +
-      '• تستطيع إعادتها لاحقاً من «تصفح/استعادة الفواتير من نسخة قديمة».'
-    )) return;
-    saveBackup({ archiveOld: v });
-  };
 
   return (
     <div className="bg-violet-50/60 dark:bg-[#070e1b] border border-violet-200 dark:border-slate-700 rounded-xl p-4 space-y-3" data-testid="tg-backup">
@@ -180,13 +144,6 @@ export const TelegramBackupSection: React.FC = () => {
             <span className="font-bold text-slate-700 dark:text-slate-300">الهاشتاق:</span>
             <input value={bk.hashtag} onChange={(e) => saveBackup({ hashtag: e.target.value })} className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white text-xs font-mono w-48" dir="rtl" />
           </div>
-          <label className="flex items-start gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
-            <input type="checkbox" checked={bk.archiveOld} onChange={(e) => toggleArchive(e.target.checked)} className="w-4 h-4 mt-0.5" />
-            <span>
-              إخراج الفواتير الأقدم من 6 أشهر من المزامنة السحابية (توفير مساحة)
-              <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">بعد نجاح النسخة فقط، وتبقى ضمن ملفات تليجرام. الأرشيف المحلي الحالي: {archived} فاتورة.</span>
-            </span>
-          </label>
           {bk.lastDate && <div className="text-[11px] text-slate-500">آخر نسخة يومية ناجحة: {bk.lastDate}</div>}
         </div>
       )}

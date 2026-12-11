@@ -2773,13 +2773,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center group-hover:bg-violet-600 group-hover:text-white transition">
                     <Upload className="w-4 h-4" />
                   </div>
-                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-900 text-violet-800 dark:text-violet-200">الفواتير فقط 🧾</span>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-900 text-violet-800 dark:text-violet-200">كل السجلات القديمة 🗄</span>
                 </div>
                 <div>
-                  <div className="font-extrabold text-sm text-slate-900 dark:text-white">تصفح أو استعادة القوائم والفواتير من نسخة قديمة</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">افتح ملف نسخة (أو الأرشيف المحلي) وتصفح فواتيره فقط، أو استعدها إلى البرنامج دون المساس بالمواد والزبائن.</div>
+                  <div className="font-extrabold text-sm text-slate-900 dark:text-white">تصفح أو استعادة من نسخة قديمة</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">افتح ملف نسخة (تليجرام أو اليومية) أو الأرشيف المحلي، وتصفح الفواتير والسندات والشفتات وعروض الخصم وحركات المواد بصفحات من 50، أو استعدها للبرنامج.</div>
                 </div>
               </button>
+
+              <div className="col-span-full p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2" data-testid="archive-retention">
+                <h4 className="text-xs font-black text-slate-900 dark:text-white">🗄 إخراج السجلات القديمة من السحابة</h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">بعد نجاح نسخة احتياطية (تليجرام أو المجلد اليومي) تُخرَج السجلات الأقدم من المدة المختارة من سحابة المحل لتخفيف الزحام: الفواتير، السندات، الشفتات، عروض الخصم المنتهية، وحركات المواد. تبقى محفوظة على هذا الجهاز وفي ملفات النسخ الاحتياطية، وتستطيع تصفحها أو استعادتها من الزر أعلاه. لا تُخرَج الفواتير والسندات التي بقي عليها دين.</p>
+                <select value={Number((settings as any).archiveMonths) || 0} onChange={(e) => updateSettings({ archiveMonths: Number(e.target.value) } as any)} className="px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" data-testid="archive-months">
+                  <option value={0}>معطّل (تبقى كلها في السحابة)</option>
+                  {[3, 6, 9, 12].map((m) => <option key={m} value={m}>أقدم من {m === 12 ? 'سنة' : `${m} أشهر`}</option>)}
+                </select>
+              </div>
 
               <div className="col-span-full"><LocalBackupSection /></div>
 

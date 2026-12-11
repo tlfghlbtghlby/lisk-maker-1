@@ -849,6 +849,8 @@ export interface StoreSettings {
   listPasteMode?: 'ask' | 'paste' | 'pasteRemove';
   paymentEmployeeMode?: 'off' | 'template' | 'manual';
   promotions?: Promotion[];
+  /** إخراج السجلات الأقدم من هذه المدة من السحابة بعد نجاح نسخة احتياطية (0 = معطّل) */
+  archiveMonths?: number;
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';
   /** مصمم القائمة المطبوعة: نصوص وعناوين وإظهار/إخفاء وترتيب الأقسام */

@@ -1,12 +1,15 @@
 // أرشيف الفواتير القديمة المحلي (IndexedDB) — لا يُزامَن مع السحابة، ويُضمَّن في كل نسخة احتياطية تليجرام.
 const DB_NAME = 'mufakir_invoice_archive';
 const STORE = 'invoices';
+/** أقسام الأرشيف المحلي (كل ما له سجل طويل). 'movements' = حركات المواد، مفتاحها productId__entryId. */
+export type ArchSection = 'invoices' | 'payments' | 'shifts' | 'promotions' | 'movements';
+export const ARCH_SECTIONS: ArchSection[] = ['invoices', 'payments', 'shifts', 'promotions', 'movements'];
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
+      for (const n of ARCH_SECTIONS) if (!req.result.objectStoreNames.contains(n)) req.result.createObjectStore(n, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -68,4 +71,36 @@ export async function archiveHasAll(ids: string[]): Promise<boolean> {
   );
   db.close();
   return results.every(Boolean);
+}
+
+// ===== عام لكل الأقسام =====
+export async function archPutMany(section: ArchSection, list: any[]): Promise<void> {
+  const db = await open();
+  const tx = db.transaction(section, 'readwrite');
+  list.forEach((x) => tx.objectStore(section).put(x));
+  await done(tx);
+  db.close();
+}
+export async function archGetAll(section: ArchSection): Promise<any[]> {
+  const db = await open();
+  const out = await new Promise<any[]>((resolve, reject) => {
+    const req = db.transaction(section, 'readonly').objectStore(section).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return out;
+}
+export async function archHasAll(section: ArchSection, ids: string[]): Promise<boolean> {
+  const db = await open();
+  const st = db.transaction(section, 'readonly').objectStore(section);
+  const r = await Promise.all(ids.map((id) => new Promise<boolean>((res) => { const q = st.getKey(id); q.onsuccess = () => res(q.result !== undefined); q.onerror = () => res(false); })));
+  db.close();
+  return r.every(Boolean);
+}
+/** كل الأقسام ما عدا الفواتير (الفواتير تُضمَّن تحت archivedInvoices للتوافق مع النسخ القديمة). */
+export async function archiveAllForBackup(): Promise<Record<string, any[]>> {
+  const out: Record<string, any[]> = {};
+  for (const n of ARCH_SECTIONS) if (n !== 'invoices') out[n] = await archGetAll(n).catch(() => []);
+  return out;
 }
