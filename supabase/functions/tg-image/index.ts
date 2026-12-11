@@ -13,9 +13,22 @@ async function loadToken() {
 }
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 
+// حد بسيط لكل جهاز (ذاكرة النسخة): 600 صورة في الدقيقة، لحماية حصة الاستدعاءات من الإغراق.
+const hits = new Map<string, { t: number; n: number }>();
+function allow(ip: string): boolean {
+  const now = Date.now();
+  let h = hits.get(ip);
+  if (!h || now - h.t > 60_000) { h = { t: now, n: 0 }; hits.set(ip, h); }
+  h.n++;
+  if (hits.size > 5000) for (const [k, v] of hits) if (now - v.t > 60_000) hits.delete(k);
+  return h.n <= 600;
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'GET') return new Response('method_not_allowed', { status: 405, headers: cors });
+  const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'noip';
+  if (!allow(ip)) return new Response('rate_limited', { status: 429, headers: cors });
   const f = new URL(req.url).searchParams.get('f') || '';
   if (!/^[A-Za-z0-9_-]{20,200}$/.test(f)) return new Response('bad_request', { status: 400, headers: cors });
   await loadToken();

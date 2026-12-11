@@ -1,5 +1,6 @@
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
 import { resizeImageFile } from './imageResize';
+import { ownerPasswordHash } from './sharedCert';
 import type { Product } from '../types';
 
 export type ScanUnit = 'piece' | 'dozen' | 'carton' | 'kg' | 'other';
@@ -67,7 +68,7 @@ export async function scanImageFile(file: File, storeId: string, onStatus?: (m: 
   // صورة أصغر = رفع أسرع على الاتصال البطيء. 1400px تكفي لقراءة القوائم.
   const dataUrl = await resizeImageFile(file, 1400, 0.72);
   const image = dataUrl.split(',')[1] || '';
-  const body = JSON.stringify({ image, mime: 'image/jpeg', storeId, ...(printed ? { printed: true } : {}) });
+  const body = JSON.stringify({ image, mime: 'image/jpeg', storeId, uid: storeId, passwordHash: ownerPasswordHash(), ...(printed ? { printed: true } : {}) });
   const kb = Math.round(body.length / 1024);
   let res: { status: number; ok: boolean; data: any } | null = null;
   let lastErr = '';

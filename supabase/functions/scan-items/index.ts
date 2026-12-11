@@ -105,6 +105,28 @@ const SCHEMA = {
   required: ['items'],
 };
 
+
+// ---- إثبات هوية المحل: كان معرّف المحل يُصدَّق كما يُرسَل، فيستطيع أي أحد تجاوز الحد الفردي بتبديل المعرّف واستنزاف الحصة العامة.
+// الآن: (uid + passwordHash) يُثبتان الحساب؛ غير المُثبَت يُحسب باسم جهازه (عنوان مجزّأ) بحد أدنى.
+// بعد تحديث كل التطبيقات يُضبط السر SCAN_REQUIRE_AUTH=1 فيُرفض غير المُثبَت نهائياً.
+const LEGACY_ADMIN = 'admin_master_001';
+const ADMIN_UID = 'user_tlfghlbtghlby@gmail.com';
+const REQUIRE_AUTH = Deno.env.get('SCAN_REQUIRE_AUTH') === '1';
+const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
+const sameStr = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+async function verifiedUser(uid: string, ph: unknown): Promise<boolean> {
+  if (!uid.startsWith('user_') || !isHash(ph)) return false;
+  const get = async (id: string) => ((await sb.from('documents').select('data').eq('collection', 'users').eq('id', id).maybeSingle()).data as any)?.data;
+  let rec = await get(uid);
+  if (!rec && uid === ADMIN_UID) rec = await get(LEGACY_ADMIN);
+  return !!rec && rec.isActive !== false && isHash(rec.passwordHash) && sameStr(rec.passwordHash, ph);
+}
+async function ipId(req: Request): Promise<string> {
+  const raw = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'noip';
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ip:' + raw)));
+  return 'ip:' + Array.from(h.slice(0, 8), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 const num = (v: unknown): number | undefined => {
   const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
   return Number.isFinite(n) ? n : undefined;
@@ -123,10 +145,12 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
   const image = typeof body?.image === 'string' ? body.image.replace(/^data:[^,]+,/, '') : '';
   const mime = typeof body?.mime === 'string' && /^image\/(jpeg|png|webp)$/.test(body.mime) ? body.mime : 'image/jpeg';
-  const storeId = typeof body?.storeId === 'string' ? body.storeId.slice(0, 120) : '';
   if (!image || image.length < 200) return json({ error: 'no_image' }, 400);
   if (image.length > 7_000_000) return json({ error: 'image_too_large' }, 413);
-  if (!storeId) return json({ error: 'no_store' }, 400);
+  const uid = typeof body?.uid === 'string' ? body.uid.slice(0, 120) : '';
+  const verified = await verifiedUser(uid, body?.passwordHash);
+  if (!verified && REQUIRE_AUTH) return json({ error: 'denied' }, 403);
+  const storeId = verified ? uid : await ipId(req);
   const printed = body?.printed === true;
 
   const apiKey = Deno.env.get('GEMINI_API_KEY');
@@ -153,6 +177,7 @@ Deno.serve(async (req) => {
       }
     }
   } catch (_) { /* استخدم الافتراضي */ }
+  if (!verified) perStore = Math.min(perStore, 10); // غير المُثبَت: حد أدنى لكل جهاز
   const { data: hit, error: hitErr } = await sb.rpc('ai_scan_hit2', { p_store: storeId, p_store_limit: perStore, p_global_limit: global, p_global_hours: hours });
   if (hitErr) return json({ error: 'usage_check_failed' }, 500);
   if (hit !== 'ok') return json({ error: hit, window: hours }, 429);

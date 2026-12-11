@@ -5,7 +5,7 @@ import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, Shopp
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
 import { submitReservation, lookupCustomerCode, setReservationsProxy } from '../utils/reservations';
 import { offerInfoFor } from '../utils/promotions';
-import { parseCheckerToken, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
+import { parseCheckerToken, checkerLevelCode, priceForLevel, stockLevelOf, STOCK_COLOR_DEFAULTS, CHECKER_LEVEL_LABELS } from '../utils/checkerLinks';
 
 interface ProductItem {
   id: string;
@@ -168,6 +168,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     } catch { return ''; }
   })();
   const priceLevel = parseCheckerToken(levelSource).level;
+  const levelKey = parseCheckerToken(levelSource).lk;
+  const [levelDenied, setLevelDenied] = useState(false);
   const rawTargetToken = IS_LAN ? 'store_lan' : (initialStoreId || parseCheckerToken(currentHashToken).token);
   const resolvedStoreId = decodeStoreToken(rawTargetToken);
   const [stockCfg, setStockCfg] = useState<StockConfig>(() => {
@@ -323,12 +325,12 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         const pr = await fetch(`${SUPABASE_URL}/functions/v1/checker-proxy`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-          body: JSON.stringify({ action: 'doc', store: cleanStore }),
+          body: JSON.stringify({ action: 'doc', store: cleanStore, ...(priceLevel !== 'retail' ? { level: checkerLevelCode(priceLevel), lk: levelKey } : {}) }),
         });
         if (pr.ok) {
           const pj = await pr.json();
           viaProxy = true;
-          if (pj?.ok && pj.data) { foundData = pj.data; foundDocId = String(pj.id || ''); }
+          if (pj?.ok && pj.data) { foundData = pj.data; foundDocId = String(pj.id || ''); setLevelDenied(pj.levelDenied === true); }
         }
       } catch (err) {
         console.warn('Error fetching store document via proxy:', err);
@@ -631,7 +633,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     setScannerActive(false);
   };
 
-  const levelDisabled = priceLevel !== 'retail' && !!stockCfg.levels && !stockCfg.levels[priceLevel];
+  const levelDisabled = priceLevel !== 'retail' && (levelDenied || (!!stockCfg.levels && !stockCfg.levels[priceLevel]));
 
   const priceOf = (p: ProductItem): number | null =>
     priceLevel === 'retail'
@@ -720,7 +722,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         <div className="w-full max-w-sm bg-[#0b1424] border border-slate-700 rounded-3xl p-8 shadow-2xl space-y-3">
           <h2 className="text-xl font-black">{storeName && storeName !== 'جاري التحميل...' ? storeName : 'فاحص أسعار المواد'}</h2>
           <div className="inline-block px-3 py-1 rounded-full bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold">غير مفعّل</div>
-          <p className="text-sm text-slate-300 leading-relaxed">رابط سعر {CHECKER_LEVEL_LABELS[priceLevel]} غير مفعّل لدى هذا المتجر.</p>
+          <p className="text-sm text-slate-300 leading-relaxed">{levelDenied ? `رابط سعر ${CHECKER_LEVEL_LABELS[priceLevel]} هذا قديم أو غير صالح. اطلب من المتجر رابطاً جديداً.` : `رابط سعر ${CHECKER_LEVEL_LABELS[priceLevel]} غير مفعّل لدى هذا المتجر.`}</p>
         </div>
       </div>
     );

@@ -1,7 +1,7 @@
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
 
 // تجزئة كلمة سر صاحب الحساب من جلسة الجهاز (نفس ما تستعمله بقية الدوال).
-function ownerPasswordHash(): string | undefined {
+export function ownerPasswordHash(): string | undefined {
   try {
     const s = JSON.parse(localStorage.getItem('active_client_session') || 'null');
     return typeof s?.passwordHash === 'string' && s.passwordHash.startsWith('pbkdf2$') ? s.passwordHash : undefined;

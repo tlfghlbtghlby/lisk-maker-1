@@ -90,7 +90,7 @@ import { loadLocalHeaderImage, saveLocalHeaderImage } from '../utils/localImageS
 import { collectImageBackup, restoreImageBackup, describeRestore } from '../utils/imageBackup';
 import { DuplicateProductsModal } from './DuplicateProductsModal';
 import { ActiveSessionsModal } from './ActiveSessionsModal';
-import { buildCheckerUrl, CHECKER_LEVEL_LABELS, STOCK_COLOR_DEFAULTS } from '../utils/checkerLinks';
+import { buildCheckerUrl, fetchLevelMacs, CHECKER_LEVEL_LABELS, STOCK_COLOR_DEFAULTS } from '../utils/checkerLinks';
 import ThemeCustomizer from './ThemeCustomizer';
 import ExpensesSettingsCard, { SupervisorLoginSettings } from './ExpensesSettingsCard';
 import NavLayoutSettings from './NavLayoutSettings';
@@ -192,11 +192,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
     }
   })();
   const customerPriceCheckerUrl = buildCheckerUrl('https://ckeckprice.vercel.app/', encodedStoreToken, 'retail');
+  // رموز روابط الجملة/الخاص تصدر من الخادم (تمنع تخمين الرابط)؛ إلى أن تصل لا يُعرض الرابط
+  const [levelMacs, setLevelMacs] = useState<Partial<Record<'wholesale' | 'superWholesale' | 'special', string>> | null>(null);
+  useEffect(() => { let off = false; void fetchLevelMacs(String(realStoreId)).then(m => { if (!off) setLevelMacs(m as any); }); return () => { off = true; }; }, [realStoreId]);
   const extraLinks = ([
     { level: 'wholesale' as const, enabled: !!settings.enableWholesale && priceTypeOn('wholesale') },
     { level: 'superWholesale' as const, enabled: !!settings.enableWholesale && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false },
     { level: 'special' as const, enabled: !!settings.enableWholesale && priceTypeOn('special') && settings.showSpecialPrice !== false },
-  ]).map(x => ({ ...x, url: buildCheckerUrl('https://ckeckprice.vercel.app/', encodedStoreToken, x.level) }));
+  ]).map(x => ({ ...x, url: buildCheckerUrl('https://ckeckprice.vercel.app/', encodedStoreToken, x.level, levelMacs?.[x.level] || '') }));
   const copyLevelLink = (level: string, url: string) => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url);

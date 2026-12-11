@@ -106,7 +106,7 @@ async function authStore(storeUid: string, secret: string): Promise<boolean> {
   if (!storeUid || !secret) return false;
   const { data } = await sb.from('tg_stores').select('secret_hash').eq('store_uid', storeUid).maybeSingle();
   if (!data) return false;
-  return data.secret_hash === (await sha256(secret));
+  return sameHash(String(data.secret_hash), await sha256(secret));
 }
 
 const kindOf = (k: unknown): 'store' | 'customer' | 'rep' | 'images' => (k === 'customer' ? 'customer' : k === 'rep' ? 'rep' : k === 'images' ? 'images' : 'store');
@@ -195,7 +195,7 @@ Deno.serve(async req => {
   // ويب هوك التليجرام
   const hookHeader = req.headers.get('x-telegram-bot-api-secret-token');
   if (hookHeader !== null) {
-    if (!WEBHOOK_SECRET || hookHeader !== WEBHOOK_SECRET) return json({ error: 'forbidden' }, 403);
+    if (!WEBHOOK_SECRET || !sameHash(hookHeader, WEBHOOK_SECRET)) return json({ error: 'forbidden' }, 403);
     try {
       await handleUpdate(await req.json());
     } catch (e) {
@@ -251,7 +251,7 @@ Deno.serve(async req => {
       if (!(await ownsStore(storeUid, String(body.passwordHash || '')))) return json({ error: 'forbidden' }, 403);
       const { error } = await sb.from('tg_stores').insert({ store_uid: storeUid, secret_hash: hash, store_name: body.storeName || null });
       if (error) return json({ error: 'store_insert_failed' }, 500);
-    } else if (existing.secret_hash !== hash) {
+    } else if (!sameHash(String(existing.secret_hash), hash)) {
       return json({ error: 'forbidden' }, 403);
     } else if (body.storeName) {
       await sb.from('tg_stores').update({ store_name: body.storeName }).eq('store_uid', storeUid);

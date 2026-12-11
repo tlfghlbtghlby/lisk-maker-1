@@ -1,5 +1,6 @@
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
 import { catalogLookup } from './productCatalog';
+import { ownerPasswordHash } from './sharedCert';
 
 export type LookupPreference = 'global' | 'community';
 
@@ -85,7 +86,7 @@ async function fetchFromWebSearch(code: string, storeId: string): Promise<{ name
     const res = await fetch(`${supabaseUrl}/functions/v1/barcode-web-lookup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey },
-      body: JSON.stringify({ barcode: code, storeId }),
+      body: JSON.stringify({ barcode: code, storeId, uid: storeId, passwordHash: ownerPasswordHash() }),
       signal: AbortSignal.timeout(30000),
     });
     if (!res.ok) return null;

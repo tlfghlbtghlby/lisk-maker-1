@@ -98,6 +98,7 @@ Deno.serve(async (req) => {
     let rec = await getUser(uid);
     if (!rec && uid === ADMIN_UID) rec = await getUser(LEGACY_ADMIN);
     if (!rec || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
+    if (rec.isActive === false) return json({ error: 'inactive' }, 403); // الحساب الموقوف لا يحصل على جلسة سحابة
 
     const cc = rec.cloud;
     const url = String(cc?.url || '').trim().replace(/\/+$/, '');

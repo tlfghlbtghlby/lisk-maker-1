@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
   try {
     const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', uid).maybeSingle();
     const rec = data ? (data as any).data : null;
-    if (!rec || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
+    if (!rec || rec.isActive === false || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
     if (!allow(uid, raw.length)) return json({ error: 'rate_limited' }, 429);
 
     const items: any[] = [];
