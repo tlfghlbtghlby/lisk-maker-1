@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { bytesToB64, gzipText } from '../utils/backupFile';
 import { archiveAllForBackup, archiveGetAll } from '../utils/invoiceArchive';
 import { runArchiveOld } from '../utils/archiveOld';
+import { approvedMonths } from '../utils/archivePolicy';
 
 /** النسخة اليومية المحلية (ويندوز/Electron): الإعداد خاص بكل جهاز ولا يُزامَن. */
 interface LocalBk { enabled: boolean; dir: string; hour: number; keep: number; lastDate?: string }
@@ -42,7 +43,7 @@ function useLocalBackup() {
       const r = await api().saveLocalBackup({ dir: c.dir, filename, dataB64: b64, keep: c.keep });
       if (!r?.success) return { ok: false, text: 'تعذر الحفظ في المجلد (' + (r?.error || '؟') + '). تأكد أن المجلد موجود وقابل للكتابة.' };
       if (scheduled) save({ lastDate: date });
-      const extra = await runArchiveOld(appRef.current, Number((appRef.current.settings as any)?.archiveMonths) || 0).catch(() => '');
+      const extra = await runArchiveOld(appRef.current, await approvedMonths()).catch(() => '');
       return { ok: true, text: `حُفظت النسخة: ${r.path} (${(r.size / 1024).toFixed(0)} KB)${r.removed ? ` · حُذفت ${r.removed} نسخة أقدم` : ''}${extra}` };
     } catch (e: any) {
       return { ok: false, text: 'تعذر إنشاء النسخة: ' + (e?.message || '') };

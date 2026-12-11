@@ -5,6 +5,7 @@ import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, tgDocument } from '..
 import { bytesToB64, gzipText } from '../utils/backupFile';
 import { archiveAllForBackup, archiveCount, archiveGetAll } from '../utils/invoiceArchive';
 import { runArchiveOld } from '../utils/archiveOld';
+import { approvedMonths } from '../utils/archivePolicy';
 
 export const DEFAULT_BACKUP: TelegramBackupSettings = {
   enabled: false,
@@ -64,7 +65,7 @@ export function useTelegramBackup() {
       if (!r?.sent) {
         return { ok: false, text: r?.linked ? 'تعذر إرسال الملف إلى تيليجرام.' : 'لا توجد محادثة تليجرام مرتبطة بالمتجر. اربط البوت أولاً.' };
       }
-      const months = Number((appRef.current.settings as any)?.archiveMonths) || (cur.bk.archiveOld ? 6 : 0);
+      const months = await approvedMonths();
       const extra = await runArchiveOld(appRef.current, months).catch(() => '');
       if (scheduled) saveBackup({ lastDate: date });
       return { ok: true, text: `وصلت النسخة (${filename})${extra}` };

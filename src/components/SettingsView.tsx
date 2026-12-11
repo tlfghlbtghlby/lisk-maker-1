@@ -81,6 +81,7 @@ import { DeviceNamesCard } from './DeviceNamesCard';
 import { BranchesSettingsCard } from './BranchesSettingsCard';
 import { BranchCatalogCard } from './BranchCatalogCard';
 import { BranchCopyOutCard } from './BranchCopyOutCard';
+import { ArchiveRetentionCard } from './ArchiveRetentionCard';
 import { WipeProductsModal } from './WipeProductsModal';
 import { ModernInvoiceHeader } from './ModernInvoiceHeader';
 import { resizeImageFile } from '../utils/imageResize';
@@ -2781,14 +2782,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 </div>
               </button>
 
-              <div className="col-span-full p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2" data-testid="archive-retention">
-                <h4 className="text-xs font-black text-slate-900 dark:text-white">🗄 إخراج السجلات القديمة من السحابة</h4>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">بعد نجاح نسخة احتياطية (تليجرام أو المجلد اليومي) تُخرَج السجلات الأقدم من المدة المختارة من سحابة المحل لتخفيف الزحام: الفواتير، السندات، الشفتات، عروض الخصم المنتهية، وحركات المواد. تبقى محفوظة على هذا الجهاز وفي ملفات النسخ الاحتياطية، وتستطيع تصفحها أو استعادتها من الزر أعلاه. لا تُخرَج الفواتير والسندات التي بقي عليها دين.</p>
-                <select value={Number((settings as any).archiveMonths) || 0} onChange={(e) => updateSettings({ archiveMonths: Number(e.target.value) } as any)} className="px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" data-testid="archive-months">
-                  <option value={0}>معطّل (تبقى كلها في السحابة)</option>
-                  {[3, 6, 9, 12].map((m) => <option key={m} value={m}>أقدم من {m === 12 ? 'سنة' : `${m} أشهر`}</option>)}
-                </select>
-              </div>
+              <ArchiveRetentionCard />
 
               <div className="col-span-full"><LocalBackupSection /></div>
 
