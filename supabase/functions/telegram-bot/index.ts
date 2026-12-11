@@ -7,6 +7,7 @@
 //   status    : عدد المحادثات المرتبطة
 //   notify    : إرسال رسالة للمتجر و/أو للزبون
 //   unlink    : فك الربط
+//   summary_sync / summary_run : ملخص نهاية اليوم (المتجر يرفع آخر نسخة، وpg_cron يرسلها في الوقت المحدد)
 //   document  : إرسال ملف (نسخة احتياطية مضغوطة base64) إلى محادثات المتجر
 // وبالإضافة لذلك تستقبل ويب هوك التليجرام (رسائل المستخدمين للبوت).
 
@@ -216,6 +217,25 @@ Deno.serve(async req => {
     return json({ ok: Boolean(me.ok), username: me.result?.username || null });
   }
 
+  // ملخص نهاية اليوم: يستدعيه pg_cron كل 10 دقائق (مفتاح cron_key من tg_config) ويرسل لكل متجر حان وقته
+  if (action === 'summary_run') {
+    const { data: ck } = await sb.from('tg_config').select('value').eq('key', 'cron_key').maybeSingle();
+    const given = req.headers.get('x-cron-key') || '';
+    if (!ck?.value || !sameHash(String(ck.value), given)) return json({ error: 'forbidden' }, 403);
+    const { data: rows } = await sb.from('tg_summary').select('*').eq('enabled', true).not('body', 'is', null).limit(500);
+    let sentStores = 0;
+    for (const r of rows || []) {
+      const loc = new Date(Date.now() + (Number(r.tz) || 0) * 60000);
+      const localDay = loc.toISOString().slice(0, 10);
+      if (r.sent_day === localDay || r.day !== localDay || loc.getUTCHours() < Number(r.hour)) continue;
+      const { data: chats } = await sb.from('tg_chats').select('chat_id').eq('store_uid', r.store_uid).eq('kind', 'store');
+      let sent = 0;
+      for (const c of chats || []) if (await sendTo(Number(c.chat_id), String(r.body))) sent++;
+      if (sent > 0) { await sb.from('tg_summary').update({ sent_day: localDay }).eq('store_uid', r.store_uid); sentStores++; }
+    }
+    return json({ ok: true, sentStores });
+  }
+
   const storeUid = String(body?.storeUid || '');
   const secret = String(body?.secret || '');
 
@@ -254,6 +274,22 @@ Deno.serve(async req => {
   }
 
   if (!(await authStore(storeUid, secret))) return json({ error: 'forbidden' }, 403);
+
+  if (action === 'summary_sync') {
+    const day = String(body.day || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: 'bad_request' }, 400);
+    const { error } = await sb.from('tg_summary').upsert({
+      store_uid: storeUid,
+      enabled: body.enabled === true,
+      hour: Math.min(23, Math.max(0, Number(body.hour) || 0)),
+      tz: Math.min(840, Math.max(-720, Number(body.tz) || 0)),
+      day,
+      body: String(body.text || '').slice(0, 3800),
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'store_uid' });
+    if (error) return json({ error: 'sync_failed' }, 500);
+    return json({ ok: true });
+  }
 
   if (action === 'status') {
     const kind = kindOf(body.kind);

@@ -260,7 +260,7 @@ export const TelegramSettingsCard: React.FC = () => {
 
       <div className="bg-sky-50/60 dark:bg-[#070e1b] border border-sky-200 dark:border-slate-700 rounded-xl p-4 space-y-3" data-testid="tg-summary">
         <h4 className="text-xs font-black text-slate-900 dark:text-white">📊 ملخص نهاية اليوم</h4>
-        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">رسالة واحدة تصلك كل يوم بعد الساعة التي تحددها، تُرسَل ما دام البرنامج مفتوحاً على جهاز المحل. اختر ما يدخل فيها.</p>
+        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">رسالة واحدة تصلك كل يوم بعد الساعة التي تحددها حتى والبرنامج مغلق (تُحدَّث بياناتها كلما فُتح البرنامج وتمت حركة). اختر ما يدخل فيها.</p>
         <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
           <input type="checkbox" checked={!!sm.enabled} onChange={(e) => saveSum({ enabled: e.target.checked })} className="w-4 h-4" /> إرسال ملخص يومي
         </label>
