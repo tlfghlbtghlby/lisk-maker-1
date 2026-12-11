@@ -32,10 +32,25 @@ object LocalImages {
         cache.remove(id)
     }
 
+    /** يقرأ الصورة بحجم مصغّر (الصور الكاملة من الكاميرا قد تستهلك الذاكرة فيُغلق التطبيق). */
+    private fun decodeSmall(open: () -> java.io.InputStream?): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open()?.use { BitmapFactory.decodeStream(it, null, o) }
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / sample > 1200) sample *= 2
+        return open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+    }
+
     fun saveFromUri(ctx: Context, id: String, uri: Uri): Boolean = try {
-        val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        val bmp = decodeSmall { ctx.contentResolver.openInputStream(uri) }
         if (bmp != null) { save(ctx, id, bmp); true } else false
-    } catch (e: Exception) { false }
+    } catch (e: Throwable) { false }
+
+    fun saveFromFile(ctx: Context, id: String, f: File): Boolean = try {
+        val bmp = decodeSmall { f.inputStream() }
+        f.delete()
+        if (bmp != null) { save(ctx, id, bmp); true } else false
+    } catch (e: Throwable) { false }
 
     fun delete(ctx: Context, id: String) { file(ctx, id).delete(); cache.remove(id) }
     fun count(ctx: Context) = dir(ctx).listFiles()?.size ?: 0

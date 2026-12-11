@@ -1,6 +1,7 @@
 package com.mufakir.nativeapp
 
 import android.Manifest
+import java.io.File
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -175,17 +176,27 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
     val scope = rememberCoroutineScope()
     fun pushCloud() { scope.launch { R2Upload.upload(ctx, session, p.id)?.let { note = it } } }
 
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { b: Bitmap? ->
-        if (b != null) { LocalImages.save(ctx, p.id, b); onChanged(); note = "تم حفظ الصورة."; pushCloud() }
+    val camFile = remember { File(File(ctx.cacheDir, "cam").apply { mkdirs() }, "p.jpg") }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok: Boolean ->
+        if (ok) { if (LocalImages.saveFromFile(ctx, p.id, camFile)) { onChanged(); note = "تم حفظ الصورة."; pushCloud() } else note = "تعذر قراءة الصورة." }
+    }
+    fun openCamera() {
+        try { camera.launch(androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile)) }
+        catch (e: Throwable) { note = "تعذر فتح الكاميرا على هذا الجهاز." }
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) { try { camera.launch(null) } catch (e: Exception) { note = "تعذر فتح الكاميرا على هذا الجهاز." } } else note = "لا يمكن استخدام الكاميرا بدون إذن."
+        if (ok) openCamera() else note = "لا يمكن استخدام الكاميرا بدون إذن."
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u: Uri? ->
         if (u != null) {
             if (LocalImages.saveFromUri(ctx, p.id, u)) { onChanged(); note = "تم حفظ الصورة."; pushCloud() } else note = "تعذر قراءة الصورة."
         }
     }
+    fun openGallery() { try { gallery.launch("image/*") } catch (e: Throwable) { note = "تعذر فتح المعرض على هذا الجهاز." } }
+    val mediaPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) openGallery() else note = "لا يمكن فتح المعرض بدون إذن الوصول إلى الصور."
+    }
+    val mediaName = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -198,10 +209,13 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
-                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { try { camera.launch(null) } catch (e: Exception) { note = "تعذر فتح الكاميرا على هذا الجهاز." } }
+                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
                         else perm.launch(Manifest.permission.CAMERA)
                     }) { Icon(Icons.Filled.CameraAlt, null); Spacer(Modifier.size(6.dp)); Text("التقاط") }
-                    TextButton(onClick = { try { gallery.launch("image/*") } catch (e: Exception) { note = "تعذر فتح المعرض على هذا الجهاز." } }) { Icon(Icons.Filled.Image, null); Spacer(Modifier.size(6.dp)); Text("من المعرض") }
+                    TextButton(onClick = {
+                        if (ContextCompat.checkSelfPermission(ctx, mediaName) == PackageManager.PERMISSION_GRANTED) openGallery()
+                        else mediaPerm.launch(mediaName)
+                    }) { Icon(Icons.Filled.Image, null); Spacer(Modifier.size(6.dp)); Text("من المعرض") }
                 }
                 if (LocalImages.has(ctx, p.id)) TextButton(onClick = { LocalImages.delete(ctx, p.id); onChanged() }) { Text("حذف الصورة", color = cs.error) }
                 Spacer(Modifier.height(6.dp))
