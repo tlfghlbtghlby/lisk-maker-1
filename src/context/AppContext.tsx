@@ -4354,7 +4354,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!currentUser?.uid) return;
     checkAndBeat();
-    const t = setInterval(checkAndBeat, 20000);
+    // كل دقيقة بدل 20 ثانية (كل نبضة = طلبان للسيرفر)، وتتوقف والتبويب مخفي؛ تعود فوراً عند ظهوره
+    const t = setInterval(() => { if (document.visibilityState !== 'hidden') void checkAndBeat(); }, 60000);
     const onVis = () => { if (document.visibilityState === 'visible') checkAndBeat(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };

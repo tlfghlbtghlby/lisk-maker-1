@@ -44,6 +44,8 @@ async function call(op: string, extra: Record<string, unknown> = {}, self = fals
 /** الفروع المربوطة + أسماء الفروع التي فُكَّ ربطها تلقائياً (تغيّرت كلمة سرها أو حُذفت). */
 export const listBranchesFull = async (): Promise<{ branches: Branch[]; removed: string[] }> => {
   const j = await call('list');
+  // علامة محلية: لا نستطلع صندوق الفروع (طلبات سيرفر) إلا لمن لديه فروع فعلاً
+  try { localStorage.setItem('mufakir_has_branches', (j.branches || []).length ? '1' : '0'); } catch { /* ignore */ }
   return { branches: j.branches || [], removed: j.removed || [] };
 };
 export const listBranches = async (): Promise<Branch[]> => (await listBranchesFull()).branches;

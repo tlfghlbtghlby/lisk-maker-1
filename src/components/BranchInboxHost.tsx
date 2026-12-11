@@ -36,6 +36,7 @@ export const BranchInboxHost: React.FC = () => {
 
   const poll = useCallback(async () => {
     if (working.current || !uid || isAdmin) return;
+    try { if (localStorage.getItem('mufakir_has_branches') !== '1') return; } catch { return; }
     working.current = true;
     try {
       const inbox = await inboxList();
@@ -53,7 +54,7 @@ export const BranchInboxHost: React.FC = () => {
     } catch { /* لا اتصال/لا فروع */ } finally { working.current = false; }
   }, [uid, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (!uid || isAdmin) return; const f = setTimeout(poll, 10_000); const t = setInterval(poll, 120_000); return () => { clearTimeout(f); clearInterval(t); }; }, [uid, isAdmin, poll]);
+  useEffect(() => { if (!uid || isAdmin) return; const f = setTimeout(poll, 10_000); const t = setInterval(poll, 300_000); return () => { clearTimeout(f); clearInterval(t); }; }, [uid, isAdmin, poll]);
 
   const allowSave = () => { (window as any).__brApproveUntil = Date.now() + 20000; };
   const accept = async (r: BranchRequest) => {
