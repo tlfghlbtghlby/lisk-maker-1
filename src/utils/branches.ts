@@ -11,9 +11,15 @@ export interface Branch {
   cloud: { url: string; anonKey: string; enabled: boolean; delta?: boolean } | null;
 }
 
+function ownerSession(): any {
+  try { const p = JSON.parse(localStorage.getItem('parent_client_session') || 'null'); if (p?.uid) return p; } catch { /* ignore */ }
+  return getActiveLocalSession();
+}
+
 /** يستدعي دالة branch-link بهوية المالك من جلسة الجهاز. يرمي Error برسالة عربية عند الفشل. */
 async function call(op: 'list' | 'add' | 'remove' | 'auth' | 'enter', extra: Record<string, unknown> = {}): Promise<any> {
-  const s: any = getActiveLocalSession();
+  // داخل فرع: الهوية هي هوية المالك (الحساب الرئيسي المحفوظ عند الدخول) وليست جلسة الفرع
+  const s: any = ownerSession();
   if (!s?.uid || typeof s.passwordHash !== 'string') throw new Error('سجّل الدخول أولاً.');
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 20000);

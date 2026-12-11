@@ -78,6 +78,7 @@ import { InvoiceArchiveModal } from './InvoiceArchiveModal';
 import { AuditLogCard } from './AuditLogCard';
 import { DeviceNamesCard } from './DeviceNamesCard';
 import { BranchesSettingsCard } from './BranchesSettingsCard';
+import { BranchCatalogCard } from './BranchCatalogCard';
 import { WipeProductsModal } from './WipeProductsModal';
 import { ModernInvoiceHeader } from './ModernInvoiceHeader';
 import { resizeImageFile } from '../utils/imageResize';
@@ -2877,6 +2878,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
       {sec('security') && sessionRole === 'admin' && <AuditLogCard />}
       {sec('branches') && sessionRole === 'admin' && <BranchesSettingsCard />}
+      {sec('branches') && sessionRole === 'admin' && <BranchCatalogCard />}
       {sec('sessions') && <SupervisorLoginSettings />}
 
       {/* إدارة الجلسات والصلاحيات (المشرفين، الشفتات، الأجهزة، والصلاحيات مع canViewCostPrice) */}
