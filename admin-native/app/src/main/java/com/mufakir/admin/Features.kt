@@ -23,6 +23,7 @@ val FEATURES = listOf(
     Feat("enableAccounting", "خانة المحاسبة"),
     Feat("enableStaff", "الموظفون وحضورهم"),
     Feat("enableCheckerPlus", "قارئ الأسعار المتقدم", false),
+    Feat("enableImageAutoLoad", "تنزيل صور القارئ تلقائياً (بدل الضغط)", false),
 )
 
 object Dates {
