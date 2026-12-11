@@ -26,17 +26,22 @@ export const addCopied = (c: Omit<CopiedList, 'id' | 'at'>): CopiedList => {
 };
 export const removeCopied = (id: string) => save(loadCopied().filter((x) => x.id !== id));
 
-/** يطابق أسطر القائمة المنسوخة بمواد هذا المحل: بالباركود (غير الداخلي ذي 16 رقماً) ثم بالاسم. */
-export function buildCartItems(lines: CopiedLine[], products: Product[], priceType: PriceType): { items: InvoiceItem[]; missing: string[] } {
+/** مطابق المواد: بالباركود (غير الداخلي ذي 16 رقماً) ثم بالاسم. */
+export function productMatcher(products: Product[]): (code: string, name: string) => Product | undefined {
   const byCode = new Map<string, Product>(); const byName = new Map<string, Product>();
   for (const p of products) {
     for (const c of [p.code, ...(p.extraCodes || [])]) { const k = String(c ?? '').trim(); if (k && k.length !== INTERNAL_BARCODE_LENGTH && !byCode.has(k)) byCode.set(k, p); }
     const n = normAr(p.name || ''); if (n && !byName.has(n)) byName.set(n, p);
   }
+  return (code, name) => { const k = (code || '').trim(); return (k && k.length !== INTERNAL_BARCODE_LENGTH ? byCode.get(k) : undefined) || byName.get(normAr(name || '')); };
+}
+
+/** يطابق أسطر القائمة المنسوخة بمواد هذا المحل. */
+export function buildCartItems(lines: CopiedLine[], products: Product[], priceType: PriceType): { items: InvoiceItem[]; missing: string[] } {
+  const find = productMatcher(products);
   const items: InvoiceItem[] = []; const missing: string[] = [];
   for (const l of lines) {
-    const k = l.code.trim();
-    const p = (k && k.length !== INTERNAL_BARCODE_LENGTH ? byCode.get(k) : undefined) || byName.get(normAr(l.name));
+    const p = find(l.code, l.name);
     if (!p || !(l.qty > 0)) { missing.push(l.name || l.code); continue; }
     const weighted = !!(p.isWeighted || p.unit === 'كغم' || p.unit === 'كيلو');
     const price = getPiecePrice(p, priceType);

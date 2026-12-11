@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { listBranchesFull, unlinkNotice, type Branch } from '../utils/branches';
+import { BranchTransferModal } from './BranchTransferModal';
 import { BranchLedger } from './BranchLedger';
 import { fetchBranchSummary, loadPeriod, savePeriod, PERIOD_LABELS, type Period, type PeriodKey, type Summary } from '../utils/branchSummary';
 
@@ -18,6 +19,7 @@ export const BranchesView: React.FC = () => {
   const [msg, setMsg] = useState('');
   const [opening, setOpening] = useState('');
   const press = useRef<any>(null);
+  const [transfer, setTransfer] = useState(false);
 
   const load = useCallback(async (b: Branch, p: Period) => {
     if (!b.isActive || b.expired || !b.cloud) { setCards((c) => ({ ...c, [b.uid]: { err: !b.isActive ? 'الحساب معطّل' : b.expired ? 'الاشتراك منتهٍ' : 'بلا سحابة خاصة' } })); return; }
@@ -60,6 +62,8 @@ export const BranchesView: React.FC = () => {
         <h2 className="text-lg font-black text-slate-900 dark:text-white">الفروع والمخازن</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">اضغط على فرع لفتحه كاملاً. كليك يمين (أو ضغطة طويلة) لتحديد فترة الأرقام، وتبقى محفوظة.</p>
       </div>
+      <div><button type="button" onClick={() => setTransfer(true)} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-700 text-white cursor-pointer" data-testid="open-transfer">🚚 نقل مخزون</button></div>
+      {transfer && <BranchTransferModal onClose={() => setTransfer(false)} />}
       {msg && <div className="text-xs p-2 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-100" role="alert">{msg}</div>}
       {rows === null && <div className="text-sm text-slate-500">جاري التحميل…</div>}
       {rows?.length === 0 && <div className="text-sm text-slate-500">لا توجد فروع مربوطة. اربط فرعاً من الإعدادات ← الفروع والمخازن.</div>}

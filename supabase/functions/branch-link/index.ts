@@ -145,6 +145,62 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    // ===== طلبات بين الفروع (صندوق وارد): المُرسِل يكتب الطلب، والمستلم ينفّذه في بياناته عند فتح برنامجه (سحب لا دفع).
+    // الأنواع: transfer (نقل مخزون) و debt_payment (تسديد دين زبون عند فرع آخر؛ يُسجَّل قيد داخلي «المستلم للمال يدين لصاحب الدين»).
+    if (op === 'req_add') {
+      const parties = new Set([uid, ...links.map((l) => l.uid)]);
+      const type = String(body?.type || '');
+      const from = String(body?.from || ''), to = String(body?.to || '');
+      if (!['transfer', 'debt_payment'].includes(type) || !parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_request', message: 'طلب غير صحيح.' }, 400);
+      const payload = body?.payload;
+      if (!payload || typeof payload !== 'object' || JSON.stringify(payload).length > 120_000) return json({ error: 'bad_payload', message: 'بيانات الطلب غير صحيحة أو كبيرة جداً.' }, 400);
+      if (type === 'transfer' && (!Array.isArray(payload.lines) || !payload.lines.length || payload.lines.length > 500)) return json({ error: 'bad_payload', message: 'قائمة المواد غير صحيحة.' }, 400);
+      const amount = Number(payload.amount);
+      if (type === 'debt_payment' && (!Number.isFinite(amount) || amount <= 0 || amount > 1e12)) return json({ error: 'bad_amount', message: 'المبلغ غير صحيح.' }, 400);
+      const at = new Date().toISOString();
+      const id = `${uid}__${at}__${crypto.randomUUID().slice(0, 8)}`;
+      await sb.from('documents').upsert({ collection: 'branch_requests', id, data: { owner: uid, type, from, to, payload, status: 'pending', at }, updated_at: at }, { onConflict: 'collection,id' });
+      if (type === 'debt_payment') {
+        const lid = `${uid}__${at}__${crypto.randomUUID().slice(0, 8)}`;
+        await sb.from('documents').upsert({ collection: 'branch_ledger', id: lid, data: { from, to, amount, note: 'تسديد دين زبون مستلم نيابةً: ' + String(payload.customerName || '').slice(0, 80), at, voided: false, reqId: id }, updated_at: at }, { onConflict: 'collection,id' });
+      }
+      await audit(uid, to, 'req_' + type);
+      return json({ ok: true, id });
+    }
+    if (op === 'req_list') {
+      const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_requests').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: false }).limit(200);
+      if (error) return json({ error: 'db' }, 500);
+      return json({ ok: true, requests: (data || []).filter((r: any) => String(r.id).startsWith(uid + '__')).map((r: any) => ({ id: r.id, ...r.data })) });
+    }
+    // وارد المحل الحالي (أي حساب بهويته هو): طلبات pending موجّهة له من مالك ما يزال رابطه قائماً
+    if (op === 'inbox') {
+      const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_requests').eq('data->>to', uid).eq('data->>status', 'pending').limit(50);
+      if (error) return json({ error: 'db' }, 500);
+      const out: any[] = [];
+      const cache = new Map<string, boolean>();
+      for (const r of data || []) {
+        const o = String((r as any).data?.owner || '');
+        if (!cache.has(o)) cache.set(o, o === uid || (await getLinks(o)).some((l) => l.uid === uid));
+        if (cache.get(o)) out.push({ id: (r as any).id, ...(r as any).data });
+      }
+      return json({ ok: true, requests: out });
+    }
+    // استلام الطلب (ذرّي): ينجح لمرة واحدة فقط، فلا يُنفَّذ طلب مرتين حتى لو فتح حسابان في آن واحد
+    if (op === 'req_claim' || op === 'req_finish') {
+      const id = String(body?.id || '');
+      const { data: row } = await sb.from('documents').select('data').eq('collection', 'branch_requests').eq('id', id).maybeSingle();
+      const d: any = (row as any)?.data;
+      if (!d || d.to !== uid) return json({ error: 'not_found' }, 404);
+      if (op === 'req_claim') {
+        const { data: upd } = await sb.from('documents').update({ data: { ...d, status: 'claimed', claimedAt: new Date().toISOString() }, updated_at: new Date().toISOString() }).eq('collection', 'branch_requests').eq('id', id).eq('data->>status', 'pending').select('id');
+        return json({ ok: true, claimed: !!(upd && upd.length), request: upd && upd.length ? d : null });
+      }
+      if (d.status !== 'claimed') return json({ error: 'bad_state' }, 409);
+      const st = body?.status === 'rejected' ? 'rejected' : 'done';
+      await sb.from('documents').upsert({ collection: 'branch_requests', id, data: { ...d, status: st, result: String(body?.result || '').slice(0, 300), doneAt: new Date().toISOString() }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
+      return json({ ok: true });
+    }
+
     const buid = String(body?.branchUid || '').slice(0, 120);
     const link = links.find((l) => l.uid === buid);
     if (!link) return json({ error: 'not_linked', message: 'هذا الفرع غير مربوط بحسابك.' }, 404);

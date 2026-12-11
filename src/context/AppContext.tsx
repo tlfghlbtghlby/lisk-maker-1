@@ -215,7 +215,7 @@ interface AppContextType {
     opts?: { grantId?: string; consume?: boolean }
   ) => { success: boolean; error?: string; refund: number; debtReduction: number; cashRefund: number };
   applyBulkPriceAdjustment: (percentage: number, priceTargets: { retail: boolean; wholesale: boolean; cost: boolean }, roundToHundreds?: boolean) => Promise<{ updatedCount: number }>;
-  recordPayment: (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[]; employee?: string }) => PaymentRecord;
+  recordPayment: (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[]; employee?: string; viaBranch?: string }) => PaymentRecord;
   /** تسديد عدة قوائم لزبون برقم القائمة والمبلغ لكل واحدة (يُنقص دين الزبون ويُحدّث متبقي كل قائمة) */
   payInvoices: (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string, employee?: string) => { success: boolean; error?: string; payment?: PaymentRecord };
   /** إضافة دين بمبلغ محدد على زبون (يزيد رصيده ويُسجَّل في كشف حسابه) */
@@ -3299,7 +3299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const applyBulkPriceAdjustment = async () => ({ updatedCount: 0 });
 
-  const recordPayment = (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[]; employee?: string }): PaymentRecord => {
+  const recordPayment = (customerId: string, amount: number, notes?: string, opts?: { allocations?: PaymentAllocation[]; employee?: string; viaBranch?: string }): PaymentRecord => {
     const newId = 'pay_' + Date.now();
     const cust = customers.find(c => c.id === customerId);
     const paid = Math.max(0, Number(amount) || 0);
@@ -3313,6 +3313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       receiptNumber: `REC-${Date.now()}`,
       ...(opts?.allocations?.length ? { allocations: opts.allocations } : {}),
       ...(opts?.employee?.trim() ? { employee: opts.employee.trim().slice(0, 80) } : {}),
+      ...(opts?.viaBranch ? { viaBranch: String(opts.viaBranch).slice(0, 80) } : {}),
     };
     const updatedPayments = [p, ...payments];
     setPayments(updatedPayments);
@@ -3779,7 +3780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const sEnd = shift.endTime ? new Date(shift.endTime).getTime() : Date.now();
     let debtCollected = 0;
     (payments || []).forEach(pm => {
-      if (pm.voided) return;
+      if (pm.voided || (pm as any).viaBranch) return; // المستلَم في فرع آخر لا يدخل درج هذا الشفت
       const t = new Date(pm.date).getTime();
       if (t >= sStart && t <= sEnd) debtCollected += Number(pm.amount) || 0;
     });

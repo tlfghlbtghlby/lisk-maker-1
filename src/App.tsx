@@ -1,3 +1,4 @@
+import { BranchInboxHost } from './components/BranchInboxHost';
 import { ListCopyHost } from './components/ListCopyHost';
 import { BranchBanner } from './components/BranchBanner';
 import { BranchesView } from './components/BranchesView';
@@ -395,6 +396,7 @@ const MainContent: React.FC = () => {
       {/* 1. الشريط الأسود العلوي (يختفي تماماً في أي نافذة منفصلة لأي خانة) */}
       {!isStandaloneWindow && <BranchBanner />}
       {!isStandaloneWindow && <ListCopyHost />}
+      {!isStandaloneWindow && <BranchInboxHost />}
       {!isStandaloneWindow && (
         <Header onOpenAuth={() => setIsGuest(false)} compact={modern && activeTab !== 'home'} />
       )}

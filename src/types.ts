@@ -568,6 +568,8 @@ export interface PaymentRecord {
   allocations?: PaymentAllocation[];
   /** اسم الموظف الذي استلم التسديد */
   employee?: string;
+  /** استُلم المبلغ نقداً في فرع آخر (لا يدخل درج هذا المحل) */
+  viaBranch?: string;
 }
 
 export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; amount: number }

@@ -17,9 +17,9 @@ function ownerSession(): any {
 }
 
 /** يستدعي دالة branch-link بهوية المالك من جلسة الجهاز. يرمي Error برسالة عربية عند الفشل. */
-async function call(op: 'list' | 'add' | 'remove' | 'auth' | 'enter' | 'ledger_list' | 'ledger_add' | 'ledger_void', extra: Record<string, unknown> = {}): Promise<any> {
+async function call(op: string, extra: Record<string, unknown> = {}, self = false): Promise<any> {
   // داخل فرع: الهوية هي هوية المالك (الحساب الرئيسي المحفوظ عند الدخول) وليست جلسة الفرع
-  const s: any = ownerSession();
+  const s: any = self ? getActiveLocalSession() : ownerSession(); // self: وارد المحل الحالي بهويته هو
   if (!s?.uid || typeof s.passwordHash !== 'string') throw new Error('سجّل الدخول أولاً.');
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 20000);
@@ -81,3 +81,12 @@ export function netBalances(entries: LedgerEntry[]): { a: string; b: string; net
   }
   return [...m].map(([k, net]) => { const [a, b] = k.split('|'); return { a, b, net }; }).filter((x) => Math.abs(x.net) > 1e-9);
 }
+
+// ===== طلبات بين الفروع (نقل مخزون / تسديد دين فرع آخر) =====
+export interface BranchRequest { id: string; owner: string; type: 'transfer' | 'debt_payment'; from: string; to: string; payload: any; status: 'pending' | 'claimed' | 'done' | 'rejected'; at: string; result?: string }
+export const reqAdd = async (type: BranchRequest['type'], from: string, to: string, payload: any): Promise<string> => (await call('req_add', { type, from, to, payload })).id;
+export const reqList = async (): Promise<BranchRequest[]> => (await call('req_list')).requests || [];
+export const inboxList = async (): Promise<BranchRequest[]> => (await call('inbox', {}, true)).requests || [];
+/** يستلم الطلب ذرّياً: يرجع الطلب لمرة واحدة فقط (null إن سبقك أحد). */
+export const reqClaim = async (id: string): Promise<BranchRequest | null> => (await call('req_claim', { id }, true)).request || null;
+export const reqFinish = async (id: string, status: 'done' | 'rejected', result = ''): Promise<void> => { await call('req_finish', { id, status, result }, true); };
