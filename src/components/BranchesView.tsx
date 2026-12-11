@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { listBranchesFull, unlinkNotice, type Branch } from '../utils/branches';
+import { BranchLedger } from './BranchLedger';
 import { fetchBranchSummary, loadPeriod, savePeriod, PERIOD_LABELS, type Period, type PeriodKey, type Summary } from '../utils/branchSummary';
 
 const money = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -98,6 +99,8 @@ export const BranchesView: React.FC = () => {
           );
         })}
       </div>
+
+      {(settings as any)?.showInternalAccounts === true && rows && rows.length > 0 && <BranchLedger branches={rows} cur={cur} />}
 
       {menu && menuB && menuP && (
         <div className="fixed z-50 w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1728] shadow-lg p-1.5 text-xs" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()} data-testid="branch-period-menu">

@@ -17,7 +17,7 @@ function ownerSession(): any {
 }
 
 /** يستدعي دالة branch-link بهوية المالك من جلسة الجهاز. يرمي Error برسالة عربية عند الفشل. */
-async function call(op: 'list' | 'add' | 'remove' | 'auth' | 'enter', extra: Record<string, unknown> = {}): Promise<any> {
+async function call(op: 'list' | 'add' | 'remove' | 'auth' | 'enter' | 'ledger_list' | 'ledger_add' | 'ledger_void', extra: Record<string, unknown> = {}): Promise<any> {
   // داخل فرع: الهوية هي هوية المالك (الحساب الرئيسي المحفوظ عند الدخول) وليست جلسة الفرع
   const s: any = ownerSession();
   if (!s?.uid || typeof s.passwordHash !== 'string') throw new Error('سجّل الدخول أولاً.');
@@ -61,3 +61,23 @@ export const branchCloudSession = async (branchUid: string): Promise<{ access_to
   const j = await call('auth', { branchUid });
   return { access_token: j.session.access_token, cloud: j.cloud };
 };
+
+export const ownerUid = (): string => String(ownerSession()?.uid || '');
+
+// ===== الحسابات الداخلية: قيد «from يدين لـ to» =====
+export interface LedgerEntry { id: string; from: string; to: string; amount: number; note: string; at: string; voided: boolean }
+export const ledgerList = async (): Promise<LedgerEntry[]> => (await call('ledger_list')).entries || [];
+export const ledgerAdd = async (from: string, to: string, amount: number, note: string): Promise<void> => { await call('ledger_add', { from, to, amount, note }); };
+export const ledgerVoid = async (id: string): Promise<void> => { await call('ledger_void', { id }); };
+
+/** الرصيد الصافي لكل زوج: موجب = a يدين لـ b. المفتاح `a|b` بترتيب أبجدي، القيود الملغاة تُتجاهل. */
+export function netBalances(entries: LedgerEntry[]): { a: string; b: string; net: number }[] {
+  const m = new Map<string, number>();
+  for (const e of entries) {
+    if (e.voided || !(e.amount > 0)) continue;
+    const [a, b] = e.from < e.to ? [e.from, e.to] : [e.to, e.from];
+    const k = `${a}|${b}`;
+    m.set(k, (m.get(k) || 0) + (e.from === a ? e.amount : -e.amount));
+  }
+  return [...m].map(([k, net]) => { const [a, b] = k.split('|'); return { a, b, net }; }).filter((x) => Math.abs(x.net) > 1e-9);
+}

@@ -51,6 +51,10 @@ export const BranchesSettingsCard: React.FC = () => {
         <input type="checkbox" checked={(settings as any).showBranchesTab === true} onChange={(e) => updateSettings({ showBranchesTab: e.target.checked } as any)} data-testid="branches-show-tab" />
         إظهار خانة «الفروع والمخازن» بجانب نقطة البيع
       </label>
+      <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+        <input type="checkbox" checked={(settings as any).showInternalAccounts === true} onChange={(e) => updateSettings({ showInternalAccounts: e.target.checked } as any)} data-testid="branches-internal-accounts" />
+        تفعيل «الحسابات الداخلية» بين الفروع (تظهر أسفل خانة الفروع)
+      </label>
 
       <div className="space-y-2">
         {rows === null && <div className="text-xs text-slate-500">جاري التحميل…</div>}
