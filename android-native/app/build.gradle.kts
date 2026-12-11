@@ -50,6 +50,8 @@ dependencies {
     implementation("androidx.print:print:1.0.0")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.biometric:biometric:1.1.0")
+    // fragment أحدث من النسخة القديمة التي يجلبها biometric: تلك تنهار عند طلب أذونات الكاميرا والصور
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
