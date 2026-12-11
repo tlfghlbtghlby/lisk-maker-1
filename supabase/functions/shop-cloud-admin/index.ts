@@ -444,7 +444,10 @@ Deno.serve(async (req) => {
       const limit = Math.max(1, Math.min(50, Math.floor(Number(body?.limit)) || 20));
       const rows = hasPage ? ((allRows as any[]) || []).slice(offset, offset + limit) : allRows;
       const next = hasPage && offset + limit < total ? offset + limit : null;
-      const migs = await loadMigrations();
+      // تعديل اسمه يبدأ بـ [HOLD] لا يُرفع إلا على محل محدّد بالاسم (يوقف الرفع الجماعي عنده وما بعده كي لا يُتخطّى)
+      const migsAll = await loadMigrations();
+      const hold = only ? undefined : migsAll.find((m) => String(m.name || '').startsWith('[HOLD]'));
+      const migs = hold ? migsAll.filter((m) => m.version < hold.version) : migsAll;
       const latest = migs.length ? migs[migs.length - 1].version : 0;
       const list = (rows as any[]) || [];
       if (!list.length) return json({ ok: true, latest, total, next: null, shops: [], results: [], changed: 0, failed: 0, message: 'لا يوجد محل له رمز وصول محفوظ.' });
