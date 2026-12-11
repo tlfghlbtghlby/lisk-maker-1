@@ -1727,6 +1727,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }>({ timer: null, override: {} });
 
   const uploadFailedRef = useRef('');
+  /** المالك داخل فرع بصلاحية «قراءة فقط»: لا يُرفع أي تعديل لسحابة الفرع (الفرض هنا في مسار الرفع الوحيد). */
+  const isReadOnlyBranch = () => { try { return localStorage.getItem('branch_perm') === 'read' && !!localStorage.getItem('parent_client_session'); } catch { return false; } };
 
   const saveStoreToCloud = async (
     overridePartial?: Partial<{
@@ -1741,6 +1743,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     immediate: boolean = false
   ) => {
     if (!currentUser?.uid) return;
+    if (isReadOnlyBranch()) { pendingCloudSyncRef.current.override = {}; setSyncNotice('هذا الفرع بصلاحية «قراءة فقط»: التعديلات لا تُحفظ.'); return; }
     const storeDocId = `store_${currentUser.uid}`;
 
     if (overridePartial) {
