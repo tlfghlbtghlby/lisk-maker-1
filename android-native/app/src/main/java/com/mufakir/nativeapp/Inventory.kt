@@ -179,7 +179,7 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
         if (b != null) { LocalImages.save(ctx, p.id, b); onChanged(); note = "تم حفظ الصورة."; pushCloud() }
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) camera.launch(null) else note = "لا يمكن استخدام الكاميرا بدون إذن."
+        if (ok) { try { camera.launch(null) } catch (e: Exception) { note = "تعذر فتح الكاميرا على هذا الجهاز." } } else note = "لا يمكن استخدام الكاميرا بدون إذن."
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u: Uri? ->
         if (u != null) {
@@ -198,10 +198,10 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
-                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera.launch(null)
+                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { try { camera.launch(null) } catch (e: Exception) { note = "تعذر فتح الكاميرا على هذا الجهاز." } }
                         else perm.launch(Manifest.permission.CAMERA)
                     }) { Icon(Icons.Filled.CameraAlt, null); Spacer(Modifier.size(6.dp)); Text("التقاط") }
-                    TextButton(onClick = { gallery.launch("image/*") }) { Icon(Icons.Filled.Image, null); Spacer(Modifier.size(6.dp)); Text("من المعرض") }
+                    TextButton(onClick = { try { gallery.launch("image/*") } catch (e: Exception) { note = "تعذر فتح المعرض على هذا الجهاز." } }) { Icon(Icons.Filled.Image, null); Spacer(Modifier.size(6.dp)); Text("من المعرض") }
                 }
                 if (LocalImages.has(ctx, p.id)) TextButton(onClick = { LocalImages.delete(ctx, p.id); onChanged() }) { Text("حذف الصورة", color = cs.error) }
                 Spacer(Modifier.height(6.dp))
