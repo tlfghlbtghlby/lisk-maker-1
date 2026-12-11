@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { DateRangeBar, useDateRangeFilter } from './DateRangeFilter';
 import { useApp } from '../context/AppContext';
 import TrashPanel from './TrashPanel';
+import { DEFAULT_EPAY } from '../utils/ePay';
 import { Invoice, InvoiceItem, SaleType } from '../types';
 import { 
   Search, 
@@ -46,7 +47,8 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
   const [returnDialog, setReturnDialog] = useState<Invoice | null>(null);
   const [returnReason, setReturnReason] = useState('رغبة الزبون');
   const dateRange = useDateRangeFilter('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'direct' | 'credit' | 'unpaid' | 'returned' | 'loose'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'direct' | 'credit' | 'unpaid' | 'returned' | 'loose' | 'epay' | 'loyalty'>('all');
+  const [epayId, setEpayId] = useState('');
   const [returningId, setReturningId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const [selectedInvoiceForPartialReturn, setSelectedInvoiceForPartialReturn] = useState<Invoice | null>(null);
@@ -92,12 +94,14 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
       let matchType = true;
       if (typeFilter === 'direct') matchType = inv.type === 'direct';
       else if (typeFilter === 'credit') matchType = inv.type === 'credit';
+      else if (typeFilter === 'epay') matchType = !!inv.paymentMethod && inv.status !== 'returned' && (!epayId || inv.paymentMethod.id === epayId);
+      else if (typeFilter === 'loyalty') matchType = (inv.loyaltyAmount || 0) > 0;
       else if (typeFilter === 'unpaid') matchType = inv.remainingAmount > 0 && inv.status !== 'returned';
       else if (typeFilter === 'returned') matchType = inv.status === 'returned' || !!inv.isPartiallyReturned || inv.status === 'partially_returned';
 
       return matchSearch && matchType && dateRange.matches(inv.date);
     });
-  }, [invoices, itemMatches, searchQuery, typeFilter, dateRange.matches]);
+  }, [invoices, itemMatches, searchQuery, typeFilter, epayId, dateRange.matches]);
 
   const effectivePageSize = pageSize === -1 ? (filteredInvoices.length || 1) : pageSize;
   const totalPages = Math.ceil(filteredInvoices.length / effectivePageSize) || 1;
@@ -268,6 +272,25 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
           </button>
 
           <button
+            onClick={() => setTypeFilter('epay')}
+            data-testid="filter-epay"
+            className={`px-3 py-1.5 rounded-lg transition ${typeFilter === 'epay' ? 'bg-sky-700 text-white' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}`}
+          >
+            إلكتروني ({invoices.filter((i) => !!i.paymentMethod && i.status !== 'returned').length})
+          </button>
+          {typeFilter === 'epay' && (
+            <select value={epayId} onChange={(e) => setEpayId(e.target.value)} data-testid="filter-epay-method" className="px-2 py-1.5 rounded-lg border border-sky-300 bg-white text-sky-900">
+              <option value="">كل الطرق</option>
+              {(settings.ePayMethods ?? DEFAULT_EPAY).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          )}
+          {invoices.some((i) => (i.loyaltyAmount || 0) > 0) && (
+            <button onClick={() => setTypeFilter('loyalty')} className={`px-3 py-1.5 rounded-lg transition ${typeFilter === 'loyalty' ? 'bg-violet-700 text-white' : 'bg-violet-50 text-violet-800 hover:bg-violet-100'}`}>
+              ⭐ نقاط ولاء ({invoices.filter((i) => (i.loyaltyAmount || 0) > 0).length})
+            </button>
+          )}
+
+          <button
             onClick={() => setTypeFilter('credit')}
             className={`px-3 py-1.5 rounded-lg transition ${
               typeFilter === 'credit'
@@ -380,6 +403,8 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{inv.invoiceNumber}</span>
                           {inv.specialNote && <span data-testid="inv-special-note" title="ملاحظة داخلية" className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold max-w-[220px] truncate">📝 {inv.specialNote}</span>}
+                          {inv.paymentMethod && <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-300 text-[10px] font-black">{inv.paymentMethod.icon || '💳'} {inv.paymentMethod.name}</span>}
+                          {(inv.loyaltyAmount || 0) > 0 && <span data-testid="inv-loyalty" title={`خُصم ${formatMoney(inv.loyaltyAmount || 0)} بنقاط الولاء`} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-300 text-[10px] font-black">⭐ {inv.loyaltyPoints} نقطة = {formatMoney(inv.loyaltyAmount || 0)}</span>}
                           {inv.status === 'returned' && (
                             <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300 text-[10px] font-black">
                               مرتجعة بالكامل

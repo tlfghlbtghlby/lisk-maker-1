@@ -82,6 +82,7 @@ import { BranchesSettingsCard } from './BranchesSettingsCard';
 import { BranchCatalogCard } from './BranchCatalogCard';
 import { BranchCopyOutCard } from './BranchCopyOutCard';
 import { ArchiveRetentionCard } from './ArchiveRetentionCard';
+import { LoyaltySettingsCard } from './LoyaltySettingsCard';
 import { WipeProductsModal } from './WipeProductsModal';
 import { ModernInvoiceHeader } from './ModernInvoiceHeader';
 import { resizeImageFile } from '../utils/imageResize';
@@ -2783,6 +2784,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               </button>
 
               <ArchiveRetentionCard />
+              <LoyaltySettingsCard />
 
               <div className="col-span-full"><LocalBackupSection /></div>
 

@@ -126,6 +126,10 @@ export interface Customer {
   whatsappPhone?: string;
   /** تجهيز رسالة واتساب تلقائياً عند كل حركة دين لهذا الزبون */
   whatsappAuto?: boolean;
+  /** تاريخ الميلاد (YYYY-MM-DD) والعمر يُحسب منه */
+  birthDate?: string;
+  /** رصيد نقاط الولاء (يدعم الكسور) */
+  loyaltyPoints?: number;
 }
 
 export interface InvoiceItem {
@@ -326,6 +330,11 @@ export interface Invoice {
   editLog?: { date: string; by: string; summary: string }[];
   /** بيع بدفع إلكتروني (لا يدخل نقد الدرج) */
   paymentMethod?: EPayMethod;
+  /** نقاط الولاء المستخدمة في هذه القائمة وقيمتها بعملة المتجر (تدخل ضمن المدفوع لكنها ليست نقداً) */
+  loyaltyPoints?: number;
+  loyaltyAmount?: number;
+  /** نقاط كسبها الزبون من هذه القائمة */
+  loyaltyEarned?: number;
 }
 
 export interface UpdateInvoiceInput {
@@ -365,6 +374,9 @@ export interface POSDraftOrder {
   showRepOnInvoice?: boolean;
   /** دفع إلكتروني مُختار لهذا الوصل (يُسجَّل على الفاتورة النقدية) */
   paymentMethod?: EPayMethod;
+  /** نقاط ولاء مستخدمة في هذا الوصل وللزبون المحدد */
+  loyaltyPoints?: number;
+  loyaltyCustomerId?: string;
 }
 
 export interface ShiftItemSold {
@@ -410,6 +422,9 @@ export interface Shift {
   debtCollected?: number;
   /** مجموع المبيعات المدفوعة إلكترونياً (لا تدخل نقد الدرج) وتفصيلها حسب الشركة */
   ePayTotal?: number;
+  /** مجموع ما سُدِّد بنقاط الولاء (لا يدخل الدرج) وعدد النقاط */
+  loyaltyTotal?: number;
+  loyaltyPointsUsed?: number;
   ePayBreakdown?: { id: string; name: string; icon?: string; amount: number }[];
   /** الواردات: ما دخل الدرج نقداً، ومجموعها، وجزء الربح منها */
   incomeCash?: number;
@@ -494,6 +509,19 @@ export interface StoreSupervisor {
 
 export type PromotionKind = 'discount' | 'qty_discount' | 'bonus_same' | 'bonus_other' | 'nth_free';
 
+export interface LoyaltySettings {
+  enabled: boolean;
+  /** الكسب حسب المبيعات أو حسب الربح */
+  earnBy: 'sales' | 'profit';
+  /** كل هذا المبلغ (بعملة المتجر) ... */
+  earnStep: number;
+  /** ... يمنح هذا العدد من النقاط */
+  earnPoints: number;
+  /** قيمة النقطة الواحدة عند الصرف */
+  pointValue: number;
+  pointCurrency: 'store' | 'USD';
+}
+
 export interface Promotion {
   id: string;
   kind: PromotionKind;
@@ -520,6 +548,8 @@ export interface Promotion {
 }
 
 export interface CreateInvoiceInput {
+  /** نقاط ولاء يريد الزبون صرفها من هذه القائمة */
+  loyaltyPoints?: number;
   showDiscountColumn?: boolean;
   showGiftColumn?: boolean;
   type: SaleType;
@@ -849,6 +879,8 @@ export interface StoreSettings {
   listPasteMode?: 'ask' | 'paste' | 'pasteRemove';
   paymentEmployeeMode?: 'off' | 'template' | 'manual';
   promotions?: Promotion[];
+  /** نظام نقاط الولاء */
+  loyalty?: LoyaltySettings;
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';
   /** مصمم القائمة المطبوعة: نصوص وعناوين وإظهار/إخفاء وترتيب الأقسام */

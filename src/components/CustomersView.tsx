@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { ageFromBirth, fmtPoints } from '../utils/loyalty';
 import { fmtDateTime } from '../utils/dateFmt';
 import { matchAr } from '../utils/arabicSearch';
 import { useApp } from '../context/AppContext';
@@ -85,8 +86,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [telegramCustomer, setTelegramCustomer] = useState<Customer | null>(null);
   const [infoFor, setInfoFor] = useState<Customer | null>(null);
-  const [infoForm, setInfoForm] = useState({ name: '', phone: '', whatsappPhone: '', address: '', notes: '', reserveCode: '' });
-  const openInfo = (c: Customer) => { setInfoFor(c); setInfoForm({ name: c.name || '', phone: c.phone || '', whatsappPhone: c.whatsappPhone || '', address: c.address || '', notes: c.notes || '', reserveCode: c.reserveCode || '' }); };
+  const [infoForm, setInfoForm] = useState({ name: '', phone: '', whatsappPhone: '', address: '', notes: '', reserveCode: '', birthDate: '' });
+  const openInfo = (c: Customer) => { setInfoFor(c); setInfoForm({ name: c.name || '', phone: c.phone || '', whatsappPhone: c.whatsappPhone || '', address: c.address || '', notes: c.notes || '', reserveCode: c.reserveCode || '', birthDate: c.birthDate || '' }); };
   const [waCustomer, setWaCustomer] = useState<Customer | null>(null);
   const [isStatementOpen, setIsStatementOpen] = useState(false);
   // عرض الكشف: sections (كل نوع في جدول) | timeline (كل الحركات بالترتيب الزمني معاً)
@@ -1391,6 +1392,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
               <label key={k} className="block text-xs font-bold text-slate-700">{label}
                 <input data-testid={'ci-' + k} value={(infoForm as any)[k]} onChange={(e) => setInfoForm({ ...infoForm, [k]: e.target.value })} dir={k === 'name' || k === 'address' ? 'rtl' : 'ltr'} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 font-normal" />
               </label>))}
+            <label className="block text-xs font-bold text-slate-700">تاريخ الميلاد {ageFromBirth(infoForm.birthDate) !== null && <span className="text-emerald-700">(العمر: {ageFromBirth(infoForm.birthDate)} سنة)</span>}
+              <input type="date" data-testid="ci-birthDate" max={new Date().toISOString().slice(0, 10)} value={infoForm.birthDate} onChange={(e) => setInfoForm({ ...infoForm, birthDate: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 font-normal" />
+            </label>
+            {(infoFor.loyaltyPoints || 0) > 0 && <div className="text-[11px] text-slate-500">⭐ نقاط الولاء: <b>{fmtPoints(infoFor.loyaltyPoints || 0)}</b></div>}
             <label className="block text-xs font-bold text-slate-700">ملاحظات
               <textarea data-testid="ci-notes" rows={3} value={infoForm.notes} onChange={(e) => setInfoForm({ ...infoForm, notes: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 font-normal" />
             </label>
@@ -1399,7 +1404,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
               <button data-testid="ci-save" disabled={!infoForm.name.trim()} onClick={() => {
                 const code = infoForm.reserveCode.trim();
                 if (code && customers.some((x) => x.id !== infoFor.id && x.reserveCode === code)) { alert('هذا الرمز مستخدم لزبون آخر'); return; }
-                updateCustomer(infoFor.id, { name: infoForm.name.trim(), phone: infoForm.phone.trim(), whatsappPhone: infoForm.whatsappPhone.trim() || undefined, address: infoForm.address.trim() || undefined, notes: infoForm.notes.trim() || undefined, reserveCode: code || undefined });
+                updateCustomer(infoFor.id, { name: infoForm.name.trim(), phone: infoForm.phone.trim(), whatsappPhone: infoForm.whatsappPhone.trim() || undefined, address: infoForm.address.trim() || undefined, notes: infoForm.notes.trim() || undefined, reserveCode: code || undefined, birthDate: infoForm.birthDate || undefined });
                 setInfoFor(null);
               }} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-sm disabled:opacity-40">حفظ التعديل</button>
               <button onClick={() => setInfoFor(null)} className="px-5 rounded-xl bg-slate-100 font-bold text-sm">إلغاء</button>

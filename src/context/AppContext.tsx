@@ -1,3 +1,4 @@
+import { loyaltyPointValue, loyaltyEarnedFor } from '../utils/loyalty';
 import { featureTimerOk } from '../utils/featureTimers';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { logAudit } from '../utils/auditLog';
@@ -147,6 +148,8 @@ interface AppContextType {
     totalCost: number;
     totalProfit: number;
     ePayTotal: number;
+    loyaltyTotal: number;
+    loyaltyPointsUsed: number;
     ePayBreakdown: { id: string; name: string; icon?: string; amount: number }[];
     incomeCash: number;
     incomeTotal: number;
@@ -2397,11 +2400,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const total = Math.max(0, subtotal - (data.discount || 0));
-    const paidAmount = data.type === 'direct' ? total : (data.paidAmount || 0);
+    // نقاط الولاء: تُصرف من رصيد الزبون المسجل فقط، وقيمتها لا تتجاوز قيمة القائمة
+    const loy: any = (settings as any).loyalty;
+    const loyCust = data.customerId ? customers.find(c => c.id === data.customerId) : undefined;
+    let loyaltyPoints = 0, loyaltyAmount = 0;
+    if (loy?.enabled && loyCust && Number(data.loyaltyPoints) > 0) {
+      const pv = loyaltyPointValue(loy, Number(settings.usdRate) || 0);
+      if (pv > 0) {
+        loyaltyPoints = Math.min(Number(data.loyaltyPoints), Number(loyCust.loyaltyPoints) || 0, total / pv);
+        loyaltyPoints = Math.floor(loyaltyPoints * 1e6) / 1e6;
+        loyaltyAmount = Math.min(total, Math.round(loyaltyPoints * pv * 1000) / 1000);
+      }
+    }
+    // المدفوع يشمل ما سُدِّد بالنقاط؛ النقد/الإلكتروني = المدفوع − النقاط
+    const paidAmount = data.type === 'direct' ? total : Math.min(total, (data.paidAmount || 0) + loyaltyAmount);
     const remainingAmount = Math.max(0, total - paidAmount);
     const status: InvoiceStatus = remainingAmount === 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
 
-    const rawNetProfit = total - totalCost;
+    const rawNetProfit = total - totalCost - loyaltyAmount;
+    const loyaltyEarned = loyCust ? loyaltyEarnedFor(loy, total - loyaltyAmount, rawNetProfit) : 0;
 
     let salesRepId: string | undefined = data.salesRepId;
     let salesRepName: string | undefined = data.salesRepName;
@@ -2500,6 +2517,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notes: data.notes || '',
       specialNote: data.specialNote?.trim() ? data.specialNote.trim() : undefined,
       paymentMethod: data.type === 'direct' && data.paymentMethod ? data.paymentMethod : undefined,
+      loyaltyPoints: loyaltyPoints > 0 ? loyaltyPoints : undefined,
+      loyaltyAmount: loyaltyAmount > 0 ? loyaltyAmount : undefined,
+      loyaltyEarned: loyaltyEarned > 0 ? loyaltyEarned : undefined,
       totalCost,
       netProfit: rawNetProfit,
       shiftId: activeShift ? activeShift.id : undefined,
@@ -2558,7 +2578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         totalPaid: (activeShift.totalPaid || 0) + paidAmount,
         totalRemaining: (activeShift.totalRemaining || 0) + remainingAmount,
         totalCost: (activeShift.totalCost || 0) + totalCost,
-        totalProfit: (activeShift.totalProfit || 0) + (total - totalCost),
+        totalProfit: (activeShift.totalProfit || 0) + (total - totalCost - loyaltyAmount),
       };
       liveUpdatedShift = updatedShift;
       setActiveShift(updatedShift);
@@ -2576,9 +2596,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // إضافة الباقي (الدين الجديد) إلى مجموع دين الزبون السابق
     let updatedCustomersList = customers;
-    if (debtCustomer && (remainingAmount > 0 || extraPaid > 0)) {
+    const debtChanged = !!debtCustomer && (remainingAmount > 0 || extraPaid > 0);
+    const pointsDelta = loyaltyEarned - loyaltyPoints;
+    if (debtCustomer && (debtChanged || pointsDelta !== 0)) {
       updatedCustomersList = customers.map(c =>
-        c.id === debtCustomer.id ? { ...c, updatedAt: new Date().toISOString(), totalDebt: previousDebt + remainingAmount - extraPaid } : c
+        c.id === debtCustomer.id ? {
+          ...c, updatedAt: new Date().toISOString(),
+          ...(debtChanged ? { totalDebt: previousDebt + remainingAmount - extraPaid } : {}),
+          ...(pointsDelta !== 0 ? { loyaltyPoints: Math.max(0, Math.round(((Number(c.loyaltyPoints) || 0) + pointsDelta) * 1e6) / 1e6) } : {}),
+        } : c
       );
       setCustomers(updatedCustomersList);
       try {
@@ -2657,6 +2683,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newInv;
   };
 
+  // إلغاء أثر نقاط الولاء لقائمة حُذفت/أُرجعت كاملة: تُردّ النقاط المصروفة وتُسحب المكتسبة
+  const reverseLoyalty = (list: Customer[], inv: any): Customer[] => {
+    const d = (Number(inv.loyaltyPoints) || 0) - (Number(inv.loyaltyEarned) || 0);
+    if (!inv.customerId || !d) return list;
+    return list.map(c => c.id === inv.customerId ? { ...c, updatedAt: new Date().toISOString(), loyaltyPoints: Math.max(0, Math.round(((Number(c.loyaltyPoints) || 0) + d) * 1e6) / 1e6) } : c);
+  };
+
   const deleteInvoice = (id: string) => {
     if (!hasPermission('canDeleteInvoice')) {
       setSyncNotice('⚠️ لا تملك صلاحية حذف الفواتير.');
@@ -2686,6 +2719,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         localStorage.setItem('cached_pos_customers', JSON.stringify(customersAfterDelete));
       } catch {}
+    }
+    if (inv.status !== 'returned') {
+      const rl = reverseLoyalty(customersAfterDelete, inv);
+      if (rl !== customersAfterDelete) { customersAfterDelete = rl; setCustomers(rl); try { localStorage.setItem('cached_pos_customers', JSON.stringify(rl)); } catch {} }
     }
     saveStoreToCloud(customersAfterDelete !== customers ? { invoices: updated, customers: customersAfterDelete } : { invoices: updated });
     broadcastSyncEvent('INVOICE_DELETED', { invoiceId: id, updatedInvoices: updated }, currentSessionId, currentUser?.uid);
@@ -2866,6 +2903,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem('cached_pos_customers', JSON.stringify(updatedCustomers));
       } catch {}
     }
+
+    { const rl = reverseLoyalty(updatedCustomers, inv); if (rl !== updatedCustomers) { updatedCustomers = rl; setCustomers(rl); try { localStorage.setItem('cached_pos_customers', JSON.stringify(rl)); } catch {} } }
 
     const updatedInv: Invoice = {
       ...inv,
@@ -3892,12 +3931,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let ePayTotal = 0;
     shiftInvoices.forEach(inv => {
       if (inv.status === 'returned' || !inv.paymentMethod) return;
-      const amt = Number(inv.paidAmount) || 0;
+      const amt = Math.max(0, (Number(inv.paidAmount) || 0) - (Number((inv as any).loyaltyAmount) || 0));
       ePayTotal += amt;
       const k = inv.paymentMethod.id || inv.paymentMethod.name;
       const cur = ePayMap.get(k);
       if (cur) cur.amount += amt; else ePayMap.set(k, { id: k, name: inv.paymentMethod.name, icon: inv.paymentMethod.icon, amount: amt });
     });
+    // نقاط الولاء: جزء من المدفوع لكنه ليس نقداً في الدرج
+    let loyaltyTotal = 0, loyaltyPointsUsed = 0;
+    shiftInvoices.forEach(inv => { if (inv.status === 'returned') return; loyaltyTotal += Number((inv as any).loyaltyAmount) || 0; loyaltyPointsUsed += Number((inv as any).loyaltyPoints) || 0; });
     // الواردات المسجّلة داخل هذا الشفت
     let incomeCash = 0, incomeTotal = 0, incomeProfit = 0;
     ((settings.incomes || []) as IncomeEntry[]).forEach(inc => {
@@ -3910,6 +3952,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return {
       ePayTotal,
+      loyaltyTotal,
+      loyaltyPointsUsed,
       ePayBreakdown: Array.from(ePayMap.values()),
       incomeCash,
       incomeTotal,
@@ -4106,6 +4150,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalPaid: stats.totalPaid,
       debtCollected: stats.debtCollected,
       ePayTotal: stats.ePayTotal,
+      loyaltyTotal: stats.loyaltyTotal,
+      loyaltyPointsUsed: stats.loyaltyPointsUsed,
       ePayBreakdown: stats.ePayBreakdown,
       incomeCash: stats.incomeCash,
       incomeTotal: stats.incomeTotal,

@@ -11,6 +11,7 @@ import { registerPosScanHandler } from '../utils/barcodeBus';
 import { allCodes, productsByCode } from '../utils/productCodes';
 import { Product, SaleType, PriceType, InvoiceItem, Invoice, EPayMethod } from '../types';
 import { DEFAULT_EPAY } from '../utils/ePay';
+import { getLoyalty, loyaltyPointValue, fmtPoints } from '../utils/loyalty';
 import { getPiecePrice as getPiecePriceBase, resolvePiecePrice, hasOwnPrice, PRICE_TYPE_LABELS } from '../utils/pricing';
 import { applyPromotions, offerInfoFor, simpleDiscountedPrice } from '../utils/promotions';
 import { 
@@ -372,6 +373,9 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const [pendingCash, setPendingCash] = useState(false);
   // الدفع الإلكتروني: نافذة اختيار الشركة، وحفظ البيع بعد تحويل الوصل إلى نقدي
   const [ePayOpen, setEPayOpen] = useState(false);
+  const [loyOpen, setLoyOpen] = useState(false);
+  const [loySearch, setLoySearch] = useState('');
+  const [loyInput, setLoyInput] = useState('');
   const [pendingEPay, setPendingEPay] = useState(false);
   const [debtorsView, setDebtorsViewState] = useState<'cards' | 'list' | 'strip'>(() => {
     try { const v = localStorage.getItem('mufakir_debtors_view'); return v === 'cards' || v === 'strip' ? v : 'list'; } catch { return 'list'; }
@@ -1407,7 +1411,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     setCreditPickOpen(false);
     // المسدَّد قد يزيد عن قيمة القائمة: الزيادة تُخصم من الدين القديم للزبون
     const paidNow = Math.max(0, Number(String(creditPaid).replace(/[,٬\s]/g, '')) || 0);
-    updateActiveDraft({ saleType: 'credit', selectedCustomerId: id, paidAmount: paidNow });
+    updateActiveDraft({ saleType: 'credit', selectedCustomerId: id, paidAmount: paidNow, ...(activeDraft.loyaltyCustomerId && activeDraft.loyaltyCustomerId !== id ? { loyaltyPoints: 0, loyaltyCustomerId: undefined } : {}) });
     setPendingCreditId(id);
   };
 
@@ -1820,10 +1824,19 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
   const estimatedStoreProfit = Math.max(0, estimatedProfit - estimatedRepCommission);
 
-  const actualPaidAmount = saleType === 'direct' ? finalTotal : Math.min(paidAmount, finalTotal);
-  const remainingDebt = Math.max(0, finalTotal - actualPaidAmount);
+  // ===== نقاط الولاء: تُخصم من القائمة قبل النقد/الآجل/الإلكتروني =====
+  const loyCfg = getLoyalty(settings);
+  const loyPv = loyaltyPointValue(loyCfg, Number((settings as any).usdRate) || 0);
+  const loyCust = loyCfg.enabled && activeDraft.loyaltyCustomerId ? customers.find((c) => c.id === activeDraft.loyaltyCustomerId) : undefined;
+  const loyMax = loyCust && loyPv > 0 ? Math.floor(Math.min(Number(loyCust.loyaltyPoints) || 0, finalTotal / loyPv) * 1e6) / 1e6 : 0;
+  const loyPts = Math.min(activeDraft.loyaltyPoints || 0, loyMax);
+  const loyAmount = loyPts > 0 ? Math.min(finalTotal, Math.round(loyPts * loyPv * 1000) / 1000) : 0;
+  const payable = finalTotal - loyAmount;
+
+  const actualPaidAmount = saleType === 'direct' ? finalTotal : Math.min(paidAmount, payable);
+  const remainingDebt = Math.max(0, payable - actualPaidAmount);
   // المبلغ الزائد عن قيمة القائمة (آجل) يُخصم من الدين القديم بدل أن يضيع
-  const extraPaid = saleType === 'credit' ? Math.max(0, paidAmount - finalTotal) : 0;
+  const extraPaid = saleType === 'credit' ? Math.max(0, paidAmount - payable) : 0;
   const previousCustomerDebt = selectedCustomer ? selectedCustomer.totalDebt : 0;
   const newCustomerDebt = previousCustomerDebt + remainingDebt - extraPaid;
 
@@ -1889,6 +1902,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       if (!finalCustomerPhone && selectedCustomer) {
         finalCustomerPhone = selectedCustomer.phone || '';
       }
+      if (loyPts > 0 && loyCust) { finalCustomerId = loyCust.id; finalCustomerName = loyCust.name; finalCustomerPhone = loyCust.phone || finalCustomerPhone; }
     }
 
     const effectiveRepId = repIdToUse !== undefined ? repIdToUse : selectedSalesRepId;
@@ -1920,6 +1934,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       salesRepName: repObj?.name || undefined,
       showRepOnInvoice: showRepOnInvoice,
       paymentMethod: saleType === 'direct' ? activeDraft.paymentMethod : undefined,
+      loyaltyPoints: loyPts > 0 && finalCustomerId === loyCust?.id ? loyPts : undefined,
     });
 
     serialAssignRef.current = {};
@@ -3892,6 +3907,16 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     </div>
                   )}
 
+                  {loyAmount > 0 && (
+                    <div className="text-[11px] flex items-center justify-between font-bold text-violet-700 pt-0.5 border-t border-slate-100" data-testid="loyalty-line">
+                      <span>⭐ نقاط الولاء ({fmtPoints(loyPts)}):</span><span className="font-mono">−{formatMoney(loyAmount)}</span>
+                    </div>
+                  )}
+                  {loyAmount > 0 && (
+                    <div className="text-[11px] flex items-center justify-between font-black text-slate-800">
+                      <span>المطلوب بعد النقاط:</span><span className="font-mono">{formatMoney(payable)}</span>
+                    </div>
+                  )}
                   {selectedCustomer && (
                     <div className="text-[10px] flex items-center justify-between text-slate-600 pt-0.5 border-t border-slate-100">
                       <span>الدين السابق: <strong className={selectedCustomer.totalDebt > 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatMoney(selectedCustomer.totalDebt)}</strong></span>
@@ -4011,7 +4036,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 )}
 
                 {settings.quickCreditButton === true ? (
-                  <div className={`grid ${settings.ePayEnabled && (settings.ePayMethods ?? DEFAULT_EPAY).length > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 pt-0.5`} data-testid="two-sale-buttons">
+                  <div className={`grid ${(settings.ePayEnabled && (settings.ePayMethods ?? DEFAULT_EPAY).length > 0 ? 3 : 2) + (loyCfg.enabled ? 1 : 0) === 4 ? 'grid-cols-4' : (settings.ePayEnabled && (settings.ePayMethods ?? DEFAULT_EPAY).length > 0) || loyCfg.enabled ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 pt-0.5`} data-testid="two-sale-buttons">
                     <button
                       type="button"
                       data-testid="quick-cash"
@@ -4045,6 +4070,18 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                         title="بيع بدفع إلكتروني: اختر الشركة ثم يُحفظ البيع"
                       >
                         <span>💳 إلكتروني</span>
+                      </button>
+                    )}
+                    {loyCfg.enabled && (
+                      <button
+                        type="button"
+                        data-testid="quick-loyalty"
+                        disabled={cartItems.length === 0}
+                        onClick={() => { setLoySearch(''); setLoyInput(loyPts > 0 ? String(loyPts) : ''); setLoyOpen(true); }}
+                        className={`py-3 px-2 ${loyAmount > 0 ? 'bg-violet-800 ring-2 ring-violet-300' : 'bg-violet-600 hover:bg-violet-700'} disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-black text-sm flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer`}
+                        title="خصم جزء من القائمة بنقاط ولاء الزبون ثم دفع الباقي"
+                      >
+                        <span>⭐ نقاط الولاء</span>
                       </button>
                     )}
                   </div>
@@ -4802,6 +4839,50 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
           </div>
         </div>
       )}
+
+      {loyOpen && (() => {
+        const q = loySearch.trim();
+        const list = customers.filter((c) => (Number(c.loyaltyPoints) || 0) > 0 && (!q || c.name.includes(q) || (c.phone || '').includes(q))).slice(0, 30);
+        const typed = Math.max(0, parseFloat(loyInput) || 0);
+        const use = Math.min(typed, loyMax);
+        const ded = use > 0 ? Math.min(finalTotal, Math.round(use * loyPv * 1000) / 1000) : 0;
+        return (
+          <div className="fixed inset-0 z-[60] bg-black/50 flex items-end justify-center" data-testid="loyalty-modal" onClick={() => setLoyOpen(false)}>
+            <div className="bg-white dark:bg-[#0b1728] rounded-t-2xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-auto p-4 space-y-3" dir="rtl" onClick={(e) => e.stopPropagation()}>
+              <div className="text-sm font-black text-slate-800 dark:text-white">⭐ الدفع بنقاط الولاء</div>
+              {!loyCust ? (
+                <>
+                  <input autoFocus value={loySearch} onChange={(e) => setLoySearch(e.target.value)} placeholder="ابحث عن زبون بالاسم أو الهاتف" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900" />
+                  {list.length === 0 && <div className="text-xs text-slate-500">لا يوجد زبون لديه نقاط{q ? ' بهذا البحث' : ''}.</div>}
+                  {list.map((c) => (
+                    <button key={c.id} type="button" onClick={() => { const mx = Math.floor(Math.min(Number(c.loyaltyPoints) || 0, finalTotal / (loyPv || 1)) * 1e6) / 1e6; updateActiveDraft({ loyaltyCustomerId: c.id, loyaltyPoints: mx }); setLoyInput(String(mx)); }} className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 cursor-pointer">
+                      <span className="font-bold">{c.name}</span><span className="text-violet-700 font-black">{fmtPoints(c.loyaltyPoints || 0)} نقطة</span>
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <div className="text-xs text-slate-700 dark:text-slate-300">الزبون: <b>{loyCust.name}</b> — رصيده <b className="text-violet-700">{fmtPoints(loyCust.loyaltyPoints || 0)}</b> نقطة (النقطة = {formatMoney(loyPv)})</div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">عدد النقاط المستخدمة (الأقصى {fmtPoints(loyMax)})
+                    <input data-testid="loyalty-input" type="number" min="0" step="any" value={loyInput} onChange={(e) => setLoyInput(e.target.value)} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900" />
+                  </label>
+                  <div className="text-xs space-y-1 text-slate-800 dark:text-slate-200">
+                    <div className="flex justify-between"><span>إجمالي القائمة</span><b className="font-mono">{formatMoney(finalTotal)}</b></div>
+                    <div className="flex justify-between text-violet-700"><span>يُخصم بالنقاط</span><b className="font-mono">−{formatMoney(ded)}</b></div>
+                    <div className="flex justify-between font-black"><span>المتبقي للدفع</span><b className="font-mono">{formatMoney(finalTotal - ded)}</b></div>
+                    <div className="flex justify-between text-slate-500"><span>يبقى للزبون</span><span>{fmtPoints((Number(loyCust.loyaltyPoints) || 0) - use)} نقطة</span></div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" data-testid="loyalty-apply" disabled={use <= 0} onClick={() => { updateActiveDraft({ loyaltyPoints: use }); setLoyOpen(false); }} className="flex-1 py-2 rounded-xl bg-violet-600 text-white font-black text-sm disabled:opacity-50 cursor-pointer">تطبيق ثم اختر نقد / آجل / إلكتروني</button>
+                    <button type="button" onClick={() => { updateActiveDraft({ loyaltyPoints: 0, loyaltyCustomerId: undefined }); setLoyOpen(false); }} className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold cursor-pointer">إزالة</button>
+                  </div>
+                </>
+              )}
+              <button type="button" onClick={() => setLoyOpen(false)} className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">إغلاق</button>
+            </div>
+          </div>
+        );
+      })()}
 
       {creditPickOpen && (
         <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-end justify-center" data-testid="credit-pick" onClick={() => setCreditPickOpen(false)}>
