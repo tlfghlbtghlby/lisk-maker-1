@@ -1,0 +1,41 @@
+import { supabaseUrl, supabaseAnonKey, getActiveLocalSession } from '../supabase';
+
+export interface Branch {
+  uid: string;
+  name: string;
+  perm: 'full' | 'read';
+  addedAt: string;
+  isActive: boolean;
+  expired: boolean;
+  /** سحابة الفرع الخاصة (إن فُعّلت) */
+  cloud: { url: string; anonKey: string; enabled: boolean; delta?: boolean } | null;
+}
+
+/** يستدعي دالة branch-link بهوية المالك من جلسة الجهاز. يرمي Error برسالة عربية عند الفشل. */
+async function call(op: 'list' | 'add' | 'remove' | 'auth', extra: Record<string, unknown> = {}): Promise<any> {
+  const s: any = getActiveLocalSession();
+  if (!s?.uid || typeof s.passwordHash !== 'string') throw new Error('سجّل الدخول أولاً.');
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(`${supabaseUrl}/functions/v1/branch-link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
+      body: JSON.stringify({ op, uid: s.uid, passwordHash: s.passwordHash, ...extra }),
+      signal: ctl.signal,
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.message || (r.status === 403 ? 'تعذّر التحقق من حسابك.' : 'تعذّر إكمال الطلب، حاول لاحقاً.'));
+    return j;
+  } catch (e: any) {
+    if (e?.name === 'AbortError') throw new Error('انتهت المهلة، تحقق من الاتصال.');
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export const listBranches = async (): Promise<Branch[]> => (await call('list')).branches || [];
+/** كلمة سر الفرع تُرسل مرة واحدة للتحقق ولا تُحفظ في أي مكان. */
+export const addBranch = async (identifier: string, password: string, perm: 'full' | 'read'): Promise<Branch> => (await call('add', { identifier, password, perm })).branch;
+export const removeBranch = async (branchUid: string): Promise<void> => { await call('remove', { branchUid }); };
