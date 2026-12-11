@@ -47,3 +47,16 @@ export async function uploadCloudImage(uid: string, pid: string, dataUrl: string
   const { error } = await cl.storage.from(BUCKET).upload(cloudImgName(pid), blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '31536000' });
   return error ? error.message : null;
 }
+
+// تصغير قبل الرفع: صورة قارئ الأسعار تمرّ عبر سوبربيز وتُحسب على الإجرس، فنرفع نحو 480px (≈20-40KB) بدل 1280px (≈150-350KB)
+export const shrink = (dataUrl: string, max = 480, q = 0.72): Promise<string> => new Promise(res => {
+  const i = new Image();
+  i.onload = () => {
+    const k = Math.min(1, max / Math.max(i.width, i.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k));
+    c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height);
+    res(c.toDataURL('image/jpeg', q));
+  };
+  i.onerror = () => res(dataUrl);
+  i.src = dataUrl;
+});

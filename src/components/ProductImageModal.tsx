@@ -2,12 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ImagePlus, Trash2, UploadCloud, Loader2, Camera } from 'lucide-react';
 import { Product } from '../types';
-import { removeProductImage, saveProductImage, useProductImage, useProductImageIds } from '../utils/productImages';
+import { removeProductImage, saveProductImage, useProductImage, useProductImageIds, readFullProductImage } from '../utils/productImages';
+import { useApp } from '../context/AppContext';
+import { cloudImgBase, prepareCloudImages, shrink, uploadCloudImage } from '../utils/cloudImages';
 
 interface Props { product: Product | null; onClose: () => void; }
 
 export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
   const ids = useProductImageIds();
+  const { settings, updateSettings, currentUser } = useApp() as any;
+  const uid = currentUser?.uid || '';
+  const [cloudOn, setCloudOn] = useState(false);
+  useEffect(() => { prepareCloudImages(uid, currentUser?.enableR2Images === true).then(() => setCloudOn(!!cloudImgBase(uid))).catch(() => {}); }, [uid, currentUser?.enableR2Images]);
   const full = useProductImage(product?.id, 'full');
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -64,6 +70,15 @@ export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
     setBusy(true); setError(null);
     try {
       await saveProductImage(product.id, file);
+      // رفع تلقائي إلى حساب المحل ليظهر على الأجهزة الأخرى وفي قارئ الأسعار (إن كان الرفع مفعّلاً)
+      await prepareCloudImages(uid, currentUser?.enableR2Images === true);
+      const base = cloudImgBase(uid);
+      if (base) {
+        const d = await readFullProductImage(product.id);
+        const err = d ? await uploadCloudImage(uid, product.id, await shrink(d)).catch(() => 'x') : 'x';
+        if (err) setError('حُفظت الصورة على هذا الجهاز، لكن تعذّر رفعها الآن. جرّب مرة أخرى لاحقاً.');
+        else updateSettings({ cloudImgMap: { ...(settings.cloudImgMap || {}), [product.id]: Date.now() }, cloudImgBase: base });
+      }
     } catch (e: any) {
       setError(e?.message || 'تعذر حفظ الصورة');
     } finally {
@@ -140,7 +155,7 @@ export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-slate-500">
-              تُحفظ الصورة على هذا الجهاز فقط ولا تُرفع إلى السحابة، فلا تستهلك مساحة التخزين السحابي، ولا تظهر على الأجهزة الأخرى. لنقلها لجهاز آخر استخدم «حفظ نسخة للصور فقط» من الإعدادات.
+              {cloudOn ? 'تُحفظ الصورة على هذا الجهاز وتُرفع تلقائياً إلى حسابك، فتظهر على أجهزتك الأخرى وفي قارئ الأسعار.' : 'تُحفظ الصورة على هذا الجهاز فقط ولا تُرفع إلى السحابة، فلا تستهلك مساحة التخزين السحابي، ولا تظهر على الأجهزة الأخرى. لنقلها لجهاز آخر استخدم «حفظ نسخة للصور فقط» من الإعدادات.'}
             </span>
             {hasImage && (
               <button

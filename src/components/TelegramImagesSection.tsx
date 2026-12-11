@@ -2,22 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Link2, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload, tgInfo } from '../utils/telegram';
-import { cloudImgBase, uploadCloudImage, prepareCloudImages } from '../utils/cloudImages';
+import { cloudImgBase, uploadCloudImage, prepareCloudImages, shrink } from '../utils/cloudImages';
 import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-// تصغير قبل الرفع: صورة قارئ الأسعار تمرّ عبر سوبربيز وتُحسب على الإجرس، فنرفع نحو 480px (≈20-40KB) بدل 1280px (≈150-350KB)
-const shrink = (dataUrl: string, max = 480, q = 0.72): Promise<string> => new Promise(res => {
-  const i = new Image();
-  i.onload = () => {
-    const k = Math.min(1, max / Math.max(i.width, i.height));
-    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k));
-    c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height);
-    res(c.toDataURL('image/jpeg', q));
-  };
-  i.onerror = () => res(dataUrl);
-  i.src = dataUrl;
-});
 const strip = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
 
 export const TelegramImagesSection: React.FC = () => {
