@@ -566,6 +566,8 @@ export interface PaymentRecord {
   receiptNumber: string;
   /** تسديد قوائم محددة: المبلغ الموزَّع على كل قائمة (يُعاد عند إلغاء السند) */
   allocations?: PaymentAllocation[];
+  /** اسم الموظف الذي استلم التسديد */
+  employee?: string;
 }
 
 export interface PaymentAllocation { invoiceId: string; invoiceNumber: string; amount: number }
@@ -838,6 +840,8 @@ export interface StoreSettings {
   autoDebtReminderEvery?: number;
   autoDebtReminderTelegram?: boolean;
   debtOverpayMode?: 'warn' | 'block' | 'off';
+  /** طلب اسم الموظف عند أي تسديد: off بلا، template من قوالب الموظفين، manual كتابة باليد (الافتراضي) */
+  paymentEmployeeMode?: 'off' | 'template' | 'manual';
   promotions?: Promotion[];
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره
   promoDiscountDisplay?: 'column' | 'hidden';

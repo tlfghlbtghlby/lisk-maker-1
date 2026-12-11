@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, Plus, Trash2, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Customer } from '../types';
+import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 
 interface Row { key: number; num: string; amount: string; touched: boolean }
 
@@ -14,6 +15,8 @@ export const MultiInvoicePayModal: React.FC<{ customer: Customer; onClose: () =>
 
   const [rows, setRows] = useState<Row[]>([{ key: 1, num: '', amount: '', touched: false }]);
   const [notes, setNotes] = useState('');
+  const [emp, setEmp] = useState('');
+  const empMode = usePaymentEmployeeMode();
   const [err, setErr] = useState('');
   const [done, setDone] = useState<string | null>(null);
   const nextKey = React.useRef(2);
@@ -48,7 +51,8 @@ export const MultiInvoicePayModal: React.FC<{ customer: Customer; onClose: () =>
       if (!x.inv) { setErr(`«${x.r.num}»: ${x.msg}`); return; }
       items.push({ invoiceId: x.inv.id, amount: amountOf(x) });
     }
-    const res = payInvoices(customer.id, items, notes);
+    if (!employeeOk(empMode, emp)) { setErr('اختر أو اكتب اسم الموظف'); return; }
+    const res = payInvoices(customer.id, items, notes, emp);
     if (!res.success) { setErr(res.error || 'تعذّر التسديد'); return; }
     setDone(`تم تسديد ${items.length} قائمة بمبلغ ${formatMoney(total)}`);
   };
@@ -98,6 +102,7 @@ export const MultiInvoicePayModal: React.FC<{ customer: Customer; onClose: () =>
                     ))}
                     <button type="button" onClick={addRow} className="text-xs font-bold text-emerald-700 flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> إضافة قائمة أخرى</button>
                   </div>
+                  <PaymentEmployeeField value={emp} onChange={setEmp} />
                   <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="ملاحظات (اختياري)" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
                 </>
               )}

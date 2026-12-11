@@ -321,6 +321,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [autoDebtReminderEvery, setAutoDebtReminderEvery] = useState<number>(settings.autoDebtReminderEvery || 7);
   const [autoDebtReminderTelegram, setAutoDebtReminderTelegram] = useState<boolean>(settings.autoDebtReminderTelegram === true);
   const [debtOverpayMode, setDebtOverpayMode] = useState<'warn' | 'block' | 'off'>(settings.debtOverpayMode || 'warn');
+  const [paymentEmployeeMode, setPaymentEmployeeMode] = useState<'off' | 'template' | 'manual'>(settings.paymentEmployeeMode || 'manual');
   const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
@@ -536,6 +537,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setGlobalBarcodeCapture(settings.globalBarcodeCapture !== false);
       setBackgroundBarcodeCapture(settings.backgroundBarcodeCapture === true);
       setDebtOverpayMode(settings.debtOverpayMode || 'warn');
+      setPaymentEmployeeMode(settings.paymentEmployeeMode || 'manual');
       setAutoDebtReminder(settings.autoDebtReminder === true);
       setAutoDebtReminderEvery(settings.autoDebtReminderEvery || 7);
       setAutoDebtReminderTelegram(settings.autoDebtReminderTelegram === true);
@@ -666,6 +668,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       globalBarcodeCapture,
       backgroundBarcodeCapture,
       debtOverpayMode,
+      paymentEmployeeMode,
       autoDebtReminder,
       autoDebtReminderEvery: Math.max(1, Math.round(Number(autoDebtReminderEvery) || 7)),
       autoDebtReminderTelegram,
@@ -2041,6 +2044,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 <option value="warn">تنبيه وتأكيد</option>
                 <option value="block">منع</option>
                 <option value="off">سماح دون تنبيه</option>
+              </select>
+            </div>
+            <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700" data-testid="set-pay-employee">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">اسم الموظف عند تسديد الديون</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">يُطلب اسم الموظف المستلم عند أي تسديد (عادي، عدة قوائم، أو قائمة من كشف الحساب): اختياره من قوالب الموظفين أو كتابته باليد، ويظهر في كشف الحساب.</span>
+              </div>
+              <select value={paymentEmployeeMode} onChange={(e) => setPaymentEmployeeMode(e.target.value as any)} className="text-xs border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1.5 bg-white dark:bg-[#0b1728] text-slate-800 dark:text-slate-200">
+                <option value="manual">كتابة باليد</option>
+                <option value="template">من قوالب الموظفين</option>
+                <option value="off">بلا (لا يُطلب)</option>
               </select>
             </div>
             {(window as any).electronAPI?.platform === 'win32' && (

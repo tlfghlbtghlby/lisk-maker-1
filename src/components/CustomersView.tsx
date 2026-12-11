@@ -10,6 +10,8 @@ import CustomerWhatsAppModal from './CustomerWhatsAppModal';
 import CustomerStatementPrint from './CustomerStatementPrint';
 import OverdueRemindersModal from './OverdueRemindersModal';
 import DebtAgingModal from './DebtAgingModal';
+import { InvoicePayModal, InvoicePayInfo } from './InvoicePayModal';
+import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 import { Customer, Invoice, PaymentRecord } from '../types';
 import { DateTimeField } from './DateTimeField';
 import { MultiInvoicePayModal } from './MultiInvoicePayModal';
@@ -189,6 +191,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
    * الرصيد بعد كل عملية: نرتّب كل حركات الزبون (قوائم آجلة + ديون يدوية + سندات تسديد غير ملغاة) زمنياً،
    * ثم نحسب للخلف انطلاقاً من الدين الحالي الفعلي، فيتطابق الرصيد بعد آخر عملية مع الدين الحالي دائماً.
    */
+  const [payInv, setPayInv] = useState<any>(null);
+  const [payEmp, setPayEmp] = useState('');
+  const empMode = usePaymentEmployeeMode();
+  const canPayInv = (inv: any) => inv.status !== 'returned' && inv.debtApplied !== false && (Number(inv.remainingAmount) || 0) > 0.0001 && hasPermission('canReceiveDebtPayment');
   const balCache: { id: string; m: Map<string, number> | null } = { id: '', m: null };
   const balanceAfterMap = (cust: Customer): Map<string, number> => {
     if (balCache.m && balCache.id === cust.id) return balCache.m;
@@ -248,6 +254,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     setSelectedCustomer(cust);
     setPaymentAmount(cust.totalDebt > 0 ? cust.totalDebt : '');
     setPaymentNotes('');
+    setPayEmp('');
     setRecentReceipt(null);
     setPaymentError(null);
     setIsPaymentModalOpen(true);
@@ -260,6 +267,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       setPaymentError('الرجاء إدخال مبلغ سداد صحيح أكبر من الصفر');
       return;
     }
+    if (!employeeOk(empMode, payEmp)) { setPaymentError('اختر أو اكتب اسم الموظف المستلم'); return; }
     setPaymentError(null);
 
     // سقف التسديد: مبلغ أكبر من الدين المستحق
@@ -277,7 +285,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     const receipt = recordPayment(
       selectedCustomer.id,
       Number(paymentAmount),
-      paymentNotes.trim() || 'تسديد دفعة نقدية على الحساب'
+      paymentNotes.trim() || 'تسديد دفعة نقدية على الحساب',
+      { employee: payEmp }
     );
 
     setRecentReceipt(receipt);
@@ -758,10 +767,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(inv.date)}</td>
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">{ret ? 'قائمة (مرتجعة)' : inv.type === 'direct' ? 'قائمة نقدية' : 'قائمة آجلة'}</span></td>
                       <td className="py-2 px-3 font-mono font-bold">{inv.invoiceNumber}</td>
-                      <td className="py-2 px-3 text-slate-600">إجمالي {formatMoney(inv.total)} · مدفوع {formatMoney(inv.paidAmount)}{inv.specialNote && <div className="text-[10px] font-bold text-amber-800">📝 {inv.specialNote}</div>}</td>
+                      <td className="py-2 px-3 text-slate-600">إجمالي {formatMoney(inv.total)} · مدفوع {formatMoney(inv.paidAmount)}<InvoicePayInfo invoiceId={inv.id} />{inv.specialNote && <div className="text-[10px] font-bold text-amber-800">📝 {inv.specialNote}</div>}</td>
                       <td className={`py-2 px-3 font-black ${ret || !(Number(inv.remainingAmount) > 0) ? 'text-slate-400' : 'text-amber-700'}`}>{ret ? '—' : Number(inv.remainingAmount) > 0 ? '+ ' + formatMoney(inv.remainingAmount) : formatMoney(0)}</td>
                       <td className="py-2 px-3">{balCell(bmap.get('inv_' + inv.id))}</td>
                       <td className="py-2 px-3 whitespace-nowrap">
+                        {canPayInv(inv) && <button data-testid="stmt-pay-inv" onClick={() => setPayInv(inv)} className="text-blue-700 hover:underline font-bold ml-3">تسديد</button>}
                         <button onClick={() => { setIsStatementOpen(false); onViewInvoice(inv); }} className="text-emerald-600 hover:underline font-bold">معاينة</button>
                         {!ret && <button onClick={() => { requestApproval('edit', inv.id, () => { setIsStatementOpen(false); openInvoiceEditor(inv.id); }); }} className="text-amber-700 hover:underline font-bold mr-3">تعديل</button>}
                         {!ret && <button onClick={() => { setIsStatementOpen(false); setReturnInvoiceId(inv.id); }} className="text-rose-700 hover:underline font-bold mr-3">استرجاع</button>}
@@ -793,7 +803,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(pay.date)}</td>
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{pay.voided ? 'تسديد (ملغى)' : 'تسديد'}</span></td>
                       <td className="py-2 px-3 font-mono font-bold text-blue-800">{pay.receiptNumber}</td>
-                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}</td>
+                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}{pay.employee && <div className="text-[10px] font-bold text-slate-500">الموظف: {pay.employee}</div>}</td>
                       <td className="py-2 px-3 font-black text-emerald-700">− {formatMoney(pay.amount)}</td>
                       <td className="py-2 px-3">{pay.voided ? <span className="text-slate-400">-</span> : balCell(bmap.get('pay_' + pay.id))}</td>
                       <td className="py-2 px-3 no-underline">
@@ -880,13 +890,14 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                               </td>
                               <td className="py-2 px-3 font-bold">{formatMoney(inv.total)}</td>
                               <td className="py-2 px-3 text-emerald-700 font-bold">
-                                {formatMoney(inv.paidAmount)}
+                                {formatMoney(inv.paidAmount)}<InvoicePayInfo invoiceId={inv.id} />
                               </td>
                               <td className="py-2 px-3 font-bold text-amber-800">
                                 {formatMoney(inv.remainingAmount)}
                               </td>
                               <td className="py-2 px-3">{balCell(balanceAfterMap(selectedCustomer).get('inv_' + inv.id))}</td>
                               <td className="py-2 px-3 text-center">
+                                {canPayInv(inv) && <button data-testid="stmt-pay-inv" onClick={() => setPayInv(inv)} className="text-blue-700 hover:underline font-bold ml-3">تسديد</button>}
                                 <button
                                   onClick={() => {
                                     setIsStatementOpen(false);
@@ -1159,6 +1170,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                   )}
                 </div>
 
+                <PaymentEmployeeField value={payEmp} onChange={setPayEmp} />
+
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     ملاحظات سند القبض
@@ -1196,6 +1209,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       )}
 
       {/* إضافة دين بمبلغ محدد */}
+      {payInv && <InvoicePayModal invoice={payInv} onClose={() => setPayInv(null)} />}
       {multiPayFor && <MultiInvoicePayModal customer={multiPayFor} onClose={() => setMultiPayFor(null)} />}
 
       {debtFor && (
