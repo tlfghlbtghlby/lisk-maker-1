@@ -308,6 +308,34 @@ Deno.serve(async (req) => {
       return json({ ok: true, accessToken: await dec(data?.access_token), ref: data?.project_ref || '' });
     }
 
+    // ---- Cloudflare R2 الخاص بالمحل: الحفظ يفعّل للمحل صور R2 (عرض تلقائي)، والحذف يعيده لتخزين سحابة المحل (تنزيل بالضغط) ----
+    if (action === 'r2_get' || action === 'r2_save' || action === 'r2_delete') {
+      const uid = String(body?.uid || '').slice(0, 120);
+      if (!uid) return json({ error: 'bad_input' }, 400);
+      const setFlag = async (on: boolean) => { const u = await getDoc('users', uid); if (u) await putDoc('users', uid, { ...u, enableR2Images: on }); };
+      if (action === 'r2_get') {
+        const { data } = await sb.from('shop_r2').select('account_id,access_key_id,secret_access_key,bucket,public_base').eq('uid', uid).maybeSingle();
+        return json({ ok: true, accountId: data?.account_id || '', accessKeyId: data?.access_key_id || '', hasSecret: !!data?.secret_access_key, bucket: data?.bucket || '', publicBase: data?.public_base || '' });
+      }
+      if (action === 'r2_delete') { await sb.from('shop_r2').delete().eq('uid', uid); await setFlag(false); return json({ ok: true }); }
+      const t = (v: unknown) => String(v ?? '').trim();
+      const accountId = t(body?.accountId), accessKeyId = t(body?.accessKeyId), secret = t(body?.secretAccessKey), bucket = t(body?.bucket), publicBase = t(body?.publicBase).replace(/\/+$/, '');
+      if (!/^[a-f0-9]{32}$/i.test(accountId)) return json({ error: 'bad_account_id' }, 400);
+      if (!/^[A-Za-z0-9]{16,64}$/.test(accessKeyId)) return json({ error: 'bad_access_key' }, 400);
+      if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket)) return json({ error: 'bad_bucket' }, 400);
+      if (!/^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(publicBase)) return json({ error: 'bad_public_base' }, 400);
+      const { data: old } = await sb.from('shop_r2').select('secret_access_key').eq('uid', uid).maybeSingle();
+      if (secret.length > 0 && (secret.length < 30 || secret.length > 100)) return json({ error: 'bad_secret' }, 400);
+      if (!secret && !old?.secret_access_key) return json({ error: 'bad_secret' }, 400); // أول حفظ يلزمه المفتاح السري؛ بعده يُترك فارغاً للإبقاء
+      const { error } = await sb.from('shop_r2').upsert({
+        uid, account_id: accountId.toLowerCase(), access_key_id: accessKeyId, secret_access_key: secret ? await enc(secret) : old!.secret_access_key,
+        bucket, public_base: publicBase, updated_at: new Date().toISOString(),
+      });
+      if (error) return json({ error: 'store_failed' }, 500);
+      await setFlag(true);
+      return json({ ok: true });
+    }
+
     if (action === 'save_creds' || action === 'get_creds') {
       // بيانات حسابات المحل (إيميل Supabase، إيميل Google Play، كلمة مرور Supabase): مقفلة بمفتاح الإدارة فقط
       const uid = String(body?.uid || '').slice(0, 120);
