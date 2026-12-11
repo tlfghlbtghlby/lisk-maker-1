@@ -1,8 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Link2, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload, tgInfo } from '../utils/telegram';
-import { cloudImgBase, uploadCloudImage } from '../utils/cloudImages';
+import { cloudImgBase, uploadCloudImage, prepareCloudImages } from '../utils/cloudImages';
 import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -32,6 +32,9 @@ export const TelegramImagesSection: React.FC = () => {
   const cloudMap = useRef<Record<string, number>>({});
 
   const saveTg = (patch: any) => updateSettings({ telegram: { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}), ...patch } });
+  const r2Enabled = currentUser?.enableR2Images === true;
+  const [, tick] = useState(0);
+  useEffect(() => { if (r2Enabled) prepareCloudImages(storeUid, true).then(() => tick(n => n + 1)); }, [r2Enabled, storeUid]);
   const cloudOn = !!cloudImgBase(storeUid);
   const mapped = Object.keys(settings.cloudImgBase ? (settings.cloudImgMap || {}) : (settings.tgImageMap || {})).length;
 
@@ -67,6 +70,7 @@ export const TelegramImagesSection: React.FC = () => {
   const upload = async (redo = false) => {
     setBusy(true); stop.current = false; setMsg(null);
     try {
+      await prepareCloudImages(storeUid, r2Enabled);
       if (!cloudImgBase(storeUid) && !tg.imgLinked) {
         const r0 = await tgStatus({ storeUid, secret: tg.secret, kind: 'images' });
         if (!(r0?.linked > 0)) { setMsg({ ok: false, text: 'المجموعة غير مرتبطة بعد. اضغط «ربط مجموعة» أولاً وأضف البوت لمجموعتك.' }); return; }

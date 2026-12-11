@@ -155,6 +155,9 @@ Deno.serve(async (req) => {
         const d: any = (data as any).data;
         const out: any = pick(d, TOP_FLAGS);
         out.settings = pick(d.settings, SETTINGS_KEYS);
+        // الصور على Cloudflare R2: الرابط من الخادم (لا من إعدادات المحل) ويُفعَّل بقرار المدير فقط
+        const r2Pub = (Deno.env.get('R2_PUBLIC_BASE') || '').replace(/\/+$/, '');
+        if (rec?.enableR2Images === true && r2Pub) out.r2Base = `${r2Pub}/${bare.replace(/[^A-Za-z0-9_@.-]/g, '_')}/`;
         out.user = pick(d.user, ['enableCustomerPriceChecker', 'enableWholesalePrice', 'enableSpecialPrice']);
         // الميزة معطّلة (من المدير أو المحل): لا مواد تُرسل أصلاً، وليس فقط إخفاؤها في الواجهة
         const on = [d.enableCustomerPriceChecker, d.settings?.enableCustomerPriceChecker, d.user?.enableCustomerPriceChecker].every((v) => v !== false);

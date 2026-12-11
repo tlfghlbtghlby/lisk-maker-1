@@ -365,10 +365,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }
 
         const st = foundData.settings || {};
-        imgAuto = foundData.enableImageAutoLoad === true;
+        const r2b = typeof foundData.r2Base === 'string' && /^https:\/\/[^\s"'<>]+\/$/.test(foundData.r2Base) ? foundData.r2Base : '';
+        imgAuto = foundData.enableImageAutoLoad === true || !!r2b; // R2 بلا رسوم نقل: تلقائي دائماً
         tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
         cloudImgMap = st.cloudImgMap && typeof st.cloudImgMap === 'object' ? st.cloudImgMap : {};
-        cloudImgBase = typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '';
+        cloudImgBase = r2b || (typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '');
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
