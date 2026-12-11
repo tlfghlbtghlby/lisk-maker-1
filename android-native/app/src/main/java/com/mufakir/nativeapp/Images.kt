@@ -41,7 +41,7 @@ object LocalImages {
     fun count(ctx: Context) = dir(ctx).listFiles()?.size ?: 0
 }
 
-/** رفع صورة المادة إلى مخزن صور المحل الخاص (Cloudflare) إن كان مفعّلاً له. يرجع null عند النجاح أو عند عدم التفعيل، وإلا نص الخطأ. */
+/** رفع صورة المادة: إلى Cloudflare الخاص بالمحل إن كان مربوطاً، وإلا إلى مخزن سحابة المحل. يرجع null عند النجاح أو عند عدم التفعيل، وإلا نص الخطأ. */
 object R2Upload {
     suspend fun upload(ctx: Context, s: Session, pid: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         try {
@@ -50,13 +50,18 @@ object R2Upload {
             val main = CloudCfg.MAIN
             val (code, txt) = Cloud.postJsonText(main.url + "/functions/v1/r2-media", main.key,
                 org.json.JSONObject().put("action", "sign_put").put("uid", s.uid).put("passwordHash", s.pwHash).put("pid", pid.replace(Regex("[^A-Za-z0-9_-]"), "_")))
-            if (code !in 200..299) return@withContext null // غير مفعّل لهذا المحل: تبقى الصورة على الجهاز
-            val url = org.json.JSONObject(txt).optString("url")
-            if (url.isEmpty()) return@withContext null
+            val r2Url = if (code in 200..299) org.json.JSONObject(txt).optString("url") else ""
+            val name = pid.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg"
+            // غير مربوط بـ Cloudflare: يُرفع إلى مخزن سحابة المحل (تنزل الصور عند الضغط في فاحص الأسعار)
+            val cloud = s.cloud
+            val url = if (r2Url.isNotEmpty()) r2Url else if (cloud != null) "${cloud.url}/storage/v1/object/pimg/$name" else return@withContext null
             val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             try {
-                c.requestMethod = "PUT"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 60000
+                c.requestMethod = if (r2Url.isNotEmpty()) "PUT" else "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 60000
                 c.setRequestProperty("Content-Type", "image/jpeg")
+                if (r2Url.isEmpty() && cloud != null) {
+                    c.setRequestProperty("apikey", cloud.key); c.setRequestProperty("Authorization", "Bearer ${ShopTokens.bearer(cloud)}"); c.setRequestProperty("x-upsert", "true"); c.setRequestProperty("Cache-Control", "max-age=31536000")
+                }
                 c.outputStream.use { it.write(data) }
                 if (c.responseCode in 200..299) null else "تعذر رفع الصورة (${c.responseCode})"
             } finally { c.disconnect() }
