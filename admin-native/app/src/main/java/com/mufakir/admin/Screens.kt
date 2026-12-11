@@ -232,6 +232,8 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
     val flags = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>().also { m -> FEATURES.forEach { m[it.key] = it.defaultOn } } }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    // بعد نجاح إنشاء الحساب نتذكّر معرّفه: إن فشلت خطوة لاحقة فإعادة الضغط تكمل الإعداد ولا تحاول الإنشاء ثانيةً («الاسم مستخدم»)
+    var createdUid by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
@@ -263,15 +265,18 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
             Button(enabled = !busy, onClick = {
                 busy = true; err = null
                 scope.launch {
-                    var created = false
+                    var created = createdUid != null
                     try {
                         val hasCloud = cUrl.isNotBlank()
-                        Api.call(key, "client_create") {
-                            put("username", username.trim()); put("password", password)
-                            put("storeName", store.trim()); put("displayName", name.trim()); put("phone", phone.trim()); put("delta", delta)
+                        if (createdUid == null) {
+                            Api.call(key, "client_create") {
+                                put("username", username.trim()); put("password", password)
+                                put("storeName", store.trim()); put("displayName", name.trim()); put("phone", phone.trim()); put("delta", delta)
+                            }
+                            created = true
+                            createdUid = "user_" + username.trim().lowercase()
                         }
-                        created = true
-                        val uid = "user_" + username.trim()
+                        val uid = createdUid!!
                         val fields = org.json.JSONObject()
                         FEATURES.forEach { fields.put(it.key, flags[it.key] == true) }
                         if (hasCloud) fields.put("cloud", org.json.JSONObject().put("url", cUrl.trim().trimEnd('/')).put("anonKey", cKey.trim()).put("enabled", cOn).put("delta", false))
@@ -292,7 +297,7 @@ fun CreateDialog(key: String, onClose: () -> Unit, onCreated: () -> Unit) {
                         if (note != null) err = note else onCreated()
                         if (note != null) { /* يبقى الحوار ليرى المدير الملاحظة */ }
                     } catch (e: ApiError) {
-                        err = if (created) "أُنشئ الحساب لكن تعذّر إكمال الإعداد: " + e.message else e.message
+                        err = if (created) "أُنشئ الحساب لكن تعذّر إكمال الإعداد: ${e.message}\nأصلح السبب واضغط «إنشاء» مرة ثانية لإكمال الإعداد (لن يُنشأ الحساب مرتين)." else e.message
                     }
                     busy = false
                 }
