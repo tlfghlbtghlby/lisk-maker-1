@@ -3,7 +3,8 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef,
 import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
 import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired, clearShopTokens } from '../utils/shopCloud';
-import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword } from '../supabase';
+import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword, storeSessionFromRecord } from '../supabase';
+import { enterBranchRecord } from '../utils/branches';
 import { 
   Product, 
   Customer, 
@@ -257,6 +258,11 @@ interface AppContextType {
   syncNow: () => Promise<void>;
   loginUser: (user: any) => Promise<{ success: boolean; error?: string } | void>;
   logout: () => Promise<void>;
+  /** حساب المالك الأصلي عندما يكون المستخدم داخل فرع (وإلا null) */
+  parentSession: any;
+  branchPerm: 'full' | 'read';
+  enterBranch: (branchUid: string) => Promise<{ success: boolean; error?: string }>;
+  returnToParent: () => Promise<{ success: boolean; error?: string }>;
   sessionRole: SessionRole;
   permissions: RolePermissions;
   switchSession: (targetRole: SessionRole, passwordOrPin?: string, targetSupervisorId?: string) => Promise<{ success: boolean; error?: string }>;
@@ -4259,6 +4265,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // ===== الدخول لفرع والعودة منه: تسجيل دخول حقيقي بحساب الفرع بعد رفع تغييرات المحل الحالي =====
+  const PARENT_KEY = 'parent_client_session';
+  const [parentSession, setParentSession] = useState<any>(() => { try { const r = localStorage.getItem(PARENT_KEY); return r ? JSON.parse(r) : null; } catch { return null; } });
+  const [branchPerm, setBranchPerm] = useState<'full' | 'read'>(() => { try { return localStorage.getItem('branch_perm') === 'read' ? 'read' : 'full'; } catch { return 'full'; } });
+  const switchAccount = async (record: any, parent: any | null, perm: 'full' | 'read'): Promise<{ success: boolean; error?: string }> => {
+    await syncNow(); // لا نترك تغييرات غير مرفوعة للمحل الحالي
+    if (uploadFailedRef.current) return { success: false, error: 'تعذّر رفع تغييرات هذا المحل للسحابة. تحقق من الاتصال ثم حاول مرة ثانية.' };
+    try {
+      if (parent) localStorage.setItem(PARENT_KEY, JSON.stringify(parent)); else localStorage.removeItem(PARENT_KEY);
+      localStorage.setItem('branch_perm', perm);
+    } catch {}
+    setParentSession(parent);
+    setBranchPerm(perm);
+    await logout();
+    setShopCloudRequired(record.uid, record.requiresCloud === true);
+    if (record.cloud) setShopCloudCfg(record.uid, record.cloud);
+    await loginUser(storeSessionFromRecord(record));
+    return { success: true };
+  };
+  const enterBranch = async (branchUid: string) => {
+    try { const { record, perm } = await enterBranchRecord(branchUid); return await switchAccount(record, currentUser, perm); }
+    catch (e: any) { return { success: false, error: e?.message || 'تعذّر الدخول للفرع.' }; }
+  };
+  const returnToParent = async () => {
+    if (!parentSession) return { success: false, error: 'لا يوجد حساب رئيسي للعودة إليه.' };
+    return switchAccount(parentSession, null, 'full');
+  };
+
   const loginUser = async (user: any): Promise<{ success: boolean; error?: string } | void> => {
     setCurrentUser(user);
     setShifts([]);
@@ -4373,6 +4407,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncNow,
         loginUser,
         logout,
+        parentSession,
+        branchPerm,
+        enterBranch,
+        returnToParent,
         sessionRole,
         permissions,
         switchSession,

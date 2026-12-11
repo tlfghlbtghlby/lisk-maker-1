@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useApp } from '../context/AppContext';
 import { addBranch, listBranches, removeBranch, type Branch } from '../utils/branches';
 
 /** إعدادات الفروع والمخازن: ربط حساب فرع بحساب المالك (اسم مستخدم وكلمة سر مرة واحدة للتحقق، ولا تُحفظ). */
 export const BranchesSettingsCard: React.FC = () => {
+  const { enterBranch, parentSession } = useApp();
   const [rows, setRows] = useState<Branch[] | null>(null);
   const [err, setErr] = useState('');
   const [ident, setIdent] = useState('');
@@ -23,6 +25,12 @@ export const BranchesSettingsCard: React.FC = () => {
       setIdent(''); setPw('');
       await load();
     } catch (e: any) { setErr(e?.message || 'تعذّر الربط.'); } finally { setBusy(false); setPw(''); }
+  };
+  const open = async (b: Branch) => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    const r = await enterBranch(b.uid);
+    if (!r.success) { setErr(r.error || 'تعذّر الدخول للفرع.'); setBusy(false); }
   };
   const del = async (b: Branch) => {
     if (busy || !window.confirm(`إلغاء ربط «${b.name}»؟ لن يُحذف الفرع ولا بياناته، فقط ينفصل عن حسابك.`)) return;
@@ -51,6 +59,7 @@ export const BranchesSettingsCard: React.FC = () => {
                 {!b.isActive ? ' · الحساب معطّل' : b.expired ? ' · الاشتراك منتهٍ' : !b.cloud ? ' · بلا سحابة خاصة' : ''}
               </div>
             </div>
+            {!parentSession && <button type="button" disabled={busy || !b.isActive || b.expired || !b.cloud} onClick={() => open(b)} className="px-3 py-1.5 text-[11px] font-bold rounded-lg bg-emerald-700 text-white cursor-pointer disabled:opacity-50" data-testid="branch-open">فتح الفرع</button>}
             <button type="button" disabled={busy} onClick={() => del(b)} className="px-3 py-1.5 text-[11px] font-bold rounded-lg border border-rose-300 text-rose-700 dark:text-rose-300 dark:border-rose-800 cursor-pointer disabled:opacity-50">إلغاء الربط</button>
           </div>
         ))}

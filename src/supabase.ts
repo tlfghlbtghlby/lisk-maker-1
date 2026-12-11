@@ -330,6 +330,13 @@ function toSession(record: any) {
   return rest;
 }
 
+/** يحفظ سجل حساب كجلسة نشطة على هذا الجهاز (يُستعمل عند دخول المالك لفرعه والعودة منه). */
+export function storeSessionFromRecord(record: any) {
+  const s = toSession(record);
+  saveSession(s);
+  return s;
+}
+
 function saveSession(session: any) {
   try {
     localStorage.setItem('active_client_session', JSON.stringify(session));

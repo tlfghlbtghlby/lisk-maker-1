@@ -1,0 +1,23 @@
+import React, { useState } from 'react';
+import { useApp } from '../context/AppContext';
+
+/** شريط ثابت يظهر عندما يكون المالك داخل حساب فرع: يعرض اسم الفرع وزر العودة لحسابه الرئيسي. */
+export const BranchBanner: React.FC = () => {
+  const { parentSession, currentUser, returnToParent, branchPerm } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!parentSession) return null;
+  const back = async () => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    const r = await returnToParent();
+    if (!r.success) { setErr(r.error || 'تعذّرت العودة.'); setBusy(false); }
+  };
+  return (
+    <div className="bg-amber-100 dark:bg-amber-950 border-b border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-100 px-4 py-1.5 text-xs flex items-center gap-3" data-testid="branch-banner">
+      <span className="font-bold truncate">أنت داخل فرع: {currentUser?.storeName || currentUser?.displayName || currentUser?.username}{branchPerm === 'read' ? ' (قراءة فقط)' : ''}</span>
+      <button type="button" disabled={busy} onClick={back} className="ms-auto px-3 py-1 rounded-lg bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-50 shrink-0">{busy ? 'جاري الرفع والعودة…' : `العودة إلى ${parentSession.storeName || parentSession.displayName || 'الحساب الرئيسي'}`}</button>
+      {err && <span className="text-rose-700 dark:text-rose-300" role="alert">{err}</span>}
+    </div>
+  );
+};

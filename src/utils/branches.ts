@@ -12,7 +12,7 @@ export interface Branch {
 }
 
 /** يستدعي دالة branch-link بهوية المالك من جلسة الجهاز. يرمي Error برسالة عربية عند الفشل. */
-async function call(op: 'list' | 'add' | 'remove' | 'auth', extra: Record<string, unknown> = {}): Promise<any> {
+async function call(op: 'list' | 'add' | 'remove' | 'auth' | 'enter', extra: Record<string, unknown> = {}): Promise<any> {
   const s: any = getActiveLocalSession();
   if (!s?.uid || typeof s.passwordHash !== 'string') throw new Error('سجّل الدخول أولاً.');
   const ctl = new AbortController();
@@ -39,3 +39,8 @@ export const listBranches = async (): Promise<Branch[]> => (await call('list')).
 /** كلمة سر الفرع تُرسل مرة واحدة للتحقق ولا تُحفظ في أي مكان. */
 export const addBranch = async (identifier: string, password: string, perm: 'full' | 'read'): Promise<Branch> => (await call('add', { identifier, password, perm })).branch;
 export const removeBranch = async (branchUid: string): Promise<void> => { await call('remove', { branchUid }); };
+/** سجل حساب الفرع لتسجيل دخول المالك فيه (الخادم يتحقق من الربط وأن الفرع فعّال). */
+export const enterBranchRecord = async (branchUid: string): Promise<{ record: any; perm: 'full' | 'read' }> => {
+  const j = await call('enter', { branchUid });
+  return { record: j.record, perm: j.perm === 'read' ? 'read' : 'full' };
+};

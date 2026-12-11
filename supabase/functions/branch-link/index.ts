@@ -3,7 +3,8 @@
 //  list:   {op:'list'}                              ← {ok, branches:[{uid,name,perm,addedAt,isActive,expired,cloud}]}
 //  add:    {op:'add', identifier, password, perm?}  ← {ok, branch}
 //  remove: {op:'remove', branchUid}                 ← {ok}
-//  auth:   {op:'auth', branchUid}                   ← {ok, session, cloud}  (جلسة سحابة الفرع عبر shop-auth؛ هاش الفرع لا يغادر الخادم)
+//  enter:  {op:'enter', branchUid}                  ← {ok, record, perm}  (سجل حساب الفرع لتسجيل دخول المالك فيه)
+//  auth:   {op:'auth', branchUid}                  ← {ok, session, cloud}  (جلسة سحابة الفرع عبر shop-auth؛ هاش الفرع لا يغادر الخادم)
 // perm 'read' تُحفظ وتُعاد للواجهة لتخفي أزرار التعديل فقط؛ لا يفرضها الخادم لأن جلسة السحابة واحدة. shortcut: فرض القراءة فقط يحتاج مستخدماً تقنياً بصلاحية قراءة، عند الحاجة.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
@@ -101,6 +102,16 @@ Deno.serve(async (req) => {
       await putLinks(uid, links.filter((l) => l.uid !== buid));
       await audit(uid, buid, 'remove');
       return json({ ok: true });
+    }
+
+    // دخول المالك لفرعه كجلسة عادية: يعيد سجل حساب الفرع (بدون كلمة سر نصية) كما تفعل account-login. المالك هو من كتب كلمة سر الفرع عند الربط.
+    if (op === 'enter') {
+      const b = await getUser(buid);
+      if (!b || b.isActive === false) return json({ error: 'branch_inactive', message: 'حساب الفرع معطّل أو محذوف.' }, 403);
+      if (expired(b)) return json({ error: 'branch_expired', message: 'اشتراك الفرع منتهٍ.' }, 403);
+      const { password: _drop, ...rec } = b;
+      await audit(uid, buid, 'enter');
+      return json({ ok: true, record: { ...rec, uid: b.uid || buid }, perm: link.perm });
     }
 
     if (op === 'auth') {
