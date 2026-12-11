@@ -96,6 +96,7 @@ const tgLoaded = new Set<string>();
 let tgImgMap: Record<string, string> = {};
 let cloudImgMap: Record<string, number> = {};
 let cloudImgBase = '';
+let imgAuto = false; // يضبطه المدير: الصور تنزل تلقائياً مع التمرير بدل زر ⬇
 const cloudImgUrl = (id: string): string | null => { const v = cloudImgMap[id]; return cloudImgBase && v ? `${cloudImgBase}${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.jpg?v=${v}` : null; };
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
 async function approxImage(name: string, barcode?: string): Promise<string | null> {
@@ -120,8 +121,8 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
   const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر بلا مرور بسحابة POS
   const tgSrc = lan ? null : (cSrc || tgImgUrl(item.id)); // الصورة لا تُنزَّل إلا بزر ⬇ (توفيراً لحد النقل)، وبعد أول تنزيل يحفظها المتصفح
-  const [dl, setDl] = useState<boolean>(tgLoaded.has(item.id));
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && tgLoaded.has(item.id) ? tgSrc : null));
+  const [dl, setDl] = useState<boolean>(imgAuto || tgLoaded.has(item.id));
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && (imgAuto || tgLoaded.has(item.id)) ? tgSrc : null));
   const approx = !lan && !!src && !tgSrc;
   useEffect(() => { if (lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
@@ -364,6 +365,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         }
 
         const st = foundData.settings || {};
+        imgAuto = foundData.enableImageAutoLoad === true;
         tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
         cloudImgMap = st.cloudImgMap && typeof st.cloudImgMap === 'object' ? st.cloudImgMap : {};
         cloudImgBase = typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '';

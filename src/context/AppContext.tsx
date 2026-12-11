@@ -1803,6 +1803,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           offers: [],
           features: storeFeatures,
           enableCheckerPlus: (currentUser as any)?.enableCheckerPlus === true,
+          enableImageAutoLoad: (currentUser as any)?.enableImageAutoLoad === true,
           lastSavedByClient: currentSessionId,
           updatedAt: new Date().toISOString()
         });

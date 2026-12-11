@@ -45,7 +45,7 @@ const SETTINGS_KEYS = [
   'checkerStockMode', 'checkerRedMax', 'checkerYellowMax', 'checkerFallbackWholesale', 'checkerFallbackSuper', 'checkerFallbackSpecial',
   'enableWholesale', 'showSuperWholesale', 'showSpecialPrice', 'showOfferChips', 'promotions', 'enableWholesalePrice', 'enableSpecialPrice',
 ];
-const TOP_FLAGS = ['enableCustomerPriceChecker', 'enableCheckerPlus', 'enableWholesalePrice', 'enableSpecialPrice', 'storeName'];
+const TOP_FLAGS = ['enableCustomerPriceChecker', 'enableCheckerPlus', 'enableImageAutoLoad', 'enableWholesalePrice', 'enableSpecialPrice', 'storeName'];
 const PRODUCT_KEYS = ['id', 'barcode', 'code', 'name', 'productName', 'price', 'retailPrice', 'unitPrice', 'stock', 'category'];
 const ITEM_KEYS = ['code', 'barcode', 'productId', 'productName', 'name', 'unitPrice', 'price', 'retailPrice'];
 

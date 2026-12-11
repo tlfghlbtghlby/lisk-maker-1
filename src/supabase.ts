@@ -414,6 +414,8 @@ export interface UpdateClientInput {
   enableAccounting?: boolean;
   enableStaff?: boolean;
   enableCheckerPlus?: boolean;
+  /** يضبطه المدير: تنزيل صور قارئ الأسعار تلقائياً مع التمرير (الافتراضي بالضغط على ⬇) */
+  enableImageAutoLoad?: boolean;
   enableSessions?: boolean;
   /** مدد تفعيل الميزات (من/إلى لكل ميزة) */
   featureTimers?: Record<string, { from?: string; to?: string } | undefined>;
