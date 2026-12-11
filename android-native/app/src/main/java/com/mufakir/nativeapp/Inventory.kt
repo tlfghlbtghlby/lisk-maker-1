@@ -161,27 +161,29 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
         }
     }
 
-    sel?.let { p -> ProductDialog(p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }) }
+    sel?.let { p -> ProductDialog(session, p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }) }
     if (adding || editing != null) {
         EditDialog(session, editing, serialsOn, onDone = { adding = false; editing = null; onSaved() }, onClose = { adding = false; editing = null })
     }
 }
 
 @Composable
-private fun ProductDialog(p: Prod, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
+private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun pushCloud() { scope.launch { R2Upload.upload(ctx, session, p.id)?.let { note = it } } }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { b: Bitmap? ->
-        if (b != null) { LocalImages.save(ctx, p.id, b); onChanged(); note = "تم حفظ الصورة على هذا الجهاز." }
+        if (b != null) { LocalImages.save(ctx, p.id, b); onChanged(); note = "تم حفظ الصورة."; pushCloud() }
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) camera.launch(null) else note = "لا يمكن استخدام الكاميرا بدون إذن."
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u: Uri? ->
         if (u != null) {
-            if (LocalImages.saveFromUri(ctx, p.id, u)) { onChanged(); note = "تم حفظ الصورة على هذا الجهاز." } else note = "تعذر قراءة الصورة."
+            if (LocalImages.saveFromUri(ctx, p.id, u)) { onChanged(); note = "تم حفظ الصورة."; pushCloud() } else note = "تعذر قراءة الصورة."
         }
     }
 
