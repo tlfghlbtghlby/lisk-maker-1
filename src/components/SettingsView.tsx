@@ -2896,7 +2896,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       {sec('security') && sessionRole === 'admin' && <AuditLogCard />}
       {sec('branches') && sessionRole === 'admin' && <BranchesSettingsCard />}
       {sec('branches') && sessionRole === 'admin' && <BranchCatalogCard />}
-      {sec('branches') && sessionRole === 'admin' && <BranchCopyOutCard />}
+      {sec('branches') && sessionRole === 'admin' && <><BranchCopyOutCard mode="stock" /><BranchCopyOutCard mode="prices" /></>}
       {sec('sessions') && <SupervisorLoginSettings />}
 
       {/* إدارة الجلسات والصلاحيات (المشرفين، الشفتات، الأجهزة، والصلاحيات مع canViewCostPrice) */}

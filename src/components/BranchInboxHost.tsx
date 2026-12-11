@@ -55,7 +55,9 @@ export const BranchInboxHost: React.FC = () => {
 
   useEffect(() => { if (!uid || isAdmin) return; const f = setTimeout(poll, 10_000); const t = setInterval(poll, 120_000); return () => { clearTimeout(f); clearInterval(t); }; }, [uid, isAdmin, poll]);
 
+  const allowSave = () => { (window as any).__brApproveUntil = Date.now() + 20000; };
   const accept = async (r: BranchRequest) => {
+    allowSave();
     setBusy(true);
     try {
       const c = await reqClaim(r.id); if (!c) { setTransfers((x) => x.filter((y) => y.id !== r.id)); setBusy(false); return; }
@@ -92,6 +94,7 @@ export const BranchInboxHost: React.FC = () => {
     setBusy(false);
   };
   const applyPull = async () => {
+    allowSave();
     if (!prev) return; setBusy(true);
     const res = await live.current.addProductsBulk([...prev.plan.updates, ...prev.plan.adds]);
     await reqFinish(prev.r.id, res?.success ? 'done' : 'rejected', res?.success ? '' : 'apply_failed').catch(() => {});

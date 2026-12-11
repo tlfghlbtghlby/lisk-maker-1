@@ -226,6 +226,12 @@ Deno.serve(async (req) => {
     const link = links.find((l) => l.uid === buid);
     if (!link) return json({ error: 'not_linked', message: 'هذا الفرع غير مربوط بحسابك.' }, 404);
 
+    if (op === 'set_perm') {
+      await putLinks(uid, links.map((l) => (l.uid === buid ? { ...l, perm: body?.perm === 'read' ? 'read' : 'full' } : l)));
+      await audit(uid, buid, 'set_perm');
+      return json({ ok: true });
+    }
+
     if (op === 'remove') {
       await putLinks(uid, links.filter((l) => l.uid !== buid));
       await audit(uid, buid, 'remove');

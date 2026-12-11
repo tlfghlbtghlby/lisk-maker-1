@@ -52,6 +52,7 @@ export const unlinkNotice = (names: string[]) => `تم فك ربط الفرع «
 export const addBranch = async (identifier: string, password: string, perm: 'full' | 'read'): Promise<Branch> => (await call('add', { identifier, password, perm })).branch;
 export const removeBranch = async (branchUid: string): Promise<void> => { await call('remove', { branchUid }); };
 /** سجل حساب الفرع لتسجيل دخول المالك فيه (الخادم يتحقق من الربط وأن الفرع فعّال). */
+export const setBranchPerm = async (branchUid: string, perm: 'full' | 'read') => { await call('set_perm', { branchUid, perm }); };
 export const enterBranchRecord = async (branchUid: string): Promise<{ record: any; perm: 'full' | 'read' }> => {
   const j = await call('enter', { branchUid });
   return { record: j.record, perm: j.perm === 'read' ? 'read' : 'full' };

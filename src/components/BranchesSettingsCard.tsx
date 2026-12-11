@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { addBranch, listBranchesFull, removeBranch, unlinkNotice, type Branch } from '../utils/branches';
+import { addBranch, listBranchesFull, removeBranch, setBranchPerm, unlinkNotice, type Branch } from '../utils/branches';
 
 /** إعدادات الفروع والمخازن: ربط حساب فرع بحساب المالك (اسم مستخدم وكلمة سر مرة واحدة للتحقق، ولا تُحفظ). */
 export const BranchesSettingsCard: React.FC = () => {
@@ -64,7 +64,7 @@ export const BranchesSettingsCard: React.FC = () => {
             <div className="flex-1 min-w-0">
               <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{b.name}</div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {b.perm === 'read' ? 'قراءة فقط' : 'صلاحية كاملة'}
+                <select value={b.perm} disabled={busy} onChange={async (e) => { setBusy(true); try { await setBranchPerm(b.uid, e.target.value === 'read' ? 'read' : 'full'); await load(); } catch (x: any) { setErr(x?.message || 'تعذّر التغيير.'); } setBusy(false); }} className="px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white"><option value="full">صلاحية كاملة</option><option value="read">قراءة فقط</option></select>
                 {!b.isActive ? ' · الحساب معطّل' : b.expired ? ' · الاشتراك منتهٍ' : !b.cloud ? ' · بلا سحابة خاصة' : ''}
               </div>
             </div>
