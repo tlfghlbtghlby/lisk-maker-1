@@ -53,6 +53,14 @@ object LocalImages {
         if (bmp != null) { save(ctx, id, bmp); true } else false
     } catch (e: Throwable) { false }
 
+    /** ينزّل صورة مادة رُفعت من جهاز آخر (رابط عام) ويحفظها محلياً. يُستدعى من خيط خلفي. */
+    fun pull(ctx: Context, id: String, base: String, ver: Long): Boolean = try {
+        val c = java.net.URL(base + id.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg?v=" + ver).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 30000
+        val bmp = if (c.responseCode in 200..299) c.inputStream.use { BitmapFactory.decodeStream(it) } else null
+        if (bmp != null) { save(ctx, id, bmp); true } else false
+    } catch (e: Throwable) { false }
+
     fun delete(ctx: Context, id: String) { file(ctx, id).delete(); cache.remove(id) }
     fun count(ctx: Context) = dir(ctx).listFiles()?.size ?: 0
 }

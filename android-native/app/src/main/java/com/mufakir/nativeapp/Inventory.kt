@@ -80,7 +80,7 @@ private fun Thumb(p: Prod, size: Int, version: Int) {
 }
 
 @Composable
-fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null, serialsOn: Boolean = false) {
+fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null, serialsOn: Boolean = false, settings: org.json.JSONObject? = null) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
@@ -90,6 +90,19 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
     var adding by remember { mutableStateOf(false) }
     var imgVersion by remember { mutableIntStateOf(0) }
     var msg by remember { mutableStateOf<String?>(null) }
+
+    // صور رُفعت من جهاز آخر (الويندوز أو هاتف آخر): تُنزَّل تلقائياً وتظهر هنا
+    androidx.compose.runtime.LaunchedEffect(all, settings) {
+        val map = settings?.optJSONObject("cloudImgMap") ?: return@LaunchedEffect
+        val base = settings.optString("cloudImgBase")
+        if (base.isEmpty()) return@LaunchedEffect
+        val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            var n = 0
+            for (p in all) if (map.has(p.id) && !LocalImages.has(ctx, p.id) && LocalImages.pull(ctx, p.id, base, map.optLong(p.id))) n++
+            n
+        }
+        if (got > 0) imgVersion++
+    }
 
     val shown = remember(all, q, onlyLow) {
         val t = q.trim().lowercase()
