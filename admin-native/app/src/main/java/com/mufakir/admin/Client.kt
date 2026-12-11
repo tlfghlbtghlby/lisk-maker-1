@@ -230,6 +230,22 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
                     r.optString("message").ifEmpty { "تم" }
                 }
             }) { Text("رفع تعديلات هيكل السحابة لهذا المحل") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !busy && token.trim().length >= 20, modifier = Modifier.weight(1f), onClick = {
+                    run { Api.call(key, "save_token") { put("uid", uid); put("accessToken", token.trim()) }; "حُفظ الرمز بعد التحقق منه ✅" }
+                }) { Text("حفظ الرمز") }
+                OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                    run {
+                        // يختبر الرمز المحفوظ على الخادم فعلياً بالاتصال بمشروع المحل (احفظ الرمز أولاً)
+                        val sh = Api.call(key, "status") { put("uid", uid) }.optJSONArray("shops")?.optJSONObject(0)
+                        when {
+                            sh == null -> "لا يوجد رمز محفوظ لهذا المحل. اضغط «حفظ الرمز» أولاً."
+                            sh.optString("error").isNotEmpty() -> throw ApiError("❌ الرمز لا يعمل: " + sh.optString("error"))
+                            else -> "الرمز المحفوظ يعمل ✅"
+                        }
+                    }
+                }) { Text("اختبار الرمز") }
+            }
             OutlinedButton(enabled = !busy && token.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
                 run { Api.call(key, "delete_token") { put("uid", uid) }; token = ""; "حُذف رمز الوصول." }
             }) { Text("حذف الرمز المحفوظ") }
