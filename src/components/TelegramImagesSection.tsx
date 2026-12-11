@@ -5,6 +5,18 @@ import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode,
 import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+// تصغير قبل الرفع: صورة قارئ الأسعار تمرّ عبر سوبربيز وتُحسب على الإجرس، فنرفع نحو 480px (≈20-40KB) بدل 1280px (≈150-350KB)
+const shrink = (dataUrl: string, max = 480, q = 0.72): Promise<string> => new Promise(res => {
+  const i = new Image();
+  i.onload = () => {
+    const k = Math.min(1, max / Math.max(i.width, i.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k));
+    c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height);
+    res(c.toDataURL('image/jpeg', q));
+  };
+  i.onerror = () => res(dataUrl);
+  i.src = dataUrl;
+});
 const strip = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
 
 export const TelegramImagesSection: React.FC = () => {
@@ -49,7 +61,7 @@ export const TelegramImagesSection: React.FC = () => {
     finally { setBusy(false); }
   };
 
-  const upload = async () => {
+  const upload = async (redo = false) => {
     setBusy(true); stop.current = false; setMsg(null);
     try {
       if (!tg.imgLinked) {
@@ -60,14 +72,13 @@ export const TelegramImagesSection: React.FC = () => {
       const ids = await listProductImageIds();
       const nameOf = new Map<string, string>((products || []).map((p: any) => [p.id, p.name]));
       mapRef.current = { ...(settings.tgImageMap || {}) };
-      const todo = ids.filter(id => nameOf.has(id) && !mapRef.current[id]);
+      const todo = ids.filter(id => nameOf.has(id) && (redo || !mapRef.current[id]));
       if (!todo.length) { setMsg({ ok: true, text: ids.length ? 'كل الصور مرفوعة مسبقاً.' : 'لا توجد صور محلية للمواد على هذا الجهاز.' }); return; }
       let done = 0, skipped = 0;
       for (const id of todo) {
         if (stop.current) break;
-        let d = await readFullProductImage(id);
-        let b64 = d ? strip(d) : '';
-        if (!b64 || b64.length > 500_000) { const t = await readThumbProductImage(id); b64 = t ? strip(t) : ''; }
+        const d = (await readFullProductImage(id)) || (await readThumbProductImage(id));
+        const b64 = d ? strip(await shrink(d)) : '';
         if (!b64) { skipped++; continue; }
         setMsg({ ok: true, text: `جاري الرفع... ${done}/${todo.length}` });
         let ok = false;
@@ -108,7 +119,8 @@ export const TelegramImagesSection: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || !tg.secret} onClick={addGroup} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />ربط مجموعة</button>
         <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">تحقق من الربط</button>
-        <button type="button" disabled={busy || !tg.imgCode} onClick={upload} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
+        <button type="button" disabled={busy || !tg.imgCode} onClick={() => upload()} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
+        <button type="button" disabled={busy || !tg.imgCode || !mapped} onClick={() => { if (window.confirm('إعادة رفع كل الصور بحجم أصغر؟ يستغرق وقتاً (نحو 3 ثوانٍ لكل صورة) ويوفّر استهلاك الإنترنت لقارئ الأسعار.')) upload(true); }} data-testid="img-reupload" className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">إعادة الرفع بحجم أصغر</button>
         {busy && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">إيقاف</button>}
       </div>
       <div className="text-[11px] text-slate-600 dark:text-slate-400">{tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
