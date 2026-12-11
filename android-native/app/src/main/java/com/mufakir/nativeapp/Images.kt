@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.File
+import org.json.JSONObject
 
 /** صور المواد المحلية: مصغّرات JPEG داخل مجلد التطبيق، باسم معرّف المادة. */
 object LocalImages {
@@ -65,7 +66,8 @@ object R2Upload {
             val main = CloudCfg.MAIN
             val (code, txt) = Cloud.postJsonText(main.url + "/functions/v1/r2-media", main.key,
                 org.json.JSONObject().put("action", "sign_put").put("uid", s.uid).put("passwordHash", s.pwHash).put("pid", pid.replace(Regex("[^A-Za-z0-9_-]"), "_")))
-            val r2Url = if (code in 200..299) org.json.JSONObject(txt).optString("url") else ""
+            val r2Json = if (code in 200..299) org.json.JSONObject(txt) else null
+            val r2Url = r2Json?.optString("url") ?: ""
             val name = pid.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg"
             // غير مربوط بـ Cloudflare: يُرفع إلى مخزن سحابة المحل (تنزل الصور عند الضغط في فاحص الأسعار)
             val cloud = s.cloud
@@ -78,7 +80,17 @@ object R2Upload {
                     c.setRequestProperty("apikey", cloud.key); c.setRequestProperty("Authorization", "Bearer ${ShopTokens.bearer(cloud)}"); c.setRequestProperty("x-upsert", "true"); c.setRequestProperty("Cache-Control", "max-age=31536000")
                 }
                 c.outputStream.use { it.write(data) }
-                if (c.responseCode in 200..299) null else "تعذر رفع الصورة (${c.responseCode})"
+                if (c.responseCode in 200..299) {
+                    // نسجّل الصورة في إعدادات المحل ليراها فاحص الأسعار وبقية التطبيقات
+                    val base = if (r2Url.isNotEmpty()) (r2Json?.optString("publicBase") ?: "") else "${cloud!!.url}/storage/v1/object/public/pimg/"
+                    if (base.isNotEmpty()) try {
+                        val tx = Tx(s).init(); val st = tx.settings()
+                        val m = st.optJSONObject("cloudImgMap") ?: JSONObject().also { st.put("cloudImgMap", it) }
+                        m.put(pid, System.currentTimeMillis()); st.put("cloudImgBase", base)
+                        tx.settingsChanged(); tx.commit()
+                    } catch (e: Exception) { return@withContext "رُفعت الصورة لكن تعذر تسجيلها في إعدادات المحل." }
+                    null
+                } else "تعذر رفع الصورة (${c.responseCode})"
             } finally { c.disconnect() }
         } catch (e: Exception) { "تعذر رفع الصورة، تحقق من الاتصال." }
     }
