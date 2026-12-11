@@ -7,7 +7,7 @@ import type { Product } from '../types';
 
 /** نقل مخزون من المحل الحالي إلى محل/فرع آخر: يُخصم هنا فوراً، ويُضاف عند المستلم بعد موافقته (ولو رفض يعود المخصوم هنا). */
 export const BranchTransferModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { products, currentUser, addProductsBulk, settings } = useApp() as any;
+  const { products, currentUser } = useApp() as any;
   const me = String(currentUser?.uid || '');
   const [dests, setDests] = useState<{ uid: string; name: string }[]>([]);
   const [to, setTo] = useState('');
@@ -36,30 +36,24 @@ export const BranchTransferModal: React.FC<{ onClose: () => void }> = ({ onClose
       out.push({ p, qty });
     }
     if (!out.length) return setErr('أضف مادة واحدة على الأقل.');
+    if (!window.confirm('تنبيه: هذا «نقل» وليس نسخاً.\nبعد أن يؤكد المستلم الاستلام ويضيف المواد، ستُحذف الكميات من مخزون هذا المحل.\nللنسخ دون حذف استخدم «نسخ المواد والأسعار» في الإعدادات.\n\nمتابعة؟')) return;
     setBusy(true);
-    const now = new Date().toISOString();
-    const deducted = out.map(({ p, qty }) => ({ ...p, stock: Math.round(((Number(p.stock) || 0) - qty) * 1000) / 1000, updatedAt: now }));
-    const r = await addProductsBulk(deducted);
-    if (!r?.success) { setBusy(false); return setErr(r?.error || 'تعذّر خصم المخزون.'); }
     try {
       await reqAdd('transfer', me, to, {
         fromName: currentUser?.storeName || currentUser?.displayName || currentUser?.username || '',
         lines: out.map(({ p, qty }) => ({ code: p.code, name: p.name, qty, unit: p.unit, costPrice: p.costPrice, retailPrice: p.retailPrice, wholesalePrice: p.wholesalePrice, piecesPerCarton: p.piecesPerCarton })),
       });
       setDone(true);
-    } catch (e: any) {
-      await addProductsBulk(out.map(({ p }) => p)); // تعذّر إرسال الطلب: نعيد المخزون كما كان
-      setErr((e?.message || 'تعذّر إرسال الطلب') + ' — أُعيد المخزون.');
-    }
+    } catch (e: any) { setErr(e?.message || 'تعذّر إرسال الطلب'); }
     setBusy(false);
   };
   const inp = 'px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-900';
   return (
     <div className="fixed inset-0 z-[100] bg-slate-900/60 flex items-center justify-center p-4 no-print" dir="rtl" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[88vh] flex flex-col" data-testid="transfer-modal">
-        <div className="flex items-center justify-between px-5 py-3 border-b"><h3 className="font-black text-sm text-slate-800">🚚 نقل مخزون</h3><button onClick={onClose} aria-label="إغلاق"><X className="w-5 h-5" /></button></div>
+        <div className="flex items-center justify-between px-5 py-3 border-b"><h3 className="font-black text-sm text-slate-800">🚚 نقل مخزون (حذف من هنا وإضافة هناك)</h3><button onClick={onClose} aria-label="إغلاق"><X className="w-5 h-5" /></button></div>
         {done ? (
-          <div className="p-6 text-center space-y-3"><p className="font-bold text-slate-800 text-sm">تم الخصم من مخزونك وأُرسل الطلب. تُضاف الكمية عند المستلم بعد موافقته عند فتح برنامجه.</p><button onClick={onClose} className="px-5 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs">إغلاق</button></div>
+          <div className="p-6 text-center space-y-3"><p className="font-bold text-slate-800 text-sm">أُرسل الطلب. لم يتغير مخزونك بعد: عندما يؤكد المستلم ويضيف المواد، تُحذف الكميات من مخزونك تلقائياً.</p><button onClick={onClose} className="px-5 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs">إغلاق</button></div>
         ) : (
           <div className="p-4 space-y-3 overflow-auto text-xs">
             <label className="flex items-center gap-2">إلى: <select value={to} onChange={(e) => setTo(e.target.value)} className={inp}>{dests.map((d) => <option key={d.uid} value={d.uid}>{d.name}</option>)}</select></label>
@@ -71,8 +65,8 @@ export const BranchTransferModal: React.FC<{ onClose: () => void }> = ({ onClose
                 <input value={l.qty} onChange={(e) => setLines((x) => x.map((y) => y.id === l.id ? { ...y, qty: e.target.value } : y))} inputMode="decimal" className={`${inp} w-20`} aria-label="الكمية" />
                 <button type="button" onClick={() => setLines((x) => x.filter((y) => y.id !== l.id))} className="text-rose-700 cursor-pointer">حذف</button></div>); })}
             {err && <div className="p-2 rounded bg-amber-100 text-amber-900" role="alert">{err}</div>}
-            <button type="button" disabled={busy || !lines.length} onClick={send} className="w-full py-2 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer">{busy ? 'جاري الإرسال…' : 'خصم وإرسال'}</button>
-            <p className="text-[11px] text-slate-500">لا يوجد استرجاع بعد القبول. إن رُفض الطلب يعود المخصوم إلى مخزونك تلقائياً عند فتح برنامجك.{(settings as any)?.currency ? '' : ''}</p>
+            <button type="button" disabled={busy || !lines.length} onClick={send} className="w-full py-2 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer">{busy ? 'جاري الإرسال…' : 'إرسال طلب النقل'}</button>
+            <p className="text-[11px] text-slate-500">الحذف من مخزونك يتم فقط بعد تأكيد المستلم. للنسخ دون حذف: الإعدادات ← الفروع والمخازن ← نسخ المواد والأسعار.</p>
           </div>
         )}
       </div>

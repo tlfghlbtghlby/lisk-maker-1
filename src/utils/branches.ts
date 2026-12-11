@@ -83,10 +83,15 @@ export function netBalances(entries: LedgerEntry[]): { a: string; b: string; net
 }
 
 // ===== طلبات بين الفروع (نقل مخزون / تسديد دين فرع آخر) =====
-export interface BranchRequest { id: string; owner: string; type: 'transfer' | 'debt_payment'; from: string; to: string; payload: any; status: 'pending' | 'claimed' | 'done' | 'rejected'; at: string; result?: string }
+export interface BranchRequest { id: string; owner: string; type: 'transfer' | 'debt_payment' | 'catalog_pull'; from: string; to: string; payload: any; status: 'pending' | 'claimed' | 'done' | 'rejected'; at: string; result?: string }
 export const reqAdd = async (type: BranchRequest['type'], from: string, to: string, payload: any): Promise<string> => (await call('req_add', { type, from, to, payload })).id;
 export const reqList = async (): Promise<BranchRequest[]> => (await call('req_list')).requests || [];
 export const inboxList = async (): Promise<BranchRequest[]> => (await call('inbox', {}, true)).requests || [];
 /** يستلم الطلب ذرّياً: يرجع الطلب لمرة واحدة فقط (null إن سبقك أحد). */
 export const reqClaim = async (id: string): Promise<BranchRequest | null> => (await call('req_claim', { id }, true)).request || null;
 export const reqFinish = async (id: string, status: 'done' | 'rejected', result = ''): Promise<void> => { await call('req_finish', { id, status, result }, true); };
+/** جلسة قراءة لمصدر طلب نسخ كتالوج استلمتَه (claimed). */
+export const reqSource = async (id: string): Promise<{ access_token: string; cloud: NonNullable<Branch['cloud']>; sourceUid: string }> => {
+  const j = await call('req_source', { id }, true);
+  return { access_token: j.session.access_token, cloud: j.cloud, sourceUid: j.sourceUid };
+};

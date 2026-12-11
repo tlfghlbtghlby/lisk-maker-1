@@ -14,7 +14,10 @@ export interface SyncPlan { updates: Product[]; originals: Product[]; adds: Prod
 const PAGE = 1000;
 /** مواد الفرع من سحابته الخاصة (قراءة فقط بمفتاح مؤقت من الخادم). */
 export async function fetchBranchProducts(b: Branch): Promise<Product[]> {
-  const { access_token, cloud } = await branchCloudSession(b.uid);
+  return fetchProductsWith(await branchCloudSession(b.uid), b.uid);
+}
+/** نفس القراءة بجلسة جاهزة (طلبات النسخ: الخادم يعطي جلسة المصدر للمستلم). */
+export async function fetchProductsWith({ access_token, cloud }: { access_token: string; cloud: NonNullable<Branch['cloud']> }, uid: string): Promise<Product[]> {
   const cl = createClient(cloud.url, cloud.anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { headers: { Authorization: `Bearer ${access_token}` } } });
   if (cloud.delta) {
     const out: Product[] = [];
@@ -26,7 +29,7 @@ export async function fetchBranchProducts(b: Branch): Promise<Product[]> {
     }
     return out;
   }
-  const { data, error } = await cl.from('documents').select('data').eq('collection', 'stores').eq('id', 'store_' + b.uid).maybeSingle();
+  const { data, error } = await cl.from('documents').select('data').eq('collection', 'stores').eq('id', 'store_' + uid).maybeSingle();
   if (error) throw new Error(error.message);
   const arr = (data as any)?.data?.products;
   return Array.isArray(arr) ? arr : [];

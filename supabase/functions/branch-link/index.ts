@@ -151,10 +151,11 @@ Deno.serve(async (req) => {
       const parties = new Set([uid, ...links.map((l) => l.uid)]);
       const type = String(body?.type || '');
       const from = String(body?.from || ''), to = String(body?.to || '');
-      if (!['transfer', 'debt_payment'].includes(type) || !parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_request', message: 'طلب غير صحيح.' }, 400);
+      if (!['transfer', 'debt_payment', 'catalog_pull'].includes(type) || !parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_request', message: 'طلب غير صحيح.' }, 400);
       const payload = body?.payload;
       if (!payload || typeof payload !== 'object' || JSON.stringify(payload).length > 120_000) return json({ error: 'bad_payload', message: 'بيانات الطلب غير صحيحة أو كبيرة جداً.' }, 400);
       if (type === 'transfer' && (!Array.isArray(payload.lines) || !payload.lines.length || payload.lines.length > 500)) return json({ error: 'bad_payload', message: 'قائمة المواد غير صحيحة.' }, 400);
+      if (type === 'catalog_pull' && (!parties.has(String(payload.source || '')) || payload.source === to || !Array.isArray(payload.fields))) return json({ error: 'bad_payload', message: 'مصدر النسخ غير صحيح.' }, 400);
       const amount = Number(payload.amount);
       if (type === 'debt_payment' && (!Number.isFinite(amount) || amount <= 0 || amount > 1e12)) return json({ error: 'bad_amount', message: 'المبلغ غير صحيح.' }, 400);
       const at = new Date().toISOString();
@@ -199,6 +200,26 @@ Deno.serve(async (req) => {
       const st = body?.status === 'rejected' ? 'rejected' : 'done';
       await sb.from('documents').upsert({ collection: 'branch_requests', id, data: { ...d, status: st, result: String(body?.result || '').slice(0, 300), doneAt: new Date().toISOString() }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
       return json({ ok: true });
+    }
+
+    // جلسة قراءة لسحابة مصدر النسخ: للمستلم فقط، وبعد أن استلم الطلب (claimed)، ومن مالك ما يزال رابطه قائماً، ولمصدر ذلك الطلب حصراً
+    if (op === 'req_source') {
+      const id = String(body?.id || '');
+      const { data: row } = await sb.from('documents').select('data').eq('collection', 'branch_requests').eq('id', id).maybeSingle();
+      const d: any = (row as any)?.data;
+      if (!d || d.to !== uid || d.type !== 'catalog_pull' || d.status !== 'claimed') return json({ error: 'not_found' }, 404);
+      const ol = await getLinks(String(d.owner || ''));
+      const src = String(d.payload?.source || '');
+      if (!(d.owner === uid || ol.some((l) => l.uid === uid)) || !(src === d.owner || ol.some((l) => l.uid === src))) return json({ error: 'not_linked' }, 403);
+      const b = await getUser(src);
+      if (!b || b.isActive === false || expired(b)) return json({ error: 'branch_inactive', message: 'حساب المصدر معطّل أو منتهٍ.' }, 403);
+      const cloud = cloudOf(b);
+      if (!cloud || !isHash(b.passwordHash)) return json({ error: 'no_cloud', message: 'المصدر بلا سحابة خاصة مفعّلة.' }, 404);
+      const r = await fn('shop-auth', { uid: src, passwordHash: b.passwordHash });
+      const out: any = await r.json().catch(() => ({}));
+      if (!r.ok || !out?.session) return json({ error: out?.error || 'auth_failed' }, r.ok ? 502 : r.status);
+      await audit(String(d.owner), src, 'req_source');
+      return json({ ok: true, session: out.session, cloud, sourceUid: src });
     }
 
     const buid = String(body?.branchUid || '').slice(0, 120);
