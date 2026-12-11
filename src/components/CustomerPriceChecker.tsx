@@ -118,11 +118,11 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 }
 
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
-  const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر يُحمَّل تلقائياً (lazy) بلا مرور بسحابة POS
-  const tgSrc = lan || cSrc ? null : tgImgUrl(item.id);
+  const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر بلا مرور بسحابة POS
+  const tgSrc = lan ? null : (cSrc || tgImgUrl(item.id)); // الصورة لا تُنزَّل إلا بزر ⬇ (توفيراً لحد النقل)، وبعد أول تنزيل يحفظها المتصفح
   const [dl, setDl] = useState<boolean>(tgLoaded.has(item.id));
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (cSrc || (tgSrc && tgLoaded.has(item.id) ? tgSrc : null)));
-  const approx = !lan && !!src && !tgSrc && !cSrc;
+  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && tgLoaded.has(item.id) ? tgSrc : null));
+  const approx = !lan && !!src && !tgSrc;
   useEffect(() => { if (lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
