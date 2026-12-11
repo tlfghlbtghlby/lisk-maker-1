@@ -19,7 +19,7 @@ export const ArchiveRetentionCard: React.FC = () => {
   const cancel = async () => { setBusy(true); try { setPol(await cancelArchiveRequest()); setMsg('أُلغي الطلب.'); } catch (e: any) { setMsg(e?.message || ''); } setBusy(false); };
   return (
     <div className="col-span-full p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2" data-testid="archive-retention">
-      <h4 className="text-xs font-black text-slate-900 dark:text-white">🗄 مدة بقاء السجلات في سحابة المحل</h4>
+      <h4 className="text-xs font-black text-slate-900 dark:text-white">🗄 مدة بقاء السجلات في حسابك</h4>
       <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">بعد نجاح نسخة احتياطية (تليجرام أو المجلد اليومي) تُخرَج السجلات الأقدم من هذه المدة من السحابة: الفواتير، السندات، الشفتات، عروض الخصم المنتهية، وحركات المواد. تبقى محفوظة على هذا الجهاز وفي ملفات النسخ الاحتياطية، وتستطيع تصفحها أو استعادتها من الزر أعلاه. لا تُخرَج الفواتير والسندات التي بقي عليها دين. المدة الافتراضية 3 أشهر، وزيادتها تحتاج موافقة الإدارة.</p>
       <div className="flex items-center gap-2 flex-wrap text-xs">
         <select disabled={!pol || busy} value={pol?.months ?? 3} onChange={(e) => change(Number(e.target.value))} className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white" data-testid="archive-months">

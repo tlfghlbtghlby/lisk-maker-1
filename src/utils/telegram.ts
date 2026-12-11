@@ -52,9 +52,9 @@ export const describeTelegramError = (e: any): string => {
   if (m === 'too_large') return 'حجم النسخة أكبر من المسموح للإرسال.';
   if (m === 'forbidden') return 'رُفض الطلب: سرّ المتجر لا يطابق المسجّل. أعد إنشاء الرمز.';
   if (m === 'code_taken') return 'الرمز مستخدم، أعد المحاولة.';
-  if (m === 'bot_token_not_configured') return 'لم يُضبط توكن البوت في Supabase بعد (راجع ملف الإعداد).';
+  if (m === 'bot_token_not_configured') return 'خدمة التليجرام غير مفعّلة حالياً. تواصل مع الدعم.';
   if (e?.status === 404 || m.includes('Failed to fetch') || m.includes('NetworkError'))
-    return 'تعذر الوصول إلى دالة التليجرام. تأكد من نشرها في Supabase واتصال الإنترنت.';
+    return 'تعذر الوصول إلى خدمة التليجرام. تأكد من اتصال الإنترنت وحاول لاحقاً.';
   return 'حدث خطأ غير متوقع: ' + m;
 };
 

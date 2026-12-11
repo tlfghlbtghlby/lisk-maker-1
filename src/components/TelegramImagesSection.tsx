@@ -89,7 +89,7 @@ export const TelegramImagesSection: React.FC = () => {
         if (useCloud) {
           // سحابة المحل: رابط مباشر بلا مرور بسحابة POS؛ عند الفشل نتوقف ونعرض السبب (لا نرمي الصور على تليجرام بصمت)
           const err = await uploadCloudImage(storeUid, id, `data:image/jpeg;base64,${b64}`).catch((e: any) => String(e?.message || e));
-          if (err) { updateSettings({ cloudImgMap: { ...cloudMap.current }, cloudImgBase: cloudImgBase(storeUid) }); setMsg({ ok: false, text: `تعذّر الرفع إلى سحابة المحل: ${err}. تأكد من تطبيق تعديل الصور (رقم 8) عبر «رفع تعديلات السحابات» في تطبيق الإدارة.` }); return; }
+          if (err) { updateSettings({ cloudImgMap: { ...cloudMap.current }, cloudImgBase: cloudImgBase(storeUid) }); setMsg({ ok: false, text: `تعذّر رفع الصور: ${err}. حاول لاحقاً أو تواصل مع الدعم.` }); return; }
           cloudMap.current[id] = Date.now(); done++;
           if (done % 10 === 0) updateSettings({ cloudImgMap: { ...cloudMap.current }, cloudImgBase: cloudImgBase(storeUid) });
           continue;
@@ -121,23 +121,23 @@ export const TelegramImagesSection: React.FC = () => {
 
   return (
     <div className="bg-sky-50/60 dark:bg-[#070e1b] border border-sky-200 dark:border-slate-700 rounded-xl p-4 space-y-3">
-      <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5"><ImageIcon className="w-4 h-4" />صور المواد على تليجرام</h4>
+      <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5"><ImageIcon className="w-4 h-4" />صور المواد</h4>
       <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-        ترفع صور المواد المحفوظة على هذا الكمبيوتر إلى مجموعة تليجرام خاصة بك (بلا استهلاك من مساحة السحابة)، فتظهر لزبائنك في صفحة قارئ الأسعار. الرفع بطيء (~19 صورة بالدقيقة) ويمكن إيقافه واستئنافه.
+        {cloudOn ? 'ترفع صور المواد المحفوظة على هذا الجهاز إلى حسابك، فتظهر لزبائنك في صفحة قارئ الأسعار. اضغط «رفع الصور» مرة واحدة، ويمكن إيقاف الرفع واستئنافه.' : 'ترفع صور المواد المحفوظة على هذا الكمبيوتر إلى مجموعة تليجرام خاصة بك (بلا استهلاك من مساحة السحابة)، فتظهر لزبائنك في صفحة قارئ الأسعار. الرفع بطيء (~19 صورة بالدقيقة) ويمكن إيقافه واستئنافه.'}
       </p>
-      <ol className="text-[11px] text-slate-700 dark:text-slate-300 list-decimal pr-5 space-y-0.5">
+      {!cloudOn && <ol className="text-[11px] text-slate-700 dark:text-slate-300 list-decimal pr-5 space-y-0.5">
         <li>أنشئ مجموعة تليجرام خاصة (فارغة).</li>
         <li>اضغط «ربط مجموعة» واختر مجموعتك في تليجرام: يُضاف البوت ويرتبط تلقائياً بلا رموز.</li>
         <li>اضغط «رفع الصور»: يرفع البرنامج كل الصور ويربط كل صورة بمادتها تلقائياً.</li>
-      </ol>
+      </ol>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={busy || !tg.secret} onClick={addGroup} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />ربط مجموعة</button>
-        <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">تحقق من الربط</button>
+        {!cloudOn && <button type="button" disabled={busy || !tg.secret} onClick={addGroup} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />ربط مجموعة</button>}
+        {!cloudOn && <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">تحقق من الربط</button>}
         <button type="button" disabled={busy || (!tg.imgCode && !cloudOn)} onClick={() => upload()} data-testid="img-upload" className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-4 h-4" />رفع الصور</button>
         <button type="button" disabled={busy || (!tg.imgCode && !cloudOn) || !mapped} onClick={() => { if (window.confirm('إعادة رفع كل الصور بحجم أصغر؟ يستغرق وقتاً (نحو 3 ثوانٍ لكل صورة) ويوفّر استهلاك الإنترنت لقارئ الأسعار.')) upload(true); }} data-testid="img-reupload" className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">إعادة الرفع بحجم أصغر</button>
         {busy && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">إيقاف</button>}
       </div>
-      <div className="text-[11px] text-slate-600 dark:text-slate-400">{cloudOn ? 'الوجهة: سحابة المحل (بلا استهلاك من POS)' : tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
+      <div className="text-[11px] text-slate-600 dark:text-slate-400">{cloudOn ? 'الصور تُحفظ في حسابك' : tg.imgLinked ? 'المجموعة مرتبطة ✅' : 'المجموعة غير مرتبطة'} · صور مرفوعة: {mapped}</div>
       {msg && <div className={`text-xs font-bold rounded-lg px-3 py-2 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-300' : 'text-rose-800 bg-rose-50 border-rose-300'}`}>{msg.text}</div>}
     </div>
   );

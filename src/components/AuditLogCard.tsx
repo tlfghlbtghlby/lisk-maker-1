@@ -45,7 +45,7 @@ export const AuditLogCard: React.FC = () => {
           <div className="text-xs font-bold text-slate-800 dark:text-slate-200">🛡️ سجل التدقيق</div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
             يسجّل: حذف وإرجاع وتعديل الفواتير، حذف المواد والزبائن، تغيير الأسعار، إغلاق الشفت، الجرد، الأرشفة والاستعادة، مع اسم الجهاز.
-            محفوظ في سحابة المحل لمدة {AUDIT_KEEP_DAYS} أيام ويضم عمليات كل الأجهزة.
+            محفوظ في حسابك لمدة {AUDIT_KEEP_DAYS} أيام ويضم عمليات كل الأجهزة.
           </p>
         </div>
         <span className="text-slate-500 text-xs">{open ? '▲' : '▼'}</span>

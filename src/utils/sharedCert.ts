@@ -23,8 +23,8 @@ export async function syncSharedCert(storeId: string): Promise<{ ok: boolean; er
     });
     clearTimeout(t);
     const j = await r.json().catch(() => ({}));
-    if (r.status === 404) return { ok: false, error: 'الشهادة المشتركة غير جاهزة بعد (لم يصدرها المطوّر)' };
-    if (r.status === 410) return { ok: false, error: 'الشهادة المشتركة منتهية، بانتظار تجديدها من المطوّر' };
+    if (r.status === 404) return { ok: false, error: 'الشهادة المشتركة غير جاهزة بعد. حاول لاحقاً أو تواصل مع الدعم.' };
+    if (r.status === 410) return { ok: false, error: 'الشهادة المشتركة منتهية، بانتظار تجديدها. تواصل مع الدعم.' };
     if (!r.ok || !j.cert) return { ok: false, error: j.error === 'forbidden' ? 'حسابك غير مفعّل' : 'تعذّر تنزيل الشهادة' };
     return await api.lanDomainInstallShared({ domain: j.domain, cert: j.cert, key: j.key });
   } catch {
