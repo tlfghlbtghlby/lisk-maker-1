@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Send, Copy, Check, Link2, Unlink, Bell } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TelegramEventKey, TelegramSettings } from '../types';
+import { DEFAULT_SUMMARY, SUMMARY_ITEMS } from '../utils/dailySummary';
 import { TelegramBackupSection } from './TelegramBackup';
 import { TelegramImagesSection } from './TelegramImagesSection';
 import {
@@ -40,6 +41,8 @@ export const TelegramSettingsCard: React.FC = () => {
   };
   const registeredRef = useRef<string>('');
 
+  const sm = { ...DEFAULT_SUMMARY, ...((tg as any).summary || {}) } as any;
+  const saveSum = (p: any) => save({ summary: { ...sm, ...p } } as any);
   const save = (patch: Partial<TelegramSettings>) =>
     updateSettings({ telegram: { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}), ...patch } });
 
@@ -253,6 +256,30 @@ export const TelegramSettingsCard: React.FC = () => {
         <Toggle label="إرسال مواد القوائم بالتفصيل" hint="كل مادة بكميتها وسعرها ومجموعها" checked={tg.includeItems} onChange={v => save({ includeItems: v })} />
         <Toggle label="إظهار الأرباح والتكلفة" hint="ربح القائمة وعمولة المندوب وتكلفة المواد" checked={tg.includeProfit} onChange={v => save({ includeProfit: v })} />
         <Toggle label="إشعارات الزبائن المرتبطين" hint="إرسال قوائم الزبون ودينه ودفعاته لمن ربط رمزه بالبوت" checked={tg.customerNotifications} onChange={v => save({ customerNotifications: v })} />
+      </div>
+
+      <div className="bg-sky-50/60 dark:bg-[#070e1b] border border-sky-200 dark:border-slate-700 rounded-xl p-4 space-y-3" data-testid="tg-summary">
+        <h4 className="text-xs font-black text-slate-900 dark:text-white">📊 ملخص نهاية اليوم</h4>
+        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">رسالة واحدة تصلك كل يوم بعد الساعة التي تحددها، تُرسَل ما دام البرنامج مفتوحاً على جهاز المحل. اختر ما يدخل فيها.</p>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+          <input type="checkbox" checked={!!sm.enabled} onChange={(e) => saveSum({ enabled: e.target.checked })} className="w-4 h-4" /> إرسال ملخص يومي
+        </label>
+        {sm.enabled && (
+          <div className="space-y-2 pr-6">
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">الساعة
+              <select value={sm.hour} onChange={(e) => saveSum({ hour: Number(e.target.value) })} className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#060b13] text-slate-900 dark:text-white text-xs">
+                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h}:00</option>)}
+              </select>
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+              {SUMMARY_ITEMS.map((it) => (
+                <label key={it.key} className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+                  <input type="checkbox" checked={sm.items?.[it.key] !== false} onChange={(e) => saveSum({ items: { ...(sm.items || {}), [it.key]: e.target.checked } })} className="w-3.5 h-3.5" /> {it.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <TelegramBackupSection />

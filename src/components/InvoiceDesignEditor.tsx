@@ -2,8 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { InvoicePrintModal } from './InvoicePrintModal';
 import PrintTotalsOrderSetting from './PrintTotalsOrderSetting';
+import { defaultTotalsLayout } from '../utils/invoiceTotalsLayout';
 
-const BLOCKS: [string, string][] = [['header', 'الترويسة'], ['logo', 'الشعار'], ['info', 'شريط المعلومات'], ['table', 'جدول المواد'], ['notes', 'الملاحظات'], ['totals', 'المجاميع (الدين والرصيد والخصم والنقاط)'], ['sign', 'التواقيع']];
+const BLOCKS: [string, string][] = [['header', 'الترويسة'], ['logo', 'الشعار'], ['title', 'اسم المحل'], ['subtitle', 'سطر الإدارة'], ['info', 'شريط المعلومات'], ['i-number', 'رقم القائمة'], ['i-date', 'التاريخ'], ['i-customer', 'اسم الزبون'], ['i-rep', 'المندوب'], ['table', 'جدول المواد'], ['notes', 'الملاحظات'], ['totals', 'المجاميع (الدين والرصيد والخصم والنقاط)'], ['sign', 'التواقيع']];
 const FONTS: [string, string][] = [['', 'الافتراضي'], ['Tahoma, sans-serif', 'Tahoma'], ['Arial, sans-serif', 'Arial'], ["'Times New Roman', serif", 'Times New Roman'], ["'Courier New', monospace", 'Courier New'], ["'Cairo', Tahoma, sans-serif", 'Cairo'], ["'Tajawal', Tahoma, sans-serif", 'Tajawal']];
 
 /** يصغّر الصورة المختارة ويحوّلها إلى نص مضغوط يُحفظ مع الإعدادات */
@@ -17,6 +18,7 @@ export const InvoiceDesignEditor: React.FC<{ onClose: () => void }> = ({ onClose
   const { settings, updateSettings } = useApp() as any;
   const [dz, setDz] = useState<any>(settings.invoiceDesign || {});
   const [sel, setSel] = useState<string | null>(null);
+  const [armed, setArmed] = useState(false);
   const sample = useMemo(() => {
     const names = ['أرز بسمتي 5 كغم', 'سكر ناعم', 'زيت طبخ 1.5 لتر', 'شاي أحمر', 'معجون طماطم', 'مناديل ورقية'];
     const items = names.map((n, i) => ({ productId: 's' + i, productName: n, name: n, code: '', unit: 'قطعة', priceType: 'retail', costPrice: 0, unitPrice: 1000 * (i + 2), quantity: i + 1, total: 1000 * (i + 2) * (i + 1) }));
@@ -32,7 +34,7 @@ export const InvoiceDesignEditor: React.FC<{ onClose: () => void }> = ({ onClose
       <InvoicePrintModal invoice={sample} onClose={onClose} reservationMode editor={{ design: dz, setDesign: setDz, selected: sel, setSelected: setSel }} />
       <div dir="rtl" data-testid="design-editor-panel" className="fixed top-0 bottom-0 left-0 w-72 z-[210] bg-white text-slate-900 border-r border-slate-300 shadow-2xl overflow-y-auto p-3 space-y-3 text-xs">
         <div className="font-black text-sm">🎨 تحرير شكل القائمة</div>
-        <p className="text-slate-500 leading-relaxed">اسحب أي قسم بالماوس لتحريكه، واضغطه لتنسيقه. اضغط على عناوين الشريط والجدول لتعديل النصوص مباشرة.</p>
+        <p className="text-slate-500 leading-relaxed">اسحب أي قسم أو عنصر بالماوس لتحريكه (الترويسة، الشعار، اسم المحل، رقم القائمة، التاريخ، الزبون، الجدول، الملاحظات، المجاميع، التواقيع) واضغطه لتنسيقه. اسحب عنوان أي عمود في الجدول لتبديل مكانه، واسحب صفوف المجاميع (الدين، الرصيد، الخصم، نقاط الولاء) لترتيبها. اضغط على أي عنوان نصي لتعديله.</p>
         <div className="flex gap-2">
           <button type="button" className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white font-black cursor-pointer" onClick={() => { updateSettings({ invoiceDesign: dz }); onClose(); }}>حفظ</button>
           <button type="button" className="flex-1 py-1.5 rounded-lg bg-slate-200 font-bold cursor-pointer" onClick={onClose}>إلغاء</button>
@@ -64,7 +66,12 @@ export const InvoiceDesignEditor: React.FC<{ onClose: () => void }> = ({ onClose
           </>)}
         </div>
         <div className="border-t pt-2"><PrintTotalsOrderSetting /><p className="text-[10px] text-slate-500 mt-1">ترتيب صفوف المجاميع يُحفظ فوراً.</p></div>
-        <button type="button" className="w-full py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold cursor-pointer" onClick={() => setDz({ ...dz, blocks: undefined, font: undefined, logo: undefined, headerImage: undefined, headerImageOnly: false })}>إعادة كل التنسيق للافتراضي</button>
+        <button type="button" data-testid="design-reset" className={`w-full py-2 rounded-lg border font-black cursor-pointer ${armed ? 'bg-rose-600 text-white border-rose-700' : 'bg-rose-50 text-rose-700 border-rose-200'}`} onClick={() => {
+          if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 4000); return; }
+          const d = defaultTotalsLayout(); updateSettings({ invoiceDesign: {}, invoiceTotalsLayout: { order: d.order, hidden: d.hidden } });
+          setDz({}); setSel(null); setArmed(false);
+        }}>{armed ? 'اضغط مرة ثانية للتأكيد: يرجع كل شيء للافتراضي' : '↺ إعادة تعيين كل التصميم للافتراضي'}</button>
+        <p className="text-[10px] text-slate-500">يمسح المواضع والألوان والخطوط والصور والنصوص وترتيب الأعمدة والمجاميع، ويحفظ ذلك فوراً.</p>
       </div>
     </>
   );

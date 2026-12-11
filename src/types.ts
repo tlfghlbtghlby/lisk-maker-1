@@ -218,6 +218,8 @@ export interface TelegramSettings {
   customerNotifications: boolean;
   /** النسخ الاحتياطي اليومي إلى تليجرام */
   backup?: TelegramBackupSettings;
+  /** ملخص نهاية اليوم برسالة واحدة */
+  summary?: { enabled: boolean; hour: number; items: Record<string, boolean>; lastDate?: string };
   /** مجموعة صور المواد على تليجرام */
   imgCode?: string;
   imgLinked?: boolean;
@@ -621,6 +623,8 @@ export interface InvoiceDesign {
   blocks?: Record<string, { dx?: number; dy?: number; color?: string; bg?: string; size?: string; font?: string; hidden?: boolean }>;
   /** خط القائمة كلها */
   font?: string;
+  /** ترتيب أعمدة الجدول (يُسحب في المحرر) */
+  colOrder?: string[];
   /** شعار صغير داخل الترويسة، وصورة ترويسة كاملة تستبدلها إن فُعّل headerImageOnly */
   logo?: string; headerImage?: string; headerImageOnly?: boolean;
 }

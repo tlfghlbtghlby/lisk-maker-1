@@ -38,6 +38,7 @@ import { InvoiceEditModal } from './components/InvoiceEditModal';
 import { SupervisorApprovalModal } from './components/SupervisorApprovalModal';
 import { GlobalBarcodeListener } from './components/GlobalBarcodeListener';
 import { DebtAutoReminder } from './components/DebtAutoReminder';
+import { TelegramDailySummary } from './components/TelegramDailySummary';
 import { ZeroSelectOnFocus } from './components/ZeroSelectOnFocus';
 import { SessionSwitchModal } from './components/SessionSwitchModal';
 import { StartShiftModal } from './components/StartShiftModal';
@@ -550,6 +551,7 @@ const MainContent: React.FC = () => {
 
       <GlobalBarcodeListener />
       <DebtAutoReminder />
+      <TelegramDailySummary />
       <ZeroSelectOnFocus />
       <InvoiceEditModal />
       <SupervisorApprovalModal />
