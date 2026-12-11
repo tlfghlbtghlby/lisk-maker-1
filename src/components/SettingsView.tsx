@@ -1,3 +1,4 @@
+import { ListCopySettingsCard } from './ListCopySettingsCard';
 import { LanScannerCard } from './LanScannerCard';
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { QRCode } from '../utils/lazyQr';
@@ -2046,6 +2047,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 <option value="off">سماح دون تنبيه</option>
               </select>
             </div>
+            <ListCopySettingsCard />
             <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700" data-testid="set-pay-employee">
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">اسم الموظف عند تسديد الديون</span>

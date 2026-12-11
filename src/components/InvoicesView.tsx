@@ -36,6 +36,7 @@ const wordMatches = (word: string, token: string): boolean => {
 interface InvoicesViewProps {
   onViewInvoice: (invoice: Invoice) => void;
 }
+import { CopiedListsBox, copyList } from './ListCopyHost';
 
 export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => {
   const { settings, invoices, deleteInvoice, returnInvoice, formatMoney, hasPermission, openInvoiceEditor, requestApproval, clearApprovalGrant } = useApp();
@@ -165,6 +166,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
 
   return (
     <div className="space-y-6">
+      <CopiedListsBox />
       <div className="flex justify-end">
         <TrashPanel sections={['invoices', 'products', 'customers', 'reps', 'shifts', 'payments']} title="سلة المحذوفات (كل الأقسام)" />
       </div>
@@ -473,6 +475,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
                       {/* Actions */}
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5">
+                          {settings?.listCopyEnabled !== false && <button type="button" data-testid="copy-list-btn" onClick={() => copyList(inv.items, `قائمة ${inv.invoiceNumber}`)} className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-slate-50 border border-slate-300 hover:bg-slate-100 cursor-pointer" title="نسخ مواد القائمة للصقها في قائمة جديدة (هنا أو في فرع آخر)">📋 نسخ</button>}
                           <button
                             onClick={() => onViewInvoice(inv)}
                             className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"

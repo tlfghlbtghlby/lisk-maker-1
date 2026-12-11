@@ -841,6 +841,10 @@ export interface StoreSettings {
   autoDebtReminderTelegram?: boolean;
   debtOverpayMode?: 'warn' | 'block' | 'off';
   /** طلب اسم الموظف عند أي تسديد: off بلا، template من قوالب الموظفين، manual كتابة باليد (الافتراضي) */
+  /** نسخ/لصق القوائم: تفعيل عام، نافذة تأكيد باسم/ملاحظة، وسلوك نافذة اللصق */
+  listCopyEnabled?: boolean;
+  listCopyConfirm?: boolean;
+  listPasteMode?: 'ask' | 'paste' | 'pasteRemove';
   paymentEmployeeMode?: 'off' | 'template' | 'manual';
   promotions?: Promotion[];
   // طريقة ذكر الخصم في القائمة: عمود «الخصم» أو تطبيق مباشر على السعر دون ذكره

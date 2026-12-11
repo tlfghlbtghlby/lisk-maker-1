@@ -1,3 +1,4 @@
+import { ListCopyHost } from './components/ListCopyHost';
 import { BranchBanner } from './components/BranchBanner';
 import { BranchesView } from './components/BranchesView';
 import React, { useState, useEffect, useRef } from 'react';
@@ -393,6 +394,7 @@ const MainContent: React.FC = () => {
       
       {/* 1. الشريط الأسود العلوي (يختفي تماماً في أي نافذة منفصلة لأي خانة) */}
       {!isStandaloneWindow && <BranchBanner />}
+      {!isStandaloneWindow && <ListCopyHost />}
       {!isStandaloneWindow && (
         <Header onOpenAuth={() => setIsGuest(false)} compact={modern && activeTab !== 'home'} />
       )}

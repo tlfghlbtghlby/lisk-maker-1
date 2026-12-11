@@ -1,3 +1,4 @@
+import { copyList, openPasteList } from './ListCopyHost';
 import ReturnItemsModal from './ReturnItemsModal';
 import { matchAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
@@ -3321,8 +3322,9 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     <button
                       type="button"
                       onClick={handleAddNewDraft}
+                      onContextMenu={(e) => { if (settings.listCopyEnabled === false) return; e.preventDefault(); openPasteList(); }}
                       className="shrink-0 w-7 h-7 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition shadow-2xs cursor-pointer"
-                      title="تعليق القائمة الحالية وبدء قائمة جديدة (+)"
+                      title="تعليق القائمة الحالية وبدء قائمة جديدة (+) — كليك يمين: لصق قائمة منسوخة"
                     >
                       <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                     </button>
@@ -3335,12 +3337,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                             key={order.id}
                             type="button"
                             onClick={() => switchToDraft(order.id)}
+                            onContextMenu={(e) => { if (settings.listCopyEnabled === false) return; e.preventDefault(); copyList(order.cartItems || [], `قائمة نقطة البيع ${order.orderNumber}`); }}
                             className={`shrink-0 w-7 h-7 rounded-lg font-mono font-black text-xs flex items-center justify-center transition cursor-pointer shadow-2xs ${
                               isActive
                                 ? 'bg-emerald-600 text-white ring-2 ring-emerald-500/40 ring-offset-1'
                                 : 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 hover:border-emerald-400'
                             }`}
-                            title={`الانتقال إلى القائمة ${order.orderNumber}`}
+                            title={`الانتقال إلى القائمة ${order.orderNumber} — كليك يمين: نسخها`}
                           >
                             {order.orderNumber}
                           </button>
