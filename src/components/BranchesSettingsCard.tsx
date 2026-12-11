@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { addBranch, listBranches, removeBranch, type Branch } from '../utils/branches';
+import { addBranch, listBranchesFull, removeBranch, unlinkNotice, type Branch } from '../utils/branches';
 
 /** إعدادات الفروع والمخازن: ربط حساب فرع بحساب المالك (اسم مستخدم وكلمة سر مرة واحدة للتحقق، ولا تُحفظ). */
 export const BranchesSettingsCard: React.FC = () => {
@@ -13,7 +13,7 @@ export const BranchesSettingsCard: React.FC = () => {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setRows(await listBranches()); setErr(''); } catch (e: any) { setErr(e?.message || 'تعذّر تحميل الفروع.'); setRows((r) => r ?? []); }
+    try { const r = await listBranchesFull(); setRows(r.branches); setErr(r.removed.length ? unlinkNotice(r.removed) : ''); } catch (e: any) { setErr(e?.message || 'تعذّر تحميل الفروع.'); setRows((r) => r ?? []); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 

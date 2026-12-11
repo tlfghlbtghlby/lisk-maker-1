@@ -35,7 +35,13 @@ async function call(op: 'list' | 'add' | 'remove' | 'auth' | 'enter', extra: Rec
   }
 }
 
-export const listBranches = async (): Promise<Branch[]> => (await call('list')).branches || [];
+/** الفروع المربوطة + أسماء الفروع التي فُكَّ ربطها تلقائياً (تغيّرت كلمة سرها أو حُذفت). */
+export const listBranchesFull = async (): Promise<{ branches: Branch[]; removed: string[] }> => {
+  const j = await call('list');
+  return { branches: j.branches || [], removed: j.removed || [] };
+};
+export const listBranches = async (): Promise<Branch[]> => (await listBranchesFull()).branches;
+export const unlinkNotice = (names: string[]) => `تم فك ربط الفرع «${names.join('، ')}» لأن كلمة سر حسابه تغيّرت. اربطه من جديد بكلمة السر الجديدة.`;
 /** كلمة سر الفرع تُرسل مرة واحدة للتحقق ولا تُحفظ في أي مكان. */
 export const addBranch = async (identifier: string, password: string, perm: 'full' | 'read'): Promise<Branch> => (await call('add', { identifier, password, perm })).branch;
 export const removeBranch = async (branchUid: string): Promise<void> => { await call('remove', { branchUid }); };

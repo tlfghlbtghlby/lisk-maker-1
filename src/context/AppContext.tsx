@@ -4,7 +4,7 @@ import { logAudit } from '../utils/auditLog';
 import { computeRepEarnings, formatRepNewSale } from '../utils/repEarnings';
 import { refreshShopCloudCfg, setShopCloudCfg, setShopCloudRequired, clearShopTokens } from '../utils/shopCloud';
 import { isSubscriptionExpired, fetchAccountStatus, supabase, getDocument, getDocumentStrict, getOwnAccount, sessGet, sessList, sessUpsert, sessDelete, setDocument, subscribeToDocument, verifyAccountPassword, storeSessionFromRecord } from '../supabase';
-import { enterBranchRecord } from '../utils/branches';
+import { enterBranchRecord, listBranchesFull, unlinkNotice } from '../utils/branches';
 import { 
   Product, 
   Customer, 
@@ -4284,6 +4284,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await loginUser(storeSessionFromRecord(record));
     return { success: true };
   };
+  // فحص كل ساعة: الفروع التي تغيّرت كلمة سرها تُفكّ تلقائياً من حساب المالك ويُبلَّغ بذلك
+  useEffect(() => {
+    if (!currentUser?.uid || parentSession || currentUser.role === 'admin') return;
+    const run = async () => {
+      try { const r = await listBranchesFull(); if (r.removed.length) setSyncNotice(unlinkNotice(r.removed)); } catch { /* لا اتصال أو لا فروع: نتجاهل */ }
+    };
+    const first = setTimeout(run, 20_000);
+    const t = setInterval(run, 60 * 60 * 1000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [currentUser?.uid, parentSession]);
   const enterBranch = async (branchUid: string) => {
     try { const { record, perm } = await enterBranchRecord(branchUid); return await switchAccount(record, currentUser, perm); }
     catch (e: any) { return { success: false, error: e?.message || 'تعذّر الدخول للفرع.' }; }

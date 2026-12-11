@@ -27,7 +27,12 @@ async function getUser(id: string): Promise<any | null> {
   const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', id).maybeSingle();
   return data ? (data as any).data : null;
 }
-type Link = { uid: string; name: string; perm: 'full' | 'read'; addedAt: string };
+type Link = { uid: string; name: string; perm: 'full' | 'read'; addedAt: string; fp?: string };
+// بصمة تجزئة كلمة سر الفرع وقت الربط: إذا تغيّرت كلمة السر لاحقاً يُفكّ الربط تلقائياً (يُفحص عند كل طلب، والواجهة تستدعي list كل ساعة).
+async function fpOf(h: unknown): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bl:' + String(h || ''))));
+  return Array.from(d.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+}
 async function getLinks(owner: string): Promise<Link[]> {
   const { data } = await sb.from('documents').select('data').eq('collection', 'branch_links').eq('id', owner).maybeSingle();
   const l = (data as any)?.data?.branches;
@@ -35,6 +40,19 @@ async function getLinks(owner: string): Promise<Link[]> {
 }
 async function putLinks(owner: string, branches: Link[]) {
   await sb.from('documents').upsert({ collection: 'branch_links', id: owner, data: { branches }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
+}
+/** يزيل الروابط التي تغيّرت كلمة سر فرعها أو حُذف حسابها. يعيد المتبقي وأسماء المفكوك. */
+async function prune(owner: string, links: Link[]): Promise<{ kept: Link[]; removed: string[] }> {
+  const kept: Link[] = []; const removed: string[] = [];
+  for (const l of links) {
+    const { data: row, error } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', l.uid).maybeSingle();
+    if (error) { kept.push(l); continue; } // خطأ مؤقت في القراءة: لا نفكّ الربط
+    const r = row ? (row as any).data : null;
+    if (!r || (l.fp && l.fp !== (await fpOf(r.passwordHash)))) { removed.push(l.name); await audit(owner, l.uid, r ? 'auto_unlink_password_changed' : 'auto_unlink_deleted'); }
+    else kept.push(l);
+  }
+  if (removed.length) await putLinks(owner, kept);
+  return { kept, removed };
 }
 async function audit(owner: string, branch: string, action: string) {
   const at = new Date().toISOString();
@@ -63,14 +81,16 @@ Deno.serve(async (req) => {
     if (!owner || owner.isActive === false || !isHash(owner.passwordHash) || !same(owner.passwordHash, ph)) return json({ error: 'denied' }, 403);
 
     let links = await getLinks(uid);
+    const pr = await prune(uid, links);
+    links = pr.kept;
 
     if (op === 'list') {
       const out = [];
       for (const l of links) {
         const r = await getUser(l.uid);
-        out.push({ ...l, name: nameOf(r) || l.name, isActive: r ? r.isActive !== false : false, expired: r ? expired(r) : false, cloud: r ? cloudOf(r) : null });
+        out.push({ uid: l.uid, perm: l.perm, addedAt: l.addedAt, name: nameOf(r) || l.name, isActive: r ? r.isActive !== false : false, expired: r ? expired(r) : false, cloud: r ? cloudOf(r) : null });
       }
-      return json({ ok: true, branches: out });
+      return json({ ok: true, branches: out, removed: pr.removed });
     }
 
     if (op === 'add') {
@@ -87,11 +107,11 @@ Deno.serve(async (req) => {
       if (!buid.startsWith('user_') || b.role === 'admin') return json({ error: 'invalid', message: 'لا يمكن ربط هذا الحساب.' }, 400);
       if (buid === uid) return json({ error: 'self', message: 'لا يمكن ربط الحساب بنفسه.' }, 400);
       if (links.some((l) => l.uid === buid)) return json({ error: 'exists', message: 'هذا الفرع مربوط مسبقاً.' }, 409);
-      const link: Link = { uid: buid, name: nameOf(b) || buid, perm, addedAt: new Date().toISOString() };
+      const link: Link = { uid: buid, name: nameOf(b) || buid, perm, addedAt: new Date().toISOString(), fp: await fpOf(b.passwordHash) };
       links = [...links, link];
       await putLinks(uid, links);
       await audit(uid, buid, 'add');
-      return json({ ok: true, branch: { ...link, isActive: b.isActive !== false, expired: expired(b), cloud: cloudOf(b) } });
+      return json({ ok: true, branch: { uid: link.uid, name: link.name, perm: link.perm, addedAt: link.addedAt, isActive: b.isActive !== false, expired: expired(b), cloud: cloudOf(b) } });
     }
 
     const buid = String(body?.branchUid || '').slice(0, 120);
