@@ -111,7 +111,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
         } catch (e: ApiError) { }
         try {
             val r = Api.call(key, "r2_get") { put("uid", uid) }
-            r2Account = r.optString("accountId"); r2KeyId = r.optString("accessKeyId"); r2Bucket = r.optString("bucket"); r2Public = r.optString("publicBase"); r2HasSecret = r.optBoolean("hasSecret")
+            r2Account = r.optString("accountId"); r2KeyId = r.optString("accessKeyId"); r2Bucket = r.optString("bucket"); r2Public = r.optString("publicBase"); r2HasSecret = r.optBoolean("hasSecret"); r2Secret = r.optString("secretAccessKey")
         } catch (e: ApiError) { }
     }
 
@@ -281,7 +281,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
             Text(if (r2HasSecret) "مربوط ✅ — الصور تُرفع إلى حساب Cloudflare الخاص بالمحل وتظهر تلقائياً." else "غير مربوط — الصور تبقى في سحابة المحل وتنزل بالضغط على ⬇.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(r2Account, { r2Account = it }, label = { Text("رقم الحساب (Account ID)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(r2KeyId, { r2KeyId = it }, label = { Text("Access Key ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            SecretField(r2Secret, { r2Secret = it }, if (r2HasSecret) "Secret Access Key (اتركه فارغاً للإبقاء على المحفوظ)" else "Secret Access Key")
+            SecretField(r2Secret, { r2Secret = it }, "Secret Access Key")
             OutlinedTextField(r2Bucket, { r2Bucket = it }, label = { Text("اسم الحاوية (Bucket)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(r2Public, { r2Public = it }, label = { Text("الرابط العام (https://pub-….r2.dev)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("في Cloudflare: فعّل الوصول العام للحاوية، وأضف CORS يسمح بـ PUT من التطبيق. المفتاح السري يُخزَّن مشفّراً ولا يُعرض بعد الحفظ.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -289,7 +289,7 @@ fun ClientScreen(key: String, c: JSONObject, onBack: () -> Unit, onChanged: () -
                 Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
                     run {
                         Api.call(key, "r2_save") { put("uid", uid); put("accountId", r2Account.trim()); put("accessKeyId", r2KeyId.trim()); put("secretAccessKey", r2Secret.trim()); put("bucket", r2Bucket.trim()); put("publicBase", r2Public.trim()) }
-                        r2HasSecret = true; r2Secret = ""
+                        r2HasSecret = true
                         "حُفظ وفُعِّل Cloudflare لهذا المحل ✅"
                     }
                 }) { Text("حفظ وتفعيل") }
