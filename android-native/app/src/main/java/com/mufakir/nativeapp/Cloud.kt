@@ -824,9 +824,9 @@ object StoreRepo {
     }
 
     /** يقرأ من السحابة ويحفظ نسخة على الجهاز؛ وعند انقطاع الإنترنت يستعمل آخر نسخة محفوظة. */
-    suspend fun load(s: Session, cacheFile: java.io.File? = null): StoreSummary {
+    suspend fun load(s: Session, cacheFile: java.io.File? = null, cachedOnly: Boolean = false): StoreSummary {
         var offline = false
-        val raw: JSONObject = try {
+        val raw: JSONObject = if (cachedOnly && cacheFile != null) JSONObject(cacheFile.readText()) else try {
             fetchRaw(s).also { r -> if (cacheFile != null) try { cacheFile.writeText(r.toString()) } catch (e: Exception) { } }
         } catch (e: Exception) {
             if (cacheFile != null && cacheFile.exists()) { offline = true; JSONObject(cacheFile.readText()) } else throw e

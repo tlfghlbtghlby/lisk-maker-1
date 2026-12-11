@@ -154,8 +154,14 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         else { lastBack = now; android.widget.Toast.makeText(ctx, "اضغط مرة أخرى للخروج من التطبيق", android.widget.Toast.LENGTH_SHORT).show() }
     }
     LaunchedEffect(session.uid, reload) {
-        loading = true; loadErr = null
+        loadErr = null
         val cache = PendingSales.cacheFile(ctx, session.uid)
+        // نعرض آخر نسخة محفوظة فوراً ثم نحدّثها من السحابة في الخلفية (بدل انتظار التنزيل في كل دخول)
+        var shownCached = false
+        if (summary == null && cache.exists()) {
+            try { summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StoreRepo.load(session, cache, cachedOnly = true) }; shownCached = true } catch (e: Exception) { }
+        }
+        loading = !shownCached && summary == null
         try { summary = StoreRepo.load(session, cache) } catch (e: Exception) { loadErr = "تعذر قراءة بيانات المتجر من السحابة." }
         val sm0 = summary
         val notes = ArrayList<String>()
