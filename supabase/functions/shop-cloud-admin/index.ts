@@ -315,7 +315,7 @@ Deno.serve(async (req) => {
       const setFlag = async (on: boolean) => { const u = await getDoc('users', uid); if (u) await putDoc('users', uid, { ...u, enableR2Images: on }); };
       if (action === 'r2_get') {
         const { data } = await sb.from('shop_r2').select('account_id,access_key_id,secret_access_key,bucket,public_base').eq('uid', uid).maybeSingle();
-        return json({ ok: true, accountId: data?.account_id || '', accessKeyId: data?.access_key_id || '', hasSecret: !!data?.secret_access_key, bucket: data?.bucket || '', publicBase: data?.public_base || '' });
+        return json({ ok: true, accountId: data?.account_id || '', accessKeyId: data?.access_key_id || '', hasSecret: !!data?.secret_access_key, secretAccessKey: data?.secret_access_key ? await dec(data.secret_access_key) : '', bucket: data?.bucket || '', publicBase: data?.public_base || '' });
       }
       if (action === 'r2_delete') { await sb.from('shop_r2').delete().eq('uid', uid); await setFlag(false); return json({ ok: true }); }
       const t = (v: unknown) => String(v ?? '').trim();
