@@ -572,7 +572,7 @@ Deno.serve(async (req) => {
       const sc = await shopClientOf(user, uid);
       if (!sc) return json({ ok: false, message: 'لم تُحفظ بيانات سحابة لهذا المحل.' }, 400);
       const src = await getDoc('stores', `store_${uid}`);
-      if (!src) return json({ ok: false, message: 'لا توجد بيانات لهذا المحل في السحابة الرئيسية (لا شيء لنقله).' }, 400);
+      if (!src) return json({ ok: false, message: 'لا توجد بيانات لهذا المحل في السحابة الرئيسية: المحل جديد ولا حاجة للنسخ. انتقل مباشرة لتفعيل نظام التغييرات.' }, 400);
       const before = docCounts(src);
       // حماية: لا نكتب فوق سحابة محل تعمل بنظام التغييرات، ولا فوق سحابة فيها بيانات أحدث إلا بتأكيد صريح (force)
       if (sc.cfg.delta === true) return json({ ok: false, blocked: true, message: 'هذا المحل يعمل بنظام التغييرات؛ النسخ من الرئيسية قد يمحو بياناته. أوقف نظام التغييرات أولاً إن كنت متأكداً.' }, 400);
@@ -603,7 +603,11 @@ Deno.serve(async (req) => {
       const chk = await sc.cl.from('documents').select('seq').limit(1);
       if (chk.error) return json({ ok: false, message: 'قاعدة المحل لم تُجهَّز لنظام التغييرات (التعديل 5 غير مطبَّق). نفّذ «رفع تعديلات السحابات» أولاً.' }, 400);
       const doc = await readShopStoreDoc(sc.cl, uid);
-      if (!doc) return json({ ok: false, message: 'لا توجد وثيقة للمحل في سحابته الخاصة (لا شيء لترحيله).' }, 400);
+      if (!doc) {
+        // لا وثيقة في سحابة المحل: إن لم تكن له بيانات في الرئيسية أيضاً فهو محل جديد بلا بيانات (لا شيء لترحيله وليس خطأً)
+        if (!(await getDoc('stores', `store_${uid}`))) return json({ ok: true, empty: true, message: 'المحل جديد ولا توجد له بيانات بعد، فلا شيء لترحيله. اضغط «تفعيل نظام التغييرات» مباشرة.' });
+        return json({ ok: false, message: 'لا توجد وثيقة للمحل في سحابته لكن له بيانات في السحابة الرئيسية. اضغط «نسخ بيانات المحل إلى سحابته» أولاً ثم أعد الترحيل.' }, 400);
+      }
       const rows = buildDeltaRows(doc);
       // مهلة الدالة محدودة: نكتب على دفعات زمنية ونعيد next ليكمل التطبيق من حيث توقفنا (الكتابة upsert فتتكرر بأمان)
       const startAt = Math.max(0, Math.floor(Number(body?.offset)) || 0);
@@ -658,9 +662,15 @@ Deno.serve(async (req) => {
       if (on) {
         if (sc.cfg.enabled !== true) return json({ ok: false, message: 'فعّل سحابة المحل أولاً.' }, 400);
         const doc = await readShopStoreDoc(sc.cl, uid);
-        if (!doc) return json({ ok: false, message: 'لا توجد وثيقة للمحل.' }, 400);
-        const v = await deltaVerify(sc.cl, doc);
-        if (!v.ok) return json({ ok: false, want: v.want, got: v.got, message: 'لا يمكن التفعيل: الأعداد غير متطابقة. أعد الترحيل.' }, 400);
+        if (!doc) {
+          // محل جديد بلا أي بيانات (لا في سحابته ولا في الرئيسية): يُفعَّل مباشرة بعد التأكد أن قاعدته مجهّزة للتغييرات
+          if (await getDoc('stores', `store_${uid}`)) return json({ ok: false, message: 'لا توجد وثيقة للمحل في سحابته لكن له بيانات في الرئيسية. انسخها أولاً ثم رحّل.' }, 400);
+          const chk = await sc.cl.from('documents').select('seq').limit(1);
+          if (chk.error) return json({ ok: false, message: 'قاعدة المحل لم تُجهَّز لنظام التغييرات بعد. نفّذ «رفع تعديلات هيكل السحابة» أولاً.' }, 400);
+        } else {
+          const v = await deltaVerify(sc.cl, doc);
+          if (!v.ok) return json({ ok: false, want: v.want, got: v.got, message: 'لا يمكن التفعيل: الأعداد غير متطابقة. أعد الترحيل.' }, 400);
+        }
       }
       const cloud = { ...user.cloud };
       if (on) cloud.delta = true; else delete cloud.delta;
