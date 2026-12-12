@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -226,7 +227,7 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
             Text((if (cloudMode) "الصور تُحفظ في حسابك" else if (tg?.optBoolean("imgLinked", false) == true) "المجموعة مرتبطة ✅" else "المجموعة غير مرتبطة") + " · صور مرفوعة: $mapped · صور محلية: ${LocalImages.count(ctx)}", fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Switch(checked = syncOn, onCheckedChange = { v -> ImgSync.on = v; run { SettingsRepo.setKey(session, "imgCloudSync", v) } })
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.size(8.dp))
                 Text("مزامنة صور المواد مع حسابي (رفع وتنزيل تلقائي). عند الإطفاء تبقى الصور على هذا الهاتف فقط.", fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
