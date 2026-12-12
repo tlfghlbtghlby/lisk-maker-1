@@ -77,7 +77,8 @@ private fun Thumb(p: Prod, size: Int, version: Int) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalImages.thumb(ctx, p.id) }
     }
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-        if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val b0 = bmp
+        if (b0 != null) Image(b0.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Filled.Inventory2, null, tint = cs.onSecondaryContainer, modifier = Modifier.size((size / 2).dp))
     }
 }
