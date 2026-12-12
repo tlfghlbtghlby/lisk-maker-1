@@ -2530,10 +2530,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       salesRepCommission,
       storeNetProfit,
       showRepOnInvoice,
+      ...(data.reservationId ? { reservationId: data.reservationId } : {}),
     };
 
     const deductionsMap = new Map<string, number>();
-    items.forEach(i => {
+    if (!data.skipStock) items.forEach(i => {
       const delta = (i.deductedPieces ?? i.quantity);
       deductionsMap.set(i.productId, (deductionsMap.get(i.productId) || 0) + delta);
     });

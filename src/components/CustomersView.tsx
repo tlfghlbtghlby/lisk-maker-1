@@ -90,6 +90,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const openInfo = (c: Customer) => { setInfoFor(c); setInfoForm({ name: c.name || '', phone: c.phone || '', whatsappPhone: c.whatsappPhone || '', address: c.address || '', notes: c.notes || '', reserveCode: c.reserveCode || '', birthDate: c.birthDate || '' }); };
   const [waCustomer, setWaCustomer] = useState<Customer | null>(null);
   const [isStatementOpen, setIsStatementOpen] = useState(false);
+  useEffect(() => { if (!isStatementOpen) return; const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsStatementOpen(false); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [isStatementOpen]);
   // عرض الكشف: sections (كل نوع في جدول) | timeline (كل الحركات بالترتيب الزمني معاً)
   const [stmtMode, setStmtMode] = useState<'sections' | 'timeline'>(() => {
     try { return localStorage.getItem('mufakir_stmt_mode') === 'timeline' ? 'timeline' : 'sections'; } catch { return 'sections'; }
@@ -302,6 +303,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     const owed = Math.max(0, Number(selectedCustomer.totalDebt) || 0);
     const over = Number(paymentAmount) - owed;
     const mode = settings.debtOverpayMode || 'warn';
+    // حماية من خطأ كتابة/لصق: مبلغ هائل لا يُقبل أبداً حتى في وضع التحذير
+    if (over > 0 && Number(paymentAmount) > Math.max(owed * 20, 100000000)) {
+      setPaymentError(`المبلغ (${formatMoney(Number(paymentAmount))}) كبير جداً قياساً بالدين المستحق (${formatMoney(owed)}). راجع الأرقام.`);
+      return;
+    }
     if (over > 0.0001 && mode !== 'off') {
       if (mode === 'block') {
         setPaymentError(`المبلغ أكبر من الدين المستحق (${formatMoney(owed)}) بمقدار ${formatMoney(over)}. خفّض المبلغ إلى الدين أو أقل.`);

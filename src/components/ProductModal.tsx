@@ -57,6 +57,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [extraFocus, setExtraFocus] = useState(false);
   const [simHits, setSimHits] = useState<CatalogHit[]>([]);
   const [allowDupCode, setAllowDupCode] = useState(false);
+  const [allowZeroCost, setAllowZeroCost] = useState(false);
   const [catPick, setCatPick] = useState<string | null>(null);
   useEffect(() => { setAllowDupCode(false); }, [code, extraCodes]);
   // الصورة: للمادة الموجودة تُفتح نافذة الصور، وللمادة الجديدة تُختار الصورة وتُحفظ مع المادة
@@ -626,6 +627,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     if (dupNames.length && !allowDupCode) {
       setValidationError(`توجد مادة أخرى بنفس الباركود: "${dupNames.join('"، "')}". إن كان مقصوداً (باركود واحد لعدة مواد) اضغط «حفظ» مرة أخرى، وعند المسح سيُطلب اختيار المادة.`);
       setAllowDupCode(true);
+      return;
+    }
+
+    if (!(Number(numCost) > 0) && !allowZeroCost) {
+      setValidationError('سعر التكلفة صفر، فسيظهر الربح 100% وتتشوه تقارير الأرباح. أدخل التكلفة، أو اضغط «حفظ» مرة أخرى للمتابعة بدونها.');
+      setAllowZeroCost(true);
       return;
     }
 

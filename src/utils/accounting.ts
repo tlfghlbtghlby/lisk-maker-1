@@ -38,7 +38,7 @@ const day = (v: any) => String(v || '').slice(0, 10);
 /** مجموعات الربط التلقائي (للتحكم بما يُرحَّل إلى القيود) */
 export const SOURCE_GROUPS: { id: string; label: string; sources: string[] }[] = [
   { id: 'sales', label: 'فواتير البيع ومرتجعاتها وتكلفتها', sources: ['sale', 'cogs', 'ret', 'retcost', 'loose', 'loosecost'] },
-  { id: 'debts', label: 'سداد ديون الزبائن والديون المضافة', sources: ['pay', 'cdebt'] },
+  { id: 'debts', label: 'سداد ديون الزبائن والديون المضافة', sources: ['pay', 'cdebt', 'openar'] },
   { id: 'purchases', label: 'مشتريات الموردين وتسديداتهم', sources: ['sopen', 'purch', 'spay', 'sret'] },
   { id: 'expenses', label: 'المصروفات والإيرادات الأخرى', sources: ['exp', 'inc'] },
   { id: 'payroll', label: 'الرواتب', sources: ['payroll', 'payrolllater'] },
@@ -46,7 +46,7 @@ export const SOURCE_GROUPS: { id: string; label: string; sources: string[] }[] =
 ];
 
 export interface AccountingInput {
-  invoices: any[]; payments: any[]; customerDebts: any[]; settings: any; products: any[];
+  invoices: any[]; payments: any[]; customerDebts: any[]; settings: any; products: any[]; customers?: any[];
 }
 
 /** يحوّل بيانات البرنامج الحالية إلى قيود يومية (لا تُخزَّن؛ تُحسب دائماً من الأصل فتبقى متطابقة) */
@@ -192,6 +192,19 @@ export function deriveAutoEntries(inp: AccountingInput): JournalEntry[] {
       push(first === '9999-12-31' ? new Date().toISOString() : first, 'بضاعة أول المدة / مطابقة المخزن (تلقائي)', 'openstock', 'inv',
         diff > 0 ? [{ accountId: 'inv', debit: diff, credit: 0 }, { accountId: 'open', debit: 0, credit: diff }]
           : [{ accountId: 'open', debit: -diff, credit: 0 }, { accountId: 'inv', debit: 0, credit: -diff }]);
+    }
+  }
+  // ذمم أول المدة: ديون الزبائن القديمة التي ليس لها قوائم/قيود تجعل رصيد الذمم سالباً؛ نطابق الدفاتر مع مجموع أرصدة الزبائن الفعلية
+  if (st.accounting?.autoOpeningAr !== false && (inp.customers || []).length) {
+    const real = r3((inp.customers || []).reduce((sum: number, c: any) => sum + (Number(c.totalDebt) || 0), 0));
+    const book = r3(out.reduce((sum, e) => sum + e.lines.filter(l => l.accountId === 'ar').reduce((x, l) => x + l.debit - l.credit, 0), 0)
+      + ((st.accounting?.entries || []) as JournalEntry[]).reduce((sum, e) => sum + e.lines.filter(l => l.accountId === 'ar').reduce((x, l) => x + l.debit - l.credit, 0), 0));
+    const diff = r3(real - book);
+    if (Math.abs(diff) > 0.5) {
+      const first = out.reduce((m, e) => (e.date && e.date < m ? e.date : m), '9999-12-31');
+      push(first === '9999-12-31' ? new Date().toISOString() : first, 'ديون الزبائن أول المدة / مطابقة الذمم (تلقائي)', 'openar', 'ar',
+        diff > 0 ? [{ accountId: 'ar', debit: diff, credit: 0 }, { accountId: 'open', debit: 0, credit: diff }]
+          : [{ accountId: 'open', debit: -diff, credit: 0 }, { accountId: 'ar', debit: 0, credit: -diff }]);
     }
   }
   return out;

@@ -30,10 +30,10 @@ export const AccountingView: React.FC = () => {
   const [ledgerAcc, setLedgerAcc] = useState('cash');
 
   const manual: JournalEntry[] = acc.entries || [];
-  const autoAll = useMemo(() => acc.autoPost === false ? [] : deriveAutoEntries({ invoices, payments, customerDebts: settings.customerDebtEntries || [], settings, products }),
-    [invoices, payments, settings, products, acc.autoPost]);
+  const autoAll = useMemo(() => acc.autoPost === false ? [] : deriveAutoEntries({ invoices, payments, customerDebts: settings.customerDebtEntries || [], settings, products, customers }),
+    [invoices, payments, settings, products, customers, acc.autoPost]);
   const groupOf = (src?: string) => SOURCE_GROUPS.find(g => g.sources.includes(src || ''))?.id;
-  const auto = useMemo(() => autoAll.filter(e => !e.source || e.source === 'openstock' || acc.sources?.[groupOf(e.source) || ''] !== false), [autoAll, acc.sources]);
+  const auto = useMemo(() => autoAll.filter(e => !e.source || e.source === 'openstock' || e.source === 'openar' || acc.sources?.[groupOf(e.source) || ''] !== false), [autoAll, acc.sources]);
   const autoCount = useMemo(() => { const c: Record<string, number> = {}; for (const e of autoAll) { const g = groupOf(e.source); if (g) c[g] = (c[g] || 0) + 1; } return c; }, [autoAll]);
   const all = useMemo(() => [...auto, ...manual].sort((a, b) => a.date.localeCompare(b.date)), [auto, manual]);
   const accounts: Account[] = useMemo(() => buildAccounts(acc.accounts, all), [acc.accounts, all]);
