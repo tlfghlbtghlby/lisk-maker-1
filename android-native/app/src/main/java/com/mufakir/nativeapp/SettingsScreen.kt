@@ -82,8 +82,24 @@ object TgImages {
         return linked
     }
 
+    /** المحل له مكان خاص لحفظ الصور (يُغني عن تليجرام) */
+    fun cloudMode(s: Session, st: JSONObject) = st.optString("cloudImgBase").isNotEmpty() || s.cloud != null
+
     /** يرفع صور المواد المحلية غير المرفوعة (صورة كل ~3 ثوانٍ) ويحفظ ربطها في settings.tgImageMap. */
     suspend fun upload(ctx: android.content.Context, s: Session, st: JSONObject, products: List<Prod>, progress: (String) -> Unit): String {
+        if (cloudMode(s, st)) {
+            val cm = st.optJSONObject("cloudImgMap") ?: JSONObject()
+            val todoC = products.filter { LocalImages.has(ctx, it.id) && !cm.has(it.id) }
+            if (todoC.isEmpty()) return if (LocalImages.count(ctx) > 0) "كل الصور مرفوعة مسبقاً." else "لا توجد صور محلية للمواد على هذا الجهاز."
+            var n = 0
+            for (p in todoC) {
+                progress("جاري الرفع... $n/${todoC.size}")
+                val e = R2Upload.upload(ctx, s, p.id)
+                if (e != null) return "رُفعت $n صورة، ثم توقف الرفع: $e"
+                n++
+            }
+            return "اكتمل الرفع: رُفعت $n صورة."
+        }
         val secret = st.optJSONObject("telegram")?.optString("secret").orEmpty()
         if (secret.isEmpty()) throw CloudException("فعّل ربط التليجرام للمتجر أولاً.")
         val map = JSONObject((st.optJSONObject("tgImageMap") ?: JSONObject()).toString())
@@ -165,7 +181,8 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
     var pwMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     fun run(block: suspend () -> Unit) { busy = true; msg = null; scope.launch { try { block(); onChanged() } catch (e: Exception) { msg = e.msg }; busy = false } }
     val tg = st.optJSONObject("telegram")
-    val mapped = st.optJSONObject("tgImageMap")?.length() ?: 0
+    val cloudMode = TgImages.cloudMode(session, st)
+    val mapped = st.optJSONObject(if (cloudMode) "cloudImgMap" else "tgImageMap")?.length() ?: 0
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.height(12.dp))
@@ -195,10 +212,10 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
             OutlinedTextField(pCashier, { pCashier = it }, label = { Text("اسم الكاشير (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             FilledTonalButton(enabled = !busy, onClick = { run { SettingsRepo.addPreset(session, pName, pCode, pCashier); pName = ""; pCode = ""; pCashier = "" } }) { Text("إضافة شفت") }
         }
-        Card3("صور المواد على تليجرام") {
-            Text("تُرفع صور المواد المحفوظة على هذا الهاتف إلى مجموعة تليجرام خاصة، فتظهر في صفحة قارئ الأسعار للزبائن.", fontSize = 12.sp, color = cs.onSurfaceVariant)
-            Text((if (tg?.optBoolean("imgLinked", false) == true) "المجموعة مرتبطة ✅" else "المجموعة غير مرتبطة") + " · صور مرفوعة: $mapped · صور محلية: ${LocalImages.count(ctx)}", fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Card3(if (cloudMode) "صور المواد" else "صور المواد على تليجرام") {
+            Text(if (cloudMode) "تُرفع صور المواد المحفوظة على هذا الهاتف إلى حسابك، فتظهر على أجهزتك الأخرى وفي صفحة قارئ الأسعار للزبائن." else "تُرفع صور المواد المحفوظة على هذا الهاتف إلى مجموعة تليجرام خاصة، فتظهر في صفحة قارئ الأسعار للزبائن.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+            Text((if (cloudMode) "الصور تُحفظ في حسابك" else if (tg?.optBoolean("imgLinked", false) == true) "المجموعة مرتبطة ✅" else "المجموعة غير مرتبطة") + " · صور مرفوعة: $mapped · صور محلية: ${LocalImages.count(ctx)}", fontSize = 12.sp)
+            if (!cloudMode) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(enabled = !busy, onClick = { busy = true; scope.launch {
                     try { val u = TgImages.linkUrl(session, st); ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); tgMsg = "اختر المجموعة في تليجرام ثم ارجع واضغط «تحقق»." ; onChanged() }
                     catch (e: Exception) { tgMsg = e.msg }; busy = false } }) { Text("ربط مجموعة") }
@@ -211,7 +228,6 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
         }
         Card3("الحساب") {
             Text(session.displayName + " · " + session.storeName, fontSize = 13.sp)
-            Text("السحابة: " + (if (session.cloud == null) "الرئيسية" else "خاصة بالمتجر" + if (session.cloud.delta) " (مزامنة بالتغييرات)" else ""), fontSize = 12.sp, color = cs.onSurfaceVariant)
             Text("إصدار التطبيق: " + try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { "" }, fontSize = 12.sp, color = cs.onSurfaceVariant)
         }
         Card3("تغيير كلمة المرور") {
