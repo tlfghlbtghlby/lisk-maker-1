@@ -201,7 +201,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
   // سلة الزبون: يجمع فيها المواد التي يريدها ثم يشاركها مع صاحب المتجر
-  interface CartLine { key: string; name: string; barcode: string; price: number; qty: number }
+  interface CartLine { key: string; name: string; barcode: string; price: number; qty: number; pp?: number; perDozen?: number; perCarton?: number; dozenLabel?: string; unit?: 'piece' | 'dozen' | 'carton' }
+  const unitName = (l: CartLine) => l.unit === 'carton' ? 'كرتون' : l.unit === 'dozen' ? (l.dozenLabel || 'درزن') : '';
   const cartKey = `checker_cart_${resolvedStoreId || 'x'}`;
   const [cart, setCart] = useState<CartLine[]>(() => {
     try { const raw = localStorage.getItem(`checker_cart_${decodeStoreToken(initialStoreId || parseCheckerToken(window.location.hash).token) || 'x'}`); return raw ? JSON.parse(raw) : []; } catch { return []; }
@@ -233,7 +234,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     if (!hasCode && (!rsvName.trim() || !rsvPhone.trim())) { setRsvInfo({ ok: false, text: 'اكتب اسمك ورقم هاتفك أو رمزك الخاص' }); return; }
     setRsvBusy(true);
     try {
-      await submitReservation(plusStore, { name: rsvName.trim(), phone: rsvPhone.trim(), address: rsvAddr.trim(), note: cartNote.trim(), code: hasCode ? rsvCode.trim() : '', total: cart.reduce((n, l) => n + l.qty * l.price, 0), items: cart.map(l => ({ id: l.key, name: l.name, barcode: l.barcode, price: l.price, qty: l.qty })) });
+      await submitReservation(plusStore, { name: rsvName.trim(), phone: rsvPhone.trim(), address: rsvAddr.trim(), note: cartNote.trim(), code: hasCode ? rsvCode.trim() : '', total: cart.reduce((n, l) => n + l.qty * l.price, 0), items: cart.map(l => ({ id: l.key, name: l.name + (unitName(l) ? ` (${unitName(l)})` : ''), barcode: l.barcode, price: l.price, qty: l.qty })) });
       try { localStorage.setItem('rsv_name', rsvName.trim()); localStorage.setItem('rsv_phone', rsvPhone.trim()); localStorage.setItem('rsv_addr', rsvAddr.trim()); } catch {}
       setCart([]); setCartOpen(false); setCartMsg('✓ أُرسل حجزك إلى المتجر'); setTimeout(() => setCartMsg(null), 3500);
     } catch (e: any) { setRsvInfo({ ok: false, text: /disabled/.test(String(e?.message)) ? 'الحجز غير مفعّل لهذا المتجر' : 'تعذّر إرسال الحجز، حاول مجدداً' }); }
@@ -249,16 +250,23 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     setCart(prev => {
       const i = prev.findIndex(l => l.key === key);
       if (i > -1) return prev.map((l, idx) => idx === i ? { ...l, qty: l.qty + 1 } : l);
-      return [...prev, { key, name: p.name, barcode: p.barcode, price, qty: 1 }];
+      return [...prev, { key, name: p.name, barcode: p.barcode, price, qty: 1, pp: price, perDozen: p.perDozen, perCarton: p.perCarton, dozenLabel: p.dozenLabel, unit: 'piece' }];
     });
     setCartMsg(`أُضيفت «${p.name}» إلى السلة`);
     setTimeout(() => setCartMsg(null), 1500);
   };
   const setLineQty = (key: string, qty: number) =>
     setCart(prev => qty <= 0 ? prev.filter(l => l.key !== key) : prev.map(l => l.key === key ? { ...l, qty } : l));
+  // وحدة بيع السطر في السلة: قطعة أو درزن أو كرتون؛ السعر = سعر القطعة × عدد قطع الوحدة
+  const setLineUnit = (key: string, unit: 'piece' | 'dozen' | 'carton') =>
+    setCart(prev => prev.map(l => {
+      if (l.key !== key) return l;
+      const f = unit === 'carton' ? (l.perCarton || 1) : unit === 'dozen' ? (l.perDozen || 1) : 1;
+      return { ...l, unit, price: Math.round((l.pp ?? l.price) * f) };
+    }));
   const cartText = () => {
     const money = (n: number) => n.toLocaleString();
-    const lines = cart.map((l, i) => `${i + 1}) ${l.name}${l.barcode ? ` (#${l.barcode})` : ''} × ${l.qty} = ${money(l.qty * l.price)}`);
+    const lines = cart.map((l, i) => `${i + 1}) ${l.name}${l.barcode ? ` (#${l.barcode})` : ''} × ${l.qty}${unitName(l) ? ' ' + unitName(l) : ''} = ${money(l.qty * l.price)}`);
     return [`طلب من ${storeName}`, cartNote.trim() ? `الاسم/ملاحظة: ${cartNote.trim()}` : '', '', ...lines, '', `المجموع: ${money(cartTotal)} دينار`].filter((x, i, arr) => x !== '' || (i > 0 && arr[i - 1] !== '')).join('\n');
   };
   const shareCart = async () => {
@@ -1053,7 +1061,15 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                 <div key={l.key} className="p-3 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-100 truncate">{l.name}</div>
-                    <div className="text-[11px] text-slate-500">{l.price.toLocaleString()} × {l.qty} = <span className="text-emerald-400 font-bold">{(l.price * l.qty).toLocaleString()}</span></div>
+                    <div className="text-[11px] text-slate-500">{l.price.toLocaleString()} × {l.qty}{unitName(l) ? ` ${unitName(l)}` : ''} = <span className="text-emerald-400 font-bold">{(l.price * l.qty).toLocaleString()}</span></div>
+                    {(l.perDozen || l.perCarton) && (
+                      <div className="flex gap-1 mt-1">
+                        {([['piece', 'قطعة'], ...(l.perDozen ? [['dozen', l.dozenLabel || 'درزن']] : []), ...(l.perCarton ? [['carton', 'كرتون']] : [])] as [string, string][]).map(([u, ul]) => (
+                          <button key={u} type="button" onClick={() => setLineUnit(l.key, u as 'piece' | 'dozen' | 'carton')}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${(l.unit || 'piece') === u ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-slate-800 text-slate-300 border-slate-700'}`}>{ul}</button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button type="button" onClick={() => setLineQty(l.key, l.qty - 1)} className="w-7 h-7 rounded-lg bg-slate-800 text-white flex items-center justify-center"><Minus className="w-3.5 h-3.5" /></button>
