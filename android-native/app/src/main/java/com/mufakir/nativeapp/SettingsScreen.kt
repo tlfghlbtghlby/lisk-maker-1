@@ -83,7 +83,7 @@ object TgImages {
     }
 
     /** المحل له مكان خاص لحفظ الصور (يُغني عن تليجرام) */
-    fun cloudMode(s: Session, st: JSONObject) = st.optString("cloudImgBase").isNotEmpty() || s.cloud != null
+    fun cloudMode(s: Session, st: JSONObject) = (st.optString("cloudImgBase").isNotEmpty() || s.cloud != null) && st.optString("checkerImgSource") != "telegram"
 
     /** يرفع صور المواد المحلية غير المرفوعة (صورة كل ~3 ثوانٍ) ويحفظ ربطها في settings.tgImageMap. */
     suspend fun upload(ctx: android.content.Context, s: Session, st: JSONObject, products: List<Prod>, progress: (String) -> Unit): String {
@@ -136,6 +136,10 @@ object TgImages {
 }
 
 object SettingsRepo {
+    suspend fun setKey(s: Session, key: String, v: Any) {
+        val tx = Tx(s).init(); tx.settings().put(key, v); tx.settingsChanged(); tx.commit()
+    }
+
     suspend fun saveStore(s: Session, name: String, currency: String, footer: String) {
         val tx = Tx(s).init(); val st = tx.settings()
         st.put("storeName", name.trim()).put("currency", currency.trim().ifEmpty { "د.ع" }).put("invoiceFooterNote", footer.trim())
@@ -182,6 +186,11 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
     fun run(block: suspend () -> Unit) { busy = true; msg = null; scope.launch { try { block(); onChanged() } catch (e: Exception) { msg = e.msg }; busy = false } }
     val tg = st.optJSONObject("telegram")
     val cloudMode = TgImages.cloudMode(session, st)
+    val syncOn = st.optBoolean("imgCloudSync", true)
+    val cmap = st.optJSONObject("cloudImgMap") ?: JSONObject()
+    val localIds = (sm?.items ?: emptyList()).filter { LocalImages.has(ctx, it.id) }
+    val localCount = localIds.size
+    val uploadedCount = localIds.count { cmap.has(it.id) }
     val mapped = st.optJSONObject(if (cloudMode) "cloudImgMap" else "tgImageMap")?.length() ?: 0
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,6 +224,21 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
         Card3(if (cloudMode) "صور المواد" else "صور المواد على تليجرام") {
             Text(if (cloudMode) "تُرفع صور المواد المحفوظة على هذا الهاتف إلى حسابك، فتظهر على أجهزتك الأخرى وفي صفحة قارئ الأسعار للزبائن." else "تُرفع صور المواد المحفوظة على هذا الهاتف إلى مجموعة تليجرام خاصة، فتظهر في صفحة قارئ الأسعار للزبائن.", fontSize = 12.sp, color = cs.onSurfaceVariant)
             Text((if (cloudMode) "الصور تُحفظ في حسابك" else if (tg?.optBoolean("imgLinked", false) == true) "المجموعة مرتبطة ✅" else "المجموعة غير مرتبطة") + " · صور مرفوعة: $mapped · صور محلية: ${LocalImages.count(ctx)}", fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(checked = syncOn, onCheckedChange = { v -> ImgSync.on = v; run { SettingsRepo.setKey(session, "imgCloudSync", v) } })
+                Spacer(Modifier.width(8.dp))
+                Text("مزامنة صور المواد مع حسابي (رفع وتنزيل تلقائي). عند الإطفاء تبقى الصور على هذا الهاتف فقط.", fontSize = 12.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("مصدر صور قارئ الأسعار:", fontSize = 12.sp)
+                listOf("cloud" to "حسابي", "telegram" to "تليجرام").forEach { (k, l) ->
+                    androidx.compose.material3.FilterChip(selected = (st.optString("checkerImgSource").ifEmpty { "cloud" }) == k, onClick = { run { SettingsRepo.setKey(session, "checkerImgSource", k) } }, label = { Text(l) })
+                }
+            }
+            if (syncOn) {
+                androidx.compose.material3.LinearProgressIndicator(progress = { if (localCount == 0) 1f else uploadedCount.toFloat() / localCount }, modifier = Modifier.fillMaxWidth())
+                Text("صور على الهاتف: $localCount · مرفوعة: $uploadedCount · معلّقة: ${localCount - uploadedCount} · نجح رفعها الآن: ${ImgSync.up} · نزلت من الحساب: ${ImgSync.down} · فشلت: ${ImgSync.fail}", fontSize = 12.sp, color = cs.onSurfaceVariant)
+            }
             if (!cloudMode) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(enabled = !busy, onClick = { busy = true; scope.launch {
                     try { val u = TgImages.linkUrl(session, st); ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); tgMsg = "اختر المجموعة في تليجرام ثم ارجع واضغط «تحقق»." ; onChanged() }

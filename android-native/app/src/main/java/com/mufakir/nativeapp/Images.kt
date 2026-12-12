@@ -6,6 +6,18 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.File
 import org.json.JSONObject
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** مزامنة صور المواد مع الحساب: المفتاح (من إعدادات المحل) وعدّادات هذه الجلسة تظهر في الإعدادات */
+object ImgSync {
+    var on by mutableStateOf(true)
+    var up by mutableIntStateOf(0)
+    var down by mutableIntStateOf(0)
+    var fail by mutableIntStateOf(0)
+}
 
 /** صور المواد المحلية: مصغّرات JPEG داخل مجلد التطبيق، باسم معرّف المادة. */
 object LocalImages {
@@ -58,8 +70,8 @@ object LocalImages {
         val c = java.net.URL(base + id.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg?v=" + ver).openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = 30000
         val bmp = if (c.responseCode in 200..299) c.inputStream.use { BitmapFactory.decodeStream(it) } else null
-        if (bmp != null) { save(ctx, id, bmp); true } else false
-    } catch (e: Throwable) { false }
+        if (bmp != null) { save(ctx, id, bmp); ImgSync.down++; true } else { ImgSync.fail++; false }
+    } catch (e: Throwable) { ImgSync.fail++; false }
 
     fun delete(ctx: Context, id: String) { file(ctx, id).delete(); cache.remove(id) }
     fun count(ctx: Context) = dir(ctx).listFiles()?.size ?: 0
@@ -67,7 +79,14 @@ object LocalImages {
 
 /** رفع صورة المادة: إلى Cloudflare الخاص بالمحل إن كان مربوطاً، وإلا إلى مخزن سحابة المحل. يرجع null عند النجاح أو عند عدم التفعيل، وإلا نص الخطأ. */
 object R2Upload {
-    suspend fun upload(ctx: Context, s: Session, pid: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    suspend fun upload(ctx: Context, s: Session, pid: String): String? {
+        if (!ImgSync.on) return null
+        val e = uploadRaw(ctx, s, pid)
+        if (e != null) ImgSync.fail++ else ImgSync.up++
+        return e
+    }
+
+    private suspend fun uploadRaw(ctx: Context, s: Session, pid: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         try {
             if (s.pwHash.isEmpty()) return@withContext null
             val data = LocalImages.bytes(ctx, pid) ?: return@withContext null

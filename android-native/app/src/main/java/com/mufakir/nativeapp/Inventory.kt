@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
@@ -93,15 +94,18 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
 
     // صور رُفعت من جهاز آخر (الويندوز أو هاتف آخر): تُنزَّل تلقائياً وتظهر هنا
     androidx.compose.runtime.LaunchedEffect(all, settings) {
-        val map = settings?.optJSONObject("cloudImgMap") ?: return@LaunchedEffect
-        val base = settings.optString("cloudImgBase")
-        if (base.isEmpty()) return@LaunchedEffect
+        ImgSync.on = settings?.optBoolean("imgCloudSync", true) != false
+        if (!ImgSync.on) return@LaunchedEffect
+        val map = settings?.optJSONObject("cloudImgMap") ?: JSONObject()
+        val base = settings?.optString("cloudImgBase").orEmpty()
         val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             var n = 0
-            for (p in all) if (map.has(p.id) && !LocalImages.has(ctx, p.id) && LocalImages.pull(ctx, p.id, base, map.optLong(p.id))) n++
+            if (base.isNotEmpty()) for (p in all) if (map.has(p.id) && !LocalImages.has(ctx, p.id) && LocalImages.pull(ctx, p.id, base, map.optLong(p.id))) n++
             n
         }
         if (got > 0) imgVersion++
+        // رفع تلقائي للصور المحلية التي لم تُرفع بعد (دفعة صغيرة في كل مرة)
+        for (p in all.filter { LocalImages.has(ctx, it.id) && !map.has(it.id) }.take(15)) { if (R2Upload.upload(ctx, session, p.id) != null) break }
     }
 
     val shown = remember(all, q, onlyLow) {
