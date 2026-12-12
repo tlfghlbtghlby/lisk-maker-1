@@ -1673,6 +1673,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // تطبيق نتيجة الدمج على الحالة والتخزين المحلي
+  // خريطة صور المواد المرفوعة: تُدمج من الجهاز والسحابة معاً (كل جهاز يضيف صوره) بدل أن يمسح أحدهما الآخر
+  const imgMapOf = (local: any, cloud: any) => {
+    const m: Record<string, number> = { ...(local?.cloudImgMap || {}) };
+    for (const [k, v] of Object.entries<any>(cloud?.cloudImgMap || {})) m[k] = Math.max(Number(m[k]) || 0, Number(v) || 0);
+    return Object.keys(m).length ? { cloudImgMap: m, cloudImgBase: cloud?.cloudImgBase || local?.cloudImgBase } : {};
+  };
   const applyMergeResult = (r: ReturnType<typeof computeMerge>, takeSettings?: any) => {
     setProducts(r.products);
     setCustomers(r.customers);
@@ -1688,6 +1694,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
       ...prev,
       ...(takeSettings || {}),
+      ...imgMapOf(prev, takeSettings),
       ...(ownerNow ? { _ownerUid: ownerNow } : {}),
       salesReps: r.reps,
       invoiceSecret: (takeSettings?.invoiceSecret as string) || prev.invoiceSecret,
@@ -1697,7 +1704,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...stateRef.current,
       products: r.products, customers: r.customers, invoices: r.invoices, payments: r.payments,
       shifts: r.shifts, trash: r.trash, tombstones: r.tombstones,
-      settings: { ...stateRef.current.settings, ...(takeSettings || {}), salesReps: r.reps },
+      settings: { ...stateRef.current.settings, ...(takeSettings || {}), ...imgMapOf(stateRef.current.settings, takeSettings), salesReps: r.reps },
     };
     try {
       localStorage.setItem('cached_pos_products', JSON.stringify(r.products));
