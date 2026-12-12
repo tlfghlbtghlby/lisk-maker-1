@@ -191,6 +191,7 @@ object InvoiceOps {
         if (inv.optBoolean("debtApplied", false) && cid.isNotEmpty() && inv.optString("status") != "returned" && rem > 0) {
             tx.find("customers", cid)?.let { c -> c.put("totalDebt", c.optDouble("totalDebt", 0.0) - rem).put("updatedAt", iso); tx.touch("customers", c) }
         }
+        if (cid.isNotEmpty() && inv.optString("status") != "returned") { val d = Loyalty.reverseDelta(inv); if (d != 0.0) tx.find("customers", cid)?.let { c -> c.put("loyaltyPoints", Math.max(0.0, Math.round((c.optDouble("loyaltyPoints", 0.0) + d) * 1e6) / 1e6)).put("updatedAt", iso); tx.touch("customers", c) } }
         tx.remove("invoices", invoiceId)
         tx.commit()
         Audit.log(s, "حذف فاتورة", inv.optString("invoiceNumber") + " · " + inv.optString("customerName", "بلا زبون").ifEmpty { "بلا زبون" } + " · " + fm(inv.optDouble("total", 0.0)))

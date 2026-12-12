@@ -21,13 +21,35 @@ object ImgSync {
 
 /** صور المواد المحلية: مصغّرات JPEG داخل مجلد التطبيق، باسم معرّف المادة. */
 object LocalImages {
-    private val cache = HashMap<String, Bitmap?>()
+    // ذاكرة مؤقتة محدودة الحجم: لا تتضخم مع آلاف المواد فتُبطئ التطبيق
+    private val cache = object : android.util.LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 10).toInt().coerceAtMost(48 * 1024 * 1024)) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private val thumbs = object : android.util.LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt().coerceAtMost(24 * 1024 * 1024)) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    /** مصغّر جاهز في الذاكرة (دون قراءة ملف) أو null. */
+    fun peek(id: String): Bitmap? = thumbs.get(id)
+    /** مصغّر صغير للقوائم: يُقرأ بحجم مخفّض (يُستدعى من خيط خلفي). */
+    fun thumb(ctx: Context, id: String): Bitmap? {
+        if (id.isEmpty()) return null
+        thumbs.get(id)?.let { return it }
+        val f = file(ctx, id); if (!f.exists()) return null
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 220) sample *= 2
+        val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        thumbs.put(id, b); return b
+    }
     private fun dir(ctx: Context) = File(ctx.filesDir, "product_images").apply { mkdirs() }
     private fun file(ctx: Context, id: String) = File(dir(ctx), id.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg")
 
     fun get(ctx: Context, id: String): Bitmap? {
         if (id.isEmpty()) return null
-        return cache.getOrPut(id) { file(ctx, id).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } }
+        cache.get(id)?.let { return it }
+        val b = file(ctx, id).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } ?: return null
+        cache.put(id, b); return b
     }
 
     fun bytes(ctx: Context, id: String): ByteArray? = file(ctx, id).takeIf { it.exists() }?.readBytes()
@@ -42,7 +64,7 @@ object LocalImages {
 
     fun save(ctx: Context, id: String, bmp: Bitmap) {
         file(ctx, id).outputStream().use { scaled(bmp).compress(Bitmap.CompressFormat.JPEG, 82, it) }
-        cache.remove(id)
+        cache.remove(id); thumbs.remove(id)
     }
 
     /** يقرأ الصورة بحجم مصغّر (الصور الكاملة من الكاميرا قد تستهلك الذاكرة فيُغلق التطبيق). */
@@ -73,7 +95,7 @@ object LocalImages {
         if (bmp != null) { save(ctx, id, bmp); ImgSync.down++; true } else { ImgSync.fail++; false }
     } catch (e: Throwable) { ImgSync.fail++; false }
 
-    fun delete(ctx: Context, id: String) { file(ctx, id).delete(); cache.remove(id) }
+    fun delete(ctx: Context, id: String) { file(ctx, id).delete(); cache.remove(id); thumbs.remove(id) }
     fun count(ctx: Context) = dir(ctx).listFiles()?.size ?: 0
 }
 

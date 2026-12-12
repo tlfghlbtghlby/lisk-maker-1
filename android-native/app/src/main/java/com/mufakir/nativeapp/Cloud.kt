@@ -431,7 +431,7 @@ data class Income(val date: String, val amount: Double, val profit: Double, val 
 data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
 data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String)
 
-data class Cust(val id: String, val name: String, val phone: String, val debt: Double, val created: String = "")
+data class Cust(val id: String, val name: String, val phone: String, val debt: Double, val created: String = "", val points: Double = 0.0)
 
 data class CartLine(val p: Prod, val qty: Double, val priceType: String, val unitPrice: Double)
 
@@ -585,7 +585,7 @@ object StoreRepo {
     suspend fun checkout(
         s: Session, lines: List<CartLine>, credit: Boolean, customer: Cust?, customerName: String,
         discount: Double, paid: Double, shiftId: String? = null, repId: String? = null,
-        serials: Map<String, List<String>> = emptyMap(),
+        serials: Map<String, List<String>> = emptyMap(), loyaltyUse: Double = 0.0,
     ): String {
         if (lines.isEmpty()) throw CloudException("السلة فارغة.")
         val cfg = s.cloud ?: CloudCfg.MAIN
@@ -668,7 +668,27 @@ object StoreRepo {
         }
         val disc = Math.max(0.0, discount)
         val total = Math.max(0.0, subtotal - disc)
-        val paidAmt = if (!credit) total else Math.min(Math.max(0.0, paid), total)
+        // الزبون المسجل: الدين السابق ثم إضافة الباقي (يُقرأ هنا لأن نقاط الولاء تحتاج رصيده)
+        var custObj: JSONObject? = null
+        var prevDebt = 0.0
+        if (customer != null) {
+            custObj = if (delta) Cloud.getDoc(cfg, "r_customers", customer.id) else {
+                var f: JSONObject? = null
+                for (i in 0 until custArr.length()) { val x = custArr.optJSONObject(i); if (x != null && x.optString("id") == customer.id) { f = x; break } }
+                f
+            }
+            prevDebt = custObj?.optDouble("totalDebt", 0.0) ?: 0.0
+        }
+        // نقاط الولاء: تُصرف من رصيد الزبون المسجل ولا تتجاوز قيمة القائمة (نفس createInvoice في الويب)
+        val loy = Loyalty.of(settings)
+        var loyPts = 0.0; var loyAmt = 0.0
+        val pv = Loyalty.pointValue(loy, settings.optDouble("usdRate", 0.0))
+        if (loy.optBoolean("enabled", false) && custObj != null && loyaltyUse > 0 && pv > 0) {
+            loyPts = Math.min(Math.min(loyaltyUse, custObj.optDouble("loyaltyPoints", 0.0)), total / pv)
+            loyPts = Math.floor(loyPts * 1e6) / 1e6
+            loyAmt = Math.min(total, Math.round(loyPts * pv * 1000) / 1000.0)
+        }
+        val paidAmt = if (!credit) total else Math.min(Math.max(0.0, paid) + loyAmt, total)
         val remaining = Math.max(0.0, total - paidAmt)
         val status = if (remaining == 0.0) "paid" else if (paidAmt > 0) "partial" else "unpaid"
         // رقم القائمة: INV-<رمز المتجر>-<السنة>-<تسلسل>
@@ -682,20 +702,9 @@ object StoreRepo {
         val name = customerName.ifBlank { customer?.name ?: (if (credit) "عميل غير مسجل" else "زبون نقدي مباشر") }
         val h = sha256Hex(listOf(secret, number, Math.round(total * 100), iso, name, lines.size).joinToString("|")).substring(0, 12).uppercase()
         val seal = h.substring(0, 4) + "-" + h.substring(4, 8) + "-" + h.substring(8, 12)
-        // الزبون المسجل: الدين السابق ثم إضافة الباقي
-        var custObj: JSONObject? = null
-        var prevDebt = 0.0
-        if (customer != null) {
-            custObj = if (delta) Cloud.getDoc(cfg, "r_customers", customer.id) else {
-                var f: JSONObject? = null
-                for (i in 0 until custArr.length()) { val x = custArr.optJSONObject(i); if (x != null && x.optString("id") == customer.id) { f = x; break } }
-                f
-            }
-            prevDebt = custObj?.optDouble("totalDebt", 0.0) ?: 0.0
-        }
         val newDebt = prevDebt + remaining
         // عمولة المندوب (نفس createInvoice في تطبيق الويب)
-        val raw = total - totalCost
+        val raw = total - totalCost - loyAmt
         var repName = ""; var comm = 0.0; var storeNet = raw; var showRep = true; var repOk = false
         if (repId != null) {
             val ra = settings.optJSONArray("salesReps")
@@ -726,9 +735,12 @@ object StoreRepo {
             .put("subtotal", subtotal).put("discount", disc).put("total", total).put("paidAmount", paidAmt)
             .put("remainingAmount", remaining).put("previousDebt", prevDebt).put("currentTotalDebt", newDebt)
             .put("debtApplied", custObj != null && remaining > 0).put("paymentDueDate", "").put("status", status)
-            .put("notes", "").put("totalCost", totalCost).put("netProfit", total - totalCost)
+            .put("notes", "").put("totalCost", totalCost).put("netProfit", total - totalCost - loyAmt)
             .put("salesRepCommission", comm).put("storeNetProfit", storeNet).put("showRepOnInvoice", showRep)
         if (repOk) inv.put("salesRepId", repId).put("salesRepName", repName)
+        val loyEarned = if (custObj != null) Loyalty.earned(loy, total - loyAmt, total - totalCost - loyAmt) else 0.0
+        if (loyPts > 0) inv.put("loyaltyPoints", loyPts).put("loyaltyAmount", loyAmt)
+        if (loyEarned > 0) inv.put("loyaltyEarned", loyEarned)
         // ربط القائمة بالشفت المفتوح على هذا الجهاز وتحديث عدّاداته (كما في تطبيق الويب)
         var shiftObj: JSONObject? = null
         if (shiftId != null) {
@@ -746,7 +758,7 @@ object StoreRepo {
                     .put("totalPaid", so.optDouble("totalPaid", 0.0) + paidAmt)
                     .put("totalRemaining", so.optDouble("totalRemaining", 0.0) + remaining)
                     .put("totalCost", so.optDouble("totalCost", 0.0) + totalCost)
-                    .put("totalProfit", so.optDouble("totalProfit", 0.0) + (total - totalCost))
+                    .put("totalProfit", so.optDouble("totalProfit", 0.0) + (total - totalCost - loyAmt))
                 shiftObj = so
             }
         }
@@ -766,12 +778,15 @@ object StoreRepo {
                 if (left.isNotEmpty()) o.put("serials", JSONArray(left)) else o.remove("serials")
             }
         }
+        val ptsDelta = loyEarned - loyPts
+        val custChanged = custObj != null && (remaining > 0 || ptsDelta != 0.0)
         if (custObj != null && remaining > 0) custObj.put("totalDebt", newDebt).put("updatedAt", iso)
+        if (custObj != null && ptsDelta != 0.0) custObj.put("loyaltyPoints", Math.max(0.0, Math.round((custObj.optDouble("loyaltyPoints", 0.0) + ptsDelta) * 1e6) / 1e6)).put("updatedAt", iso)
         // الكتابة
         if (delta) {
             Cloud.upsertDoc(cfg, "r_invoices", invId, inv)
             for ((id, o) in prodObjs) Cloud.upsertDoc(cfg, "r_products", id, o)
-            if (custObj != null && remaining > 0) Cloud.upsertDoc(cfg, "r_customers", customer!!.id, custObj)
+            if (custObj != null && custChanged) Cloud.upsertDoc(cfg, "r_customers", customer!!.id, custObj)
             if (secretNew) Cloud.upsertDoc(cfg, "r_meta", "settings", JSONObject().put("v", settings))
             val so = shiftObj
             if (so != null) Cloud.upsertDoc(cfg, "r_shifts", so.optString("id"), so)
@@ -824,7 +839,11 @@ object StoreRepo {
     }
 
     /** يقرأ من السحابة ويحفظ نسخة على الجهاز؛ وعند انقطاع الإنترنت يستعمل آخر نسخة محفوظة. */
-    suspend fun load(s: Session, cacheFile: java.io.File? = null, cachedOnly: Boolean = false): StoreSummary {
+    /** القراءة والتحليل كلها في الخلفية: التحليل لآلاف المواد والفواتير كان يجمّد الشاشة على الخيط الرئيسي. */
+    suspend fun load(s: Session, cacheFile: java.io.File? = null, cachedOnly: Boolean = false): StoreSummary =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadImpl(s, cacheFile, cachedOnly) }
+
+    private suspend fun loadImpl(s: Session, cacheFile: java.io.File?, cachedOnly: Boolean): StoreSummary {
         var offline = false
         val raw: JSONObject = if (cachedOnly && cacheFile != null) JSONObject(cacheFile.readText()) else try {
             fetchRaw(s).also { r -> if (cacheFile != null) try { cacheFile.writeText(r.toString()) } catch (e: Exception) { } }
@@ -859,7 +878,7 @@ object StoreRepo {
         for (i in 0 until custs.length()) {
             val c = custs.optJSONObject(i) ?: continue
             val d = c.optDouble("totalDebt", 0.0)
-            custList.add(Cust(c.optString("id"), c.optString("name"), c.optString("phone"), d, c.optString("createdAt")))
+            custList.add(Cust(c.optString("id"), c.optString("name"), c.optString("phone"), d, c.optString("createdAt"), c.optDouble("loyaltyPoints", 0.0)))
             if (d > 0) { debtors++; debt += d }
         }
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -925,4 +944,27 @@ object StoreRepo {
             (settingsObj.optJSONArray("deliveryCompanies") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("id") to it.optString("name") } },
             settingsObj.optString("storeName"), settingsObj, offline, raw.optString("cachedAt"))
     }
+}
+
+/** نقاط الولاء: نفس معادلات utils/loyalty.ts في الويب. */
+object Loyalty {
+    fun of(settings: JSONObject): JSONObject {
+        val d = JSONObject().put("enabled", false).put("promptMin", 1).put("earnBy", "sales").put("earnStep", 100000).put("earnPoints", 1).put("pointValue", 1000).put("pointCurrency", "store")
+        val o = settings.optJSONObject("loyalty")
+        if (o != null) for (k in o.keys()) d.put(k, o.get(k))
+        return d
+    }
+    fun pointValue(l: JSONObject, usdRate: Double): Double {
+        val v = l.optDouble("pointValue", 0.0)
+        return if (l.optString("pointCurrency") == "USD") v * usdRate else v
+    }
+    fun earned(l: JSONObject, sales: Double, profit: Double): Double {
+        val step = l.optDouble("earnStep", 0.0); val pts = l.optDouble("earnPoints", 0.0)
+        if (!l.optBoolean("enabled", false) || step <= 0 || pts <= 0) return 0.0
+        val basis = if (l.optString("earnBy") == "profit") profit else sales
+        return if (basis > 0) Math.floor(basis / step) * pts else 0.0
+    }
+    fun fmt(n: Double): String = (Math.round(n * 1000) / 1000.0).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+    /** عكس أثر القائمة المحذوفة/المُرجعة: تُردّ النقاط المصروفة وتُسحب المكتسبة. */
+    fun reverseDelta(inv: JSONObject): Double = inv.optDouble("loyaltyPoints", 0.0) - inv.optDouble("loyaltyEarned", 0.0)
 }

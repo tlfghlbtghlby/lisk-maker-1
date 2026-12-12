@@ -73,7 +73,9 @@ private fun num(v: Double): String = java.text.NumberFormat.getInstance(java.uti
 private fun Thumb(p: Prod, size: Int, version: Int) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    val bmp = remember(p.id, version) { LocalImages.get(ctx, p.id) }
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(LocalImages.peek(p.id), p.id, version) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalImages.thumb(ctx, p.id) }
+    }
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
         if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Filled.Inventory2, null, tint = cs.onSecondaryContainer, modifier = Modifier.size((size / 2).dp))
@@ -105,7 +107,8 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
         }
         if (got > 0) imgVersion++
         // رفع تلقائي للصور المحلية التي لم تُرفع بعد (دفعة صغيرة في كل مرة)
-        for (p in all.filter { LocalImages.has(ctx, it.id) && !map.has(it.id) }.take(15)) { if (R2Upload.upload(ctx, session, p.id) != null) break }
+        val pending = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { all.filter { LocalImages.has(ctx, it.id) && !map.has(it.id) }.take(15) }
+        for (p in pending) { if (R2Upload.upload(ctx, session, p.id) != null) break }
     }
 
     val shown = remember(all, q, onlyLow) {

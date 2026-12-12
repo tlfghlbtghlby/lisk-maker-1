@@ -79,6 +79,9 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
     var ptype by remember { mutableStateOf("retail") }
     var credit by remember { mutableStateOf(false) }
     var customer by remember { mutableStateOf<Cust?>(null) }
+    var loyUse by remember { mutableStateOf("") }
+    var copyDlg by remember { mutableStateOf(false) }
+    var pasteDlg by remember { mutableStateOf(false) }
     var repId by remember { mutableStateOf<String?>(null) }
     var lastNo by remember { mutableStateOf<String?>(null) }
     var showReceipt by remember { mutableStateOf<Inv?>(null) }
@@ -193,6 +196,9 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
     val subtotal = promoRes.items.sumOf { Math.max(0.0, it.optDouble("unitPrice", 0.0) * it.optDouble("quantity", 0.0) - it.optDouble("discount", 0.0)) }
     val disc = discount.replace(",", "").toDoubleOrNull() ?: 0.0
     val total = Math.max(0.0, subtotal - disc)
+    val loyCfg = sm?.settingsRaw?.let { Loyalty.of(it) }
+    val loyOn = loyCfg?.optBoolean("enabled", false) == true
+    val loyPv = if (loyCfg != null) Loyalty.pointValue(loyCfg, sm?.settingsRaw?.optDouble("usdRate", 0.0) ?: 0.0) else 0.0
     val paidNum = paid.replace(",", "").toDoubleOrNull() ?: 0.0
     val kb = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
@@ -211,6 +217,10 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 FilterChip(selected = no == activeNo, onClick = { switchTo(no) }, label = { Text("قائمة $no" + if (n > 0) " ($n)" else "", fontSize = 12.sp) })
             }
             FilterChip(selected = false, onClick = { newList() }, label = { Text("+ قائمة جديدة", fontSize = 12.sp) })
+            if (sm?.settingsRaw?.optBoolean("listCopyEnabled", true) != false) {
+                if (cart.isNotEmpty()) FilterChip(selected = false, onClick = { copyDlg = true }, label = { Text("📋 نسخ", fontSize = 12.sp) })
+                FilterChip(selected = false, onClick = { pasteDlg = true }, label = { Text("📥 لصق", fontSize = 12.sp) })
+            }
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -287,8 +297,8 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 }
                 try {
                     if (sm?.offline == true) queue() else {
-                        val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit) customer else null, "", disc, paidNum, activeShiftId, repId, serialMap)
-                        cart.clear(); discount = ""; paid = ""; customer = null
+                        val no = StoreRepo.checkout(session, cart.toList(), credit, if (credit || loyOn) customer else null, "", disc, paidNum, activeShiftId, repId, serialMap, loyaltyUse = loyUse.toDoubleOrNull() ?: 0.0)
+                        cart.clear(); discount = ""; paid = ""; customer = null; loyUse = ""
                         afterSale()
                         msg = "تم حفظ القائمة $no"; lastNo = no
                         onSold()
@@ -304,13 +314,19 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 FilterChip(selected = !credit, onClick = { credit = false }, label = { Text("نقدي") })
                 FilterChip(selected = credit, onClick = { credit = true }, label = { Text("آجل") })
             }
-            if (credit) {
+            if (credit || loyOn) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer).clickable { pickCust = true }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(customer?.name ?: "اختر الزبون (اختياري)", Modifier.weight(1f), fontSize = 13.sp, color = cs.onSecondaryContainer)
                     if (customer != null) Text("دينه " + money(customer!!.debt), fontSize = 11.sp, color = cs.onSecondaryContainer)
                 }
-                OutlinedTextField(paid, { paid = it }, label = { Text("المدفوع الآن") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             }
+            if (loyOn && customer != null && customer!!.points > 0 && loyPv > 0) {
+                val mx = Math.floor(Math.min(customer!!.points, total / loyPv) * 1e6) / 1e6
+                OutlinedTextField(loyUse, { loyUse = it }, label = { Text("نقاط الولاء للصرف (رصيده " + Loyalty.fmt(customer!!.points) + "، الأقصى " + Loyalty.fmt(mx) + ")") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                val u = Math.min(loyUse.toDoubleOrNull() ?: 0.0, mx)
+                if (u > 0) Text("⭐ تُخصم " + money(u * loyPv) + " د.ع من القائمة بنقاط الولاء", fontSize = 11.sp, color = cs.primary)
+            }
+            if (credit) OutlinedTextField(paid, { paid = it }, label = { Text("المدفوع الآن") }, singleLine = true, keyboardOptions = kb, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             if (reps.isNotEmpty()) Row(Modifier.padding(top = 6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = repId == null, onClick = { repId = null }, label = { Text("بدون مندوب", fontSize = 11.sp) })
                 reps.forEach { (id, n) -> FilterChip(selected = repId == id, onClick = { repId = id }, label = { Text(n, fontSize = 11.sp) }) }
@@ -341,6 +357,13 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
 
     showReceipt?.let { inv -> ReceiptDialog(inv, sm?.storeTitle?.ifEmpty { null } ?: session.storeName, sm?.settingsRaw?.optString("invoiceFooterNote") ?: "", onClose = { showReceipt = null }) }
 
+    if (copyDlg) CopyListDialog(cart.map { CopyLine(it.p.code, it.p.name, it.qty) }, session.storeName.ifEmpty { "هذا المحل" }, onDone = { msg = it; copyDlg = false }, onClose = { copyDlg = false })
+    if (pasteDlg) PasteListDialog(all, onPaste = { ok, missing ->
+        ok.forEach { (p, q) -> val i = cart.indexOfFirst { it.p.id == p.id }; if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + q) else cart.add(CartLine(p, q, ptype, priceFor(p, ptype))) }
+        msg = if (ok.isEmpty()) "لا توجد مادة مطابقة في هذا المحل (بالباركود أو الاسم)." else "تم اللصق" + (if (missing.isNotEmpty()) " — لم تُطابَق " + missing.size + ": " + missing.take(3).joinToString("، ") else "")
+        pasteDlg = false
+    }, onClose = { pasteDlg = false })
+
     if (pickCust) {
         var cq by remember { mutableStateOf("") }
         val list = customers.filter { cq.isBlank() || it.name.contains(cq, true) || it.phone.contains(cq) }.take(40)
@@ -354,6 +377,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                         list.forEach { c ->
                             Row(Modifier.fillMaxWidth().clickable { customer = c; pickCust = false }.padding(vertical = 10.dp)) {
                                 Text(c.name, Modifier.weight(1f), fontSize = 14.sp)
+                                if (loyOn && c.points > 0) Text("⭐" + Loyalty.fmt(c.points) + "  ", fontSize = 12.sp, color = cs.primary)
                                 if (c.debt > 0) Text(money(c.debt), fontSize = 12.sp, color = cs.error)
                             }
                         }

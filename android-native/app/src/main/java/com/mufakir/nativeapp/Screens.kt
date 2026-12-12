@@ -23,6 +23,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.EventBusy
@@ -137,13 +139,22 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         "sessions" -> "enableSessions" !in session.off
         "reps" -> perms.can("canManageSalesReps")
         "suppliers" -> perms.can("canAccessInventory") && perms.can("canManageSuppliers")
-        "staff", "offers", "backup", "settings" -> perms.can("canAccessSettings")
+        "staff", "offers", "backup", "settings", "branches" -> perms.can("canAccessSettings")
+        "aiscan" -> perms.can("canAccessInventory")
         else -> true
     }
     LaunchedEffect(perms) { if (!tabOk(tab)) tab = 0; if (!subOk(sub)) sub = null }
     val who = if (role == Roles.SUPERVISOR) Roles.label(role) + ": " + Roles.supervisorName(rset, supId) else Roles.label(role)
     androidx.compose.runtime.SideEffect { Audit.actor = who }
     LaunchedEffect(session.uid) { Audit.prune(session) }
+    // وارد الفروع: كل 5 دقائق ننبّه بوجود طلب نقل مخزون جديد (من لم يربط فروعاً يرجع الخادم له فارغاً)
+    LaunchedEffect(session.uid) {
+        kotlinx.coroutines.delay(20_000)
+        while (true) {
+            try { val n = BranchApi.inbox(session).count { it.type == "transfer" }; if (n > 0) android.widget.Toast.makeText(ctx, "لديك طلب نقل مخزون بانتظار القبول في «الفروع والمخازن»", android.widget.Toast.LENGTH_LONG).show() } catch (e: Exception) { }
+            kotlinx.coroutines.delay(300_000)
+        }
+    }
     androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
     // زر الرجوع: من أي تبويب إلى الرئيسية، ومن الرئيسية «اضغط مرة أخرى للخروج»
     androidx.activity.compose.BackHandler(enabled = sub == null && tab != 0) { tab = 0 }
@@ -200,7 +211,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
                 1 -> PosScreen(session, summary, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), summary?.reps ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null }, onAdded = { reload++ })
                 2 -> InventoryScreen(session, summary?.items ?: emptyList(), loading, onSaved = { reload++ }, promotions = summary?.settingsRaw?.optJSONArray("promotions"), serialsOn = summary?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true, settings = summary?.settingsRaw)
                 3 -> DebtsScreen(session, summary?.customersList ?: emptyList(), summary?.invoicesList ?: emptyList(), summary?.paymentsList ?: emptyList(), summary?.debtEntries ?: emptyList(), loading, onChanged = { reload++ })
-                else -> if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, summary, isAdmin = role == Roles.ADMIN, canTerminate = perms.can("canEndRemoteSessions"), onBack = { sub = null }, onLogout = onLogout, onChanged = { reload++ }) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "update") UpdateScreen(onBack = { sub = null }) else if (sub == "trash") TrashScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "stocktake") StocktakeScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expiry") ExpiryScreen(summary, onBack = { sub = null }) else if (sub == "labels") LabelsScreen(session, summary, onBack = { sub = null }) else if (sub == "dataio") DataIoScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "aging") AgingScreen(session, summary, onBack = { sub = null }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, perms, who, onSwitchRole = { roleDialog = true },
+                else -> if (sub == "branches") BranchesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "aiscan") AiScanScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "offers") OffersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "suppliers") SuppliersScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "sessions") SessionsScreen(session, summary, isAdmin = role == Roles.ADMIN, canTerminate = perms.can("canEndRemoteSessions"), onBack = { sub = null }, onLogout = onLogout, onChanged = { reload++ }) else if (sub == "settings") SettingsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reps") RepsScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "staff") EmployeesScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reservations") ReservationsScreen(session, summary, onBack = { sub = null }, onToPos = { preload = it; tab = 1 }, onChanged = { reload++ }) else if (sub == "accounting") AccountingScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expenses") ExpensesScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "reports") ReportsScreen(summary, onBack = { sub = null }) else if (sub == "shifts") ShiftsScreen(session, summary, activeShift, onBack = { sub = null }, onChanged = { activeShift = ShiftPrefs.get(ctx, session.uid); reload++ }) else if (sub == "backup") BackupScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "update") UpdateScreen(onBack = { sub = null }) else if (sub == "trash") TrashScreen(session, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "stocktake") StocktakeScreen(session, summary?.items ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "expiry") ExpiryScreen(summary, onBack = { sub = null }) else if (sub == "labels") LabelsScreen(session, summary, onBack = { sub = null }) else if (sub == "dataio") DataIoScreen(session, summary, onBack = { sub = null }, onChanged = { reload++ }) else if (sub == "aging") AgingScreen(session, summary, onBack = { sub = null }) else if (sub == "invoices") InvoicesScreen(session, summary?.invoicesList ?: emptyList(), onBack = { sub = null }, onChanged = { reload++ }, store = summary?.storeTitle?.ifEmpty { null } ?: session.storeName, footer = summary?.settingsRaw?.optString("invoiceFooterNote") ?: "") else MoreScreen(theme, onTheme, onLogout, perms, who, onSwitchRole = { roleDialog = true },
                     bioOn = if (role == Roles.SUPERVISOR && supId != null && AppLock.available(ctx)) Roles.hasBio(ctx, rset, supId) else null,
                     onBio = { want ->
                         val a = ctx as? androidx.fragment.app.FragmentActivity
@@ -374,6 +385,8 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         Section("المندوبون", Icons.Filled.Groups, "reps"),
         Section("العروض والخصومات", Icons.Filled.LocalOffer, "offers"),
         Section("الموردون", Icons.Filled.LocalShipping, "suppliers"),
+        Section("الفروع والمخازن", Icons.Filled.Storefront, "branches"),
+        Section("قراءة فاتورة بالذكاء الاصطناعي", Icons.Filled.AutoAwesome, "aiscan"),
         Section("النسخ الاحتياطي والاستعادة", Icons.Filled.Backup, "backup"),
         Section("الأجهزة المتصلة", Icons.Filled.Devices, "sessions"),
         Section("التحديثات", Icons.Filled.SystemUpdate, "update"),
@@ -390,7 +403,8 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
             "sessions" -> sessionsOn
             "reps" -> perms.can("canManageSalesReps")
             "suppliers" -> perms.can("canAccessInventory") && perms.can("canManageSuppliers")
-            "staff", "offers", "backup", "settings" -> perms.can("canAccessSettings")
+            "staff", "offers", "backup", "settings", "branches" -> perms.can("canAccessSettings")
+            "aiscan" -> perms.can("canAccessInventory")
             else -> true
         }
     }

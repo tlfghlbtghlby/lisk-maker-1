@@ -372,6 +372,7 @@ object Ops {
             .put("returnedItems", oldRet).put("status", if (all) "returned" else "partially_returned")
             .put("isPartiallyReturned", !all).put("updatedAt", iso)
         tx.touch("invoices", inv)
+        if (all && cid.isNotEmpty()) { val d = Loyalty.reverseDelta(inv); if (d != 0.0) tx.find("customers", cid)?.let { c -> c.put("loyaltyPoints", Math.max(0.0, Math.round((c.optDouble("loyaltyPoints", 0.0) + d) * 1e6) / 1e6)).put("updatedAt", iso); tx.touch("customers", c) } }
         tx.commit()
         Audit.log(s, "إرجاع فاتورة", inv.optString("invoiceNumber") + " · " + inv.optString("customerName", "بلا زبون").ifEmpty { "بلا زبون" } + " · " + refundTotal.toLong() + (if (reason.isNotBlank()) " · " + reason else ""))
         val st = tx.settings(); val cu = cur(st)
