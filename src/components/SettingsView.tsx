@@ -1093,6 +1093,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           <CheckerPlusSettings />
 
           <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="text-xs font-bold text-slate-200">وحدة السعر التي تظهر في قائمة القارئ لكل مستوى</div>
+            <div className="text-[11px] text-slate-400">عند الضغط على المادة يظهر للزبون سعر القطعة والدرزن والكرتون معاً. إن لم تكن للمادة الوحدة المختارة يظهر سعر القطعة.</div>
+            {([['retail', 'المفرد'], ['wholesale', 'الجملة'], ['superWholesale', 'جملة الجملة'], ['special', 'الخاص']] as const).map(([lv, label]) => (
+              <div key={lv} className="flex flex-wrap items-center gap-2">
+                <span className="w-24 text-xs text-slate-300">{label}</span>
+                {([['piece', 'قطعة'], ['dozen', 'درزن'], ['carton', 'كرتون']] as const).map(([u, ul]) => (
+                  <button key={u} type="button" onClick={() => updateSettings({ checkerListUnits: { ...(settings.checkerListUnits || {}), [lv]: u } })}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${((settings.checkerListUnits || {})[lv] || 'piece') === u ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>{ul}</button>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-xs font-bold text-slate-200">إظهار الكمية المتوفرة للزبون</div>
             <div className="flex flex-wrap gap-2">
               {([['none', 'إخفاء الكمية'], ['count', 'إظهار العدد'], ['colors', 'إظهار بالألوان']] as const).map(([val, label]) => (

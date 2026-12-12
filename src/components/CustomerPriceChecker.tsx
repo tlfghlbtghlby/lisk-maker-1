@@ -22,6 +22,9 @@ interface ProductItem {
   /** الأوفلاين: للمادة صورة على الكمبيوتر */
   img?: boolean;
   category?: string;
+  perCarton?: number;
+  perDozen?: number;
+  dozenLabel?: string;
 }
 
 interface StockConfig {
@@ -96,6 +99,7 @@ const tgLoaded = new Set<string>();
 let tgImgMap: Record<string, string> = {};
 let cloudImgMap: Record<string, number> = {};
 let cloudImgBase = '';
+let listUnits: Record<string, string> = {}; // وحدة السعر المعروض في القائمة لكل مستوى: piece | dozen | carton
 let imgAuto = false; // يضبطه المدير: الصور تنزل تلقائياً مع التمرير بدل زر ⬇
 const cloudImgUrl = (id: string): string | null => { const v = cloudImgMap[id]; return cloudImgBase && v ? `${cloudImgBase}${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.jpg?v=${v}` : null; };
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
@@ -127,11 +131,12 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: (
   useEffect(() => { if (lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
-      <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => src && onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx)}>
+      <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
         {src ? <img src={src} loading="lazy" alt="" className="w-full h-full object-cover" onError={() => setSrc(null)} /> : <span className="text-2xl opacity-30">🛒</span>}
         {tgSrc && !dl && (
           <button type="button" data-testid="tile-download" title="تنزيل الصورة" onClick={(e) => { e.stopPropagation(); tgLoaded.add(item.id); setDl(true); setSrc(tgSrc); }} className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-sky-600/90 text-white text-xs leading-6 shadow">⬇</button>
         )}
+        {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5">⤢</button>}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
         <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
       </div>
@@ -370,6 +375,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
         cloudImgMap = st.cloudImgMap && typeof st.cloudImgMap === 'object' ? st.cloudImgMap : {};
         cloudImgBase = r2b || (typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '');
+        listUnits = st.checkerListUnits && typeof st.checkerListUnits === 'object' ? st.checkerListUnits : {};
         if (st.checkerImgSource === 'telegram') { cloudImgMap = {}; cloudImgBase = ''; imgAuto = false; } // تليجرام: الصور لا تنزل إلا عند الضغط
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
@@ -416,6 +422,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                 specialPrice: Number(p.specialPrice) || undefined,
                 stock: typeof p.stock === 'number' ? p.stock : undefined,
                 category: String(p.category || '').trim() || undefined,
+                perCarton: Number(p.piecesPerCarton) > 1 ? Number(p.piecesPerCarton) : undefined,
+                perDozen: Number(p.piecesPerDozen) > 1 ? Number(p.piecesPerDozen) : undefined,
+                dozenLabel: String(p.dozenLabel || '').trim() || undefined,
                 ...(st.showOfferChips === false ? {} : (() => { const o = offerInfoFor(String(p.id || ''), price, st.promotions); return o ? { offers: o.lines, offerTag: o.short[0], offerPrice: o.discountedPrice } : {}; })()),
               });
             }
@@ -647,9 +656,23 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           priceLevel,
           { wholesale: stockCfg.fallbackWholesale, super: stockCfg.fallbackSuper, special: stockCfg.fallbackSpecial }
         );
+  // وحدة السعر في القائمة (يحددها صاحب المحل لكل مستوى)؛ إن لم تكن للمادة هذه الوحدة يظهر سعر القطعة
+  const unitInfo = (p: ProductItem): { factor: number; label: string } => {
+    const u = listUnits[priceLevel];
+    if (u === 'carton' && p.perCarton) return { factor: p.perCarton, label: 'كرتون' };
+    if (u === 'dozen' && p.perDozen) return { factor: p.perDozen, label: p.dozenLabel || 'درزن' };
+    return { factor: 1, label: '' };
+  };
   const priceText = (p: ProductItem): string => {
     const v = priceOf(p);
-    return v === null ? 'السعر غير متاح' : `${v.toLocaleString()} دينار`;
+    if (v === null) return 'السعر غير متاح';
+    const { factor, label } = unitInfo(p);
+    return factor > 1 ? `${Math.round(v * factor).toLocaleString()} دينار / ${label}` : `${v.toLocaleString()} دينار`;
+  };
+  const unitPrices = (p: ProductItem): { label: string; value: number }[] => {
+    const v = priceOf(p);
+    if (v === null || (!p.perCarton && !p.perDozen)) return [];
+    return [{ label: 'القطعة', value: v }, ...(p.perDozen ? [{ label: p.dozenLabel || 'درزن', value: v * p.perDozen }] : []), ...(p.perCarton ? [{ label: 'كرتون', value: v * p.perCarton }] : [])];
   };
 
   const renderStock = (p: ProductItem, big = false) => {
@@ -878,7 +901,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           {scannedProduct && (
             <div className="bg-[#06241b] border border-emerald-500/60 rounded-2xl p-6 text-center shadow-xl animate-in fade-in zoom-in-95 duration-150" data-testid="scanned-card">
               {backY !== null && <button type="button" data-testid="scan-back" onClick={() => { const y = backY; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); }} className="mb-3 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-bold">← رجوع إلى مكاني</button>}
-              <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />
+              {(() => {
+                // فتح التفاصيل = ضغط من الزبون: تظهر الصورة كبيرة فوق المعلومات، وإن لم توجد يبقى الشكل السابق
+                const d = IS_LAN ? (scannedProduct.img ? `/img/${encodeURIComponent(scannedProduct.id)}.jpg` : null) : (cloudImgUrl(scannedProduct.id) || tgImgUrl(scannedProduct.id));
+                return d ? <img src={d} alt="" className="w-full max-h-72 object-contain rounded-xl mb-3 bg-black/20" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />;
+              })()}
               <div className="text-xs text-slate-400 mb-1">اسم المادة</div>
               <h2 className="text-xl font-bold text-white mb-4">{scannedProduct.name}</h2>
               <div className="text-xs text-slate-400 mb-1">
@@ -887,6 +914,16 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
               <div className="text-3xl font-black text-amber-400">
                 {priceOf(scannedProduct) === null ? <span className="text-xl">السعر غير متاح</span> : <>{priceOf(scannedProduct)!.toLocaleString()} <span className="text-sm font-normal text-slate-300">دينار</span></>}
               </div>
+              {unitPrices(scannedProduct).length > 0 && (
+                <div className="mt-3 grid grid-cols-3 gap-1.5 text-center" data-testid="unit-prices">
+                  {unitPrices(scannedProduct).map((u) => (
+                    <div key={u.label} className="rounded-lg bg-black/30 border border-emerald-500/30 px-1 py-1.5">
+                      <div className="text-[10px] text-slate-400">{u.label}</div>
+                      <div className="text-sm font-black text-amber-300">{Math.round(u.value).toLocaleString()}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {scannedProduct.offers && scannedProduct.offers.length > 0 && (
                 <div className="mt-3 space-y-1.5" data-testid="checker-offers">
                   {scannedProduct.offerPrice !== undefined && priceLevel === 'retail' && (

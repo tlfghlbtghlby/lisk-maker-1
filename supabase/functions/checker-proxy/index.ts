@@ -41,12 +41,12 @@ async function dec(v: unknown): Promise<string> {
 
 const RPC_ALLOW = new Set(['submit_reservation', 'lookup_customer_code']);
 const SETTINGS_KEYS = [
-  'storeName', 'enableCustomerPriceChecker', 'tgImageMap', 'cloudImgMap', 'cloudImgBase', 'checkerImgSource', 'checkerPlus', 'enableCheckerPlus', 'checkerShowCategories',
+  'storeName', 'enableCustomerPriceChecker', 'tgImageMap', 'cloudImgMap', 'cloudImgBase', 'checkerImgSource', 'checkerListUnits', 'checkerPlus', 'enableCheckerPlus', 'checkerShowCategories',
   'checkerStockMode', 'checkerRedMax', 'checkerYellowMax', 'checkerFallbackWholesale', 'checkerFallbackSuper', 'checkerFallbackSpecial',
   'enableWholesale', 'showSuperWholesale', 'showSpecialPrice', 'showOfferChips', 'promotions', 'enableWholesalePrice', 'enableSpecialPrice',
 ];
 const TOP_FLAGS = ['enableCustomerPriceChecker', 'enableCheckerPlus', 'enableImageAutoLoad', 'enableWholesalePrice', 'enableSpecialPrice', 'storeName'];
-const PRODUCT_KEYS = ['id', 'barcode', 'code', 'name', 'productName', 'price', 'retailPrice', 'unitPrice', 'stock', 'category'];
+const PRODUCT_KEYS = ['id', 'barcode', 'code', 'name', 'productName', 'price', 'retailPrice', 'unitPrice', 'stock', 'category', 'piecesPerCarton', 'piecesPerDozen', 'dozenLabel'];
 const ITEM_KEYS = ['code', 'barcode', 'productId', 'productName', 'name', 'unitPrice', 'price', 'retailPrice'];
 
 const pick = (o: any, keys: string[]) => { const r: any = {}; if (o && typeof o === 'object') for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };

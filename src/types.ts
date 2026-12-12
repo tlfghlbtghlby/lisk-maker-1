@@ -839,6 +839,8 @@ export interface StoreSettings {
   /** مزامنة صور المواد مع الحساب (الافتراضي مفعّل؛ عند الإطفاء تبقى الصور على الجهاز فقط) */
   imgCloudSync?: boolean;
   /** مصدر صور قارئ الأسعار: الحساب أو تليجرام (تليجرام: لا تُنزَّل إلا بالضغط) */
+  /** وحدة السعر المعروضة في قائمة قارئ الأسعار لكل مستوى */
+  checkerListUnits?: Record<string, 'piece' | 'dozen' | 'carton'>;
   checkerImgSource?: 'cloud' | 'telegram';
   /** شركات التوصيل (للحجوزات) */
   deliveryCompanies?: { id: string; name: string }[];
