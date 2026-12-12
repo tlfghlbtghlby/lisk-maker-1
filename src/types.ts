@@ -836,6 +836,10 @@ export interface StoreSettings {
   /** صور المواد في Storage سحابة المحل: معرّف المادة ← وقت الرفع (للتحديث)، وأساس الرابط العام */
   cloudImgMap?: Record<string, number>;
   cloudImgBase?: string;
+  /** مزامنة صور المواد مع الحساب (الافتراضي مفعّل؛ عند الإطفاء تبقى الصور على الجهاز فقط) */
+  imgCloudSync?: boolean;
+  /** مصدر صور قارئ الأسعار: الحساب أو تليجرام (تليجرام: لا تُنزَّل إلا بالضغط) */
+  checkerImgSource?: 'cloud' | 'telegram';
   /** شركات التوصيل (للحجوزات) */
   deliveryCompanies?: { id: string; name: string }[];
   /** رسالة تأكيد الحجز: تليجرام تلقائي / واتساب بنافذة (الافتراضي مفعّلان) */

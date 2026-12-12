@@ -31,7 +31,7 @@ export function cloudImgBase(uid: string): string | null {
 }
 
 /** يرفع صورة (data URL بصيغة JPEG) بحساب المحل التقني. يرجع null عند النجاح أو نص السبب. */
-export async function uploadCloudImage(uid: string, pid: string, dataUrl: string): Promise<string | null> {
+async function uploadRaw(uid: string, pid: string, dataUrl: string): Promise<string | null> {
   if (r2On) {
     const j = await r2Post({ action: 'sign_put', uid, pid });
     if (!j?.url) return j?.error || 'no_auth';
@@ -70,6 +70,12 @@ export const prepareOnce = (uid: string, enabled: boolean) => {
   return prepared.get(k)!;
 };
 
+/** عدّادات هذه الجلسة: نجح الرفع/التنزيل أو فشل، تُعرض في الإعدادات */
+export const imgStats = { up: 0, down: 0, fail: 0 };
+const statListeners = new Set<() => void>();
+export const bump = (k: 'up' | 'down' | 'fail') => { imgStats[k]++; statListeners.forEach(f => f()); };
+export const onImgStats = (f: () => void) => { statListeners.add(f); return () => { statListeners.delete(f); }; };
+
 const pulling = new Set<string>();
 /** ينزّل صورة مادة من حساب المحل ويحفظها على هذا الجهاز؛ يرجع true عند النجاح */
 export async function pullCloudImage(uid: string, pid: string, ver: number | string): Promise<boolean> {
@@ -78,10 +84,18 @@ export async function pullCloudImage(uid: string, pid: string, ver: number | str
   pulling.add(pid);
   try {
     const r = await fetch(`${base}${cloudImgName(pid)}?v=${ver}`);
-    if (!r.ok) return false;
+    if (!r.ok) { bump('fail'); return false; }
     const blob = await r.blob();
     const d = await new Promise<string>((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = rej; f.readAsDataURL(blob); });
     await saveProductImageFromDataUrl(pid, d);
+    bump('down');
     return true;
-  } catch { return false; } finally { pulling.delete(pid); }
+  } catch { bump('fail'); return false; } finally { pulling.delete(pid); }
+}
+
+/** يرفع صورة ويحسب النتيجة في العدّادات */
+export async function uploadCloudImage(uid: string, pid: string, dataUrl: string): Promise<string | null> {
+  const err = await uploadRaw(uid, pid, dataUrl).catch((e: any) => String(e?.message || e));
+  bump(err ? 'fail' : 'up');
+  return err;
 }

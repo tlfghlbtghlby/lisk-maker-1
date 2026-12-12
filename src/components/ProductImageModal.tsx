@@ -19,7 +19,7 @@ function useCloudPull(product: Product | null) {
   const [failed, setFailed] = useState(false);
   useEffect(() => { prepareOnce(uid, r2).then(() => setReady(true)); }, [uid, r2]);
   const ver = product ? settings?.cloudImgMap?.[product.id] : undefined;
-  const missing = ready && !!product && !!ver && !ids.has(product.id) && !!cloudImgBase(uid);
+  const missing = settings?.imgCloudSync !== false && ready && !!product && !!ver && !ids.has(product.id) && !!cloudImgBase(uid);
   useEffect(() => { if (missing) pullCloudImage(uid, product!.id, ver).then(ok => setFailed(!ok)); }, [missing, uid, product?.id, ver]);
   const pull = async () => { setBusy(true); try { setFailed(!(await pullCloudImage(uid, product!.id, ver))); } finally { setBusy(false); } };
   return { canDownload: missing && failed, busy, pull };
@@ -98,7 +98,7 @@ export const ProductImageModal: React.FC<Props> = ({ product, onClose }) => {
       await saveProductImage(product.id, file);
       // رفع تلقائي إلى حساب المحل ليظهر على الأجهزة الأخرى وفي قارئ الأسعار (إن كان الرفع مفعّلاً)
       await prepareCloudImages(uid, currentUser?.enableR2Images === true);
-      const base = cloudImgBase(uid);
+      const base = settings?.imgCloudSync === false ? null : cloudImgBase(uid);
       if (base) {
         const d = await readFullProductImage(product.id);
         const err = d ? await uploadCloudImage(uid, product.id, await shrink(d)).catch(() => 'x') : 'x';

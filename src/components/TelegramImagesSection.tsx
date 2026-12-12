@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Link2, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TELEGRAM_SETTINGS, describeTelegramError, generateTelegramCode, tgRegister, tgStatus, tgImgUpload, tgInfo } from '../utils/telegram';
-import { cloudImgBase, uploadCloudImage, prepareCloudImages, shrink } from '../utils/cloudImages';
-import { listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
+import { cloudImgBase, uploadCloudImage, prepareCloudImages, shrink, imgStats, onImgStats } from '../utils/cloudImages';
+import { useProductImageIds, listProductImageIds, readFullProductImage, readThumbProductImage } from '../utils/productImages';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const strip = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
@@ -23,7 +23,15 @@ export const TelegramImagesSection: React.FC = () => {
   const r2Enabled = currentUser?.enableR2Images === true;
   const [, tick] = useState(0);
   useEffect(() => { if (r2Enabled) prepareCloudImages(storeUid, true).then(() => tick(n => n + 1)); }, [r2Enabled, storeUid]);
-  const cloudOn = !!cloudImgBase(storeUid);
+  const cloudOn = !!cloudImgBase(storeUid) && settings.checkerImgSource !== 'telegram';
+  const syncOn = settings.imgCloudSync !== false;
+  const localIds = useProductImageIds();
+  useEffect(() => onImgStats(() => tick(n => n + 1)), []);
+  const cmap = settings.cloudImgMap || {};
+  const localCount = localIds.size;
+  const uploaded = [...localIds].filter(id => cmap[id]).length;
+  const pending = localCount - uploaded;
+  const pct = localCount ? Math.round((uploaded / localCount) * 100) : 100;
   const mapped = Object.keys(settings.cloudImgBase ? (settings.cloudImgMap || {}) : (settings.tgImageMap || {})).length;
 
   const ensureCode = async () => {
@@ -59,7 +67,7 @@ export const TelegramImagesSection: React.FC = () => {
     setBusy(true); stop.current = false; setMsg(null);
     try {
       await prepareCloudImages(storeUid, r2Enabled);
-      if (!cloudImgBase(storeUid) && !tg.imgLinked) {
+      if (!cloudOn && !tg.imgLinked) {
         const r0 = await tgStatus({ storeUid, secret: tg.secret, kind: 'images' });
         if (!(r0?.linked > 0)) { setMsg({ ok: false, text: 'المجموعة غير مرتبطة بعد. اضغط «ربط مجموعة» أولاً وأضف البوت لمجموعتك.' }); return; }
         saveTg({ imgLinked: true });
@@ -67,9 +75,9 @@ export const TelegramImagesSection: React.FC = () => {
       const ids = await listProductImageIds();
       const nameOf = new Map<string, string>((products || []).map((p: any) => [p.id, p.name]));
       mapRef.current = { ...(settings.tgImageMap || {}) };
-      const todo = ids.filter(id => nameOf.has(id) && (redo || !(cloudImgBase(storeUid) ? (settings.cloudImgMap || {})[id] : mapRef.current[id])));
+      const todo = ids.filter(id => nameOf.has(id) && (redo || !(cloudOn ? (settings.cloudImgMap || {})[id] : mapRef.current[id])));
       if (!todo.length) { setMsg({ ok: true, text: ids.length ? 'كل الصور مرفوعة مسبقاً.' : 'لا توجد صور محلية للمواد على هذا الجهاز.' }); return; }
-      const useCloud = !!cloudImgBase(storeUid);
+      const useCloud = cloudOn;
       cloudMap.current = { ...(settings.cloudImgMap || {}) };
       let done = 0, skipped = 0;
       for (const id of todo) {
@@ -122,6 +130,21 @@ export const TelegramImagesSection: React.FC = () => {
         <li>اضغط «ربط مجموعة» واختر مجموعتك في تليجرام: يُضاف البوت ويرتبط تلقائياً بلا رموز.</li>
         <li>اضغط «رفع الصور»: يرفع البرنامج كل الصور ويربط كل صورة بمادتها تلقائياً.</li>
       </ol>}
+      <label className="flex items-center gap-2 text-[11px] font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+        <input type="checkbox" checked={syncOn} onChange={e => updateSettings({ imgCloudSync: e.target.checked })} />
+        مزامنة صور المواد مع حسابي (رفع وتنزيل تلقائي). عند الإطفاء تبقى الصور على هذا الجهاز فقط.
+      </label>
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="font-bold text-slate-800 dark:text-slate-200">مصدر صور قارئ الأسعار:</span>
+        {([['cloud', 'حسابي'], ['telegram', 'تليجرام']] as const).map(([k, l]) => (
+          <button key={k} type="button" onClick={() => updateSettings({ checkerImgSource: k })}
+            className={`px-3 py-1 rounded-lg border font-bold cursor-pointer ${(settings.checkerImgSource || 'cloud') === k ? 'bg-sky-600 text-white border-sky-600' : 'border-slate-300 dark:border-slate-700'}`}>{l}</button>
+        ))}
+      </div>
+      {syncOn && <div className="space-y-1">
+        <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"><div className="h-full bg-emerald-500 transition-[width]" style={{ width: `${pct}%` }} /></div>
+        <div className="text-[11px] text-slate-600 dark:text-slate-400">صور على الجهاز: {localCount} · مرفوعة: {uploaded} · معلّقة: {pending} · نجح رفعها الآن: {imgStats.up} · نزلت من الحساب: {imgStats.down} · فشلت: {imgStats.fail}</div>
+      </div>}
       <div className="flex flex-wrap items-center gap-2">
         {!cloudOn && <button type="button" disabled={busy || !tg.secret} onClick={addGroup} className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-600 text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"><Link2 className="w-4 h-4" />ربط مجموعة</button>}
         {!cloudOn && <button type="button" disabled={busy || !tg.imgCode} onClick={check} className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-50">تحقق من الربط</button>}

@@ -1,4 +1,5 @@
 import { BranchInboxHost } from './components/BranchInboxHost';
+import { ImageSyncHost } from './components/ImageSyncHost';
 import { ListCopyHost } from './components/ListCopyHost';
 import { BranchBanner } from './components/BranchBanner';
 import { BranchesView } from './components/BranchesView';
@@ -398,6 +399,7 @@ const MainContent: React.FC = () => {
       {!isStandaloneWindow && <BranchBanner />}
       {!isStandaloneWindow && <ListCopyHost />}
       {!isStandaloneWindow && <BranchInboxHost />}
+      {!isStandaloneWindow && <ImageSyncHost />}
       {!isStandaloneWindow && (
         <Header onOpenAuth={() => setIsGuest(false)} compact={modern && activeTab !== 'home'} />
       )}

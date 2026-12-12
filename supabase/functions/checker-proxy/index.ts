@@ -41,7 +41,7 @@ async function dec(v: unknown): Promise<string> {
 
 const RPC_ALLOW = new Set(['submit_reservation', 'lookup_customer_code']);
 const SETTINGS_KEYS = [
-  'storeName', 'enableCustomerPriceChecker', 'tgImageMap', 'cloudImgMap', 'cloudImgBase', 'checkerPlus', 'enableCheckerPlus', 'checkerShowCategories',
+  'storeName', 'enableCustomerPriceChecker', 'tgImageMap', 'cloudImgMap', 'cloudImgBase', 'checkerImgSource', 'checkerPlus', 'enableCheckerPlus', 'checkerShowCategories',
   'checkerStockMode', 'checkerRedMax', 'checkerYellowMax', 'checkerFallbackWholesale', 'checkerFallbackSuper', 'checkerFallbackSpecial',
   'enableWholesale', 'showSuperWholesale', 'showSpecialPrice', 'showOfferChips', 'promotions', 'enableWholesalePrice', 'enableSpecialPrice',
 ];
