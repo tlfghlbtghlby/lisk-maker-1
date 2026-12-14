@@ -81,6 +81,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDebtOnly, setFilterDebtOnly] = useState(false);
+  const [custSort, setCustSort] = useState<'added' | 'name' | 'debt' | 'recent'>('added');
 
   // Modals state
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -167,7 +168,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   // Filtered customers
   const [custLimit, setCustLimit] = useState(60);
   const filteredCustomers = useMemo(() => {
-    return customers.filter((cust) => {
+    const lastAct = new Map<string, number>();
+    if (custSort === 'recent') {
+      invoices.forEach((i) => { const t = new Date(i.date).getTime() || 0; if (i.customerId && t > (lastAct.get(i.customerId) || 0)) lastAct.set(i.customerId, t); });
+      customers.forEach((c) => { const t = new Date(c.updatedAt || c.createdAt || 0).getTime() || 0; if (t > (lastAct.get(c.id) || 0)) lastAct.set(c.id, t); });
+    }
+    const list = customers.filter((cust) => {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch =
         !q ||
@@ -178,7 +184,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       const matchDebt = !filterDebtOnly || cust.totalDebt !== 0;
       return matchSearch && matchDebt;
     });
-  }, [customers, searchQuery, filterDebtOnly]);
+    if (custSort === 'name') return [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    if (custSort === 'debt') return [...list].sort((a, b) => (Number(b.totalDebt) || 0) - (Number(a.totalDebt) || 0));
+    if (custSort === 'recent') return [...list].sort((a, b) => (lastAct.get(b.id) || 0) - (lastAct.get(a.id) || 0));
+    return list;
+  }, [customers, invoices, searchQuery, filterDebtOnly, custSort]);
   React.useEffect(() => { setCustLimit(60); }, [searchQuery, filterDebtOnly]);
   const shownCustomers = filteredCustomers.length > custLimit ? filteredCustomers.slice(0, custLimit) : filteredCustomers;
 
@@ -436,6 +446,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
         {/* Buttons */}
         <div className="flex items-center gap-2">
+          <select value={custSort} onChange={(e) => setCustSort(e.target.value as any)} aria-label="ترتيب الزبائن" className="px-2 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-100 text-slate-700">
+            <option value="added">الترتيب: حسب الإضافة</option>
+            <option value="name">حسب الاسم</option>
+            <option value="debt">الأكثر ديناً</option>
+            <option value="recent">الأحدث تعاملاً</option>
+          </select>
           <button
             onClick={() => setFilterDebtOnly(!filterDebtOnly)}
             className={`px-3 py-2 text-xs font-semibold rounded-lg border transition ${

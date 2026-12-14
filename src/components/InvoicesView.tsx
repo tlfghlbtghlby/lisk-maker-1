@@ -43,6 +43,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
   const { settings, invoices, deleteInvoice, returnInvoice, formatMoney, hasPermission, openInvoiceEditor, requestApproval, clearApprovalGrant } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [invSort, setInvSort] = useState<'new' | 'old' | 'total' | 'rem' | 'name'>('new');
   const [itemQuery, setItemQuery] = useState('');
   const [returnDialog, setReturnDialog] = useState<Invoice | null>(null);
   const [returnReason, setReturnReason] = useState('رغبة الزبون');
@@ -83,7 +84,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
 
   const filteredInvoices = useMemo(() => {
     const base = itemMatches ? invoices.filter((i) => itemMatches.has(i.id)).sort((a, b) => String(b.date).localeCompare(String(a.date))) : invoices;
-    return base.filter((inv) => {
+    const out = base.filter((inv) => {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch =
         !q ||
@@ -101,7 +102,13 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
 
       return matchSearch && matchType && dateRange.matches(inv.date);
     });
-  }, [invoices, itemMatches, searchQuery, typeFilter, epayId, dateRange.matches]);
+    const dt = (i: any) => new Date(i.date).getTime() || 0;
+    if (invSort === 'old') return [...out].sort((a, b) => dt(a) - dt(b));
+    if (invSort === 'new') return [...out].sort((a, b) => dt(b) - dt(a));
+    if (invSort === 'total') return [...out].sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0));
+    if (invSort === 'rem') return [...out].sort((a, b) => (Number(b.remainingAmount) || 0) - (Number(a.remainingAmount) || 0));
+    return [...out].sort((a, b) => String(a.customerName).localeCompare(String(b.customerName), 'ar'));
+  }, [invoices, itemMatches, searchQuery, typeFilter, epayId, dateRange.matches, invSort]);
 
   const effectivePageSize = pageSize === -1 ? (filteredInvoices.length || 1) : pageSize;
   const totalPages = Math.ceil(filteredInvoices.length / effectivePageSize) || 1;
@@ -233,6 +240,13 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onViewInvoice }) => 
             className="w-full pl-3 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 bg-slate-50/50"
           />
         </div>
+        <select value={invSort} onChange={(e) => setInvSort(e.target.value as any)} aria-label="ترتيب القوائم" className="px-2 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50/50">
+          <option value="new">الأحدث أولاً</option>
+          <option value="old">الأقدم أولاً</option>
+          <option value="total">الأكبر مبلغاً</option>
+          <option value="rem">الأكثر متبقياً</option>
+          <option value="name">حسب اسم الزبون</option>
+        </select>
 
         {/* بحث عن مادة داخل القوائم */}
         <div className="relative flex-1">
