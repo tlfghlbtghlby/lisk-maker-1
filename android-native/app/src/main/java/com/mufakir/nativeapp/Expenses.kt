@@ -86,7 +86,7 @@ object ExpenseRepo {
         val old = st.optJSONArray(key) ?: JSONArray()
         val na = JSONArray()
         for (i in 0 until old.length()) { val o = old.optJSONObject(i); if (o == null || o.optString("id") != id) na.put(old.get(i)) }
-        st.put(key, na); tx.settingsChanged(); tx.commit()
+        st.put(key, na); tx.settingsChanged(); tx.tombSetting(key, id); tx.commit()
     }
 }
 

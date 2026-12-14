@@ -114,7 +114,7 @@ object SupplierRepo {
         val tx = Tx(s).init(); val st = tx.settings()
         val old = st.optJSONArray("supplierTxns") ?: JSONArray(); val na = JSONArray()
         for (i in 0 until old.length()) { val x = old.optJSONObject(i); if (!(x?.optString("id") == txnId && x.optString("type") == "payment")) na.put(old.get(i)) }
-        st.put("supplierTxns", na); tx.settingsChanged(); tx.commit()
+        st.put("supplierTxns", na); tx.settingsChanged(); tx.tombSetting("supplierTxns", txnId); tx.commit()
     }
 }
 
