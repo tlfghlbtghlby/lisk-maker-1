@@ -81,6 +81,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDebtOnly, setFilterDebtOnly] = useState(false);
+  const [custSort, setCustSort] = useState<'added' | 'name' | 'debt' | 'recent'>('added');
 
   // Modals state
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -90,6 +91,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const openInfo = (c: Customer) => { setInfoFor(c); setInfoForm({ name: c.name || '', phone: c.phone || '', whatsappPhone: c.whatsappPhone || '', address: c.address || '', notes: c.notes || '', reserveCode: c.reserveCode || '', birthDate: c.birthDate || '' }); };
   const [waCustomer, setWaCustomer] = useState<Customer | null>(null);
   const [isStatementOpen, setIsStatementOpen] = useState(false);
+  useEffect(() => { if (!isStatementOpen) return; const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsStatementOpen(false); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [isStatementOpen]);
   // عرض الكشف: sections (كل نوع في جدول) | timeline (كل الحركات بالترتيب الزمني معاً)
   const [stmtMode, setStmtMode] = useState<'sections' | 'timeline'>(() => {
     try { return localStorage.getItem('mufakir_stmt_mode') === 'timeline' ? 'timeline' : 'sections'; } catch { return 'sections'; }
@@ -166,7 +168,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   // Filtered customers
   const [custLimit, setCustLimit] = useState(60);
   const filteredCustomers = useMemo(() => {
-    return customers.filter((cust) => {
+    const lastAct = new Map<string, number>();
+    if (custSort === 'recent') {
+      invoices.forEach((i) => { const t = new Date(i.date).getTime() || 0; if (i.customerId && t > (lastAct.get(i.customerId) || 0)) lastAct.set(i.customerId, t); });
+      customers.forEach((c) => { const t = new Date(c.updatedAt || c.createdAt || 0).getTime() || 0; if (t > (lastAct.get(c.id) || 0)) lastAct.set(c.id, t); });
+    }
+    const list = customers.filter((cust) => {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch =
         !q ||
@@ -177,7 +184,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       const matchDebt = !filterDebtOnly || cust.totalDebt !== 0;
       return matchSearch && matchDebt;
     });
-  }, [customers, searchQuery, filterDebtOnly]);
+    if (custSort === 'name') return [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    if (custSort === 'debt') return [...list].sort((a, b) => (Number(b.totalDebt) || 0) - (Number(a.totalDebt) || 0));
+    if (custSort === 'recent') return [...list].sort((a, b) => (lastAct.get(b.id) || 0) - (lastAct.get(a.id) || 0));
+    return list;
+  }, [customers, invoices, searchQuery, filterDebtOnly, custSort]);
   React.useEffect(() => { setCustLimit(60); }, [searchQuery, filterDebtOnly]);
   const shownCustomers = filteredCustomers.length > custLimit ? filteredCustomers.slice(0, custLimit) : filteredCustomers;
 
@@ -302,6 +313,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     const owed = Math.max(0, Number(selectedCustomer.totalDebt) || 0);
     const over = Number(paymentAmount) - owed;
     const mode = settings.debtOverpayMode || 'warn';
+    // حماية من خطأ كتابة/لصق: مبلغ هائل لا يُقبل أبداً حتى في وضع التحذير
+    if (over > 0 && Number(paymentAmount) > Math.max(owed * 20, 100000000)) {
+      setPaymentError(`المبلغ (${formatMoney(Number(paymentAmount))}) كبير جداً قياساً بالدين المستحق (${formatMoney(owed)}). راجع الأرقام.`);
+      return;
+    }
     if (over > 0.0001 && mode !== 'off') {
       if (mode === 'block') {
         setPaymentError(`المبلغ أكبر من الدين المستحق (${formatMoney(owed)}) بمقدار ${formatMoney(over)}. خفّض المبلغ إلى الدين أو أقل.`);
@@ -430,6 +446,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
         {/* Buttons */}
         <div className="flex items-center gap-2">
+          <select value={custSort} onChange={(e) => setCustSort(e.target.value as any)} aria-label="ترتيب الزبائن" className="px-2 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-100 text-slate-700">
+            <option value="added">الترتيب: حسب الإضافة</option>
+            <option value="name">حسب الاسم</option>
+            <option value="debt">الأكثر ديناً</option>
+            <option value="recent">الأحدث تعاملاً</option>
+          </select>
           <button
             onClick={() => setFilterDebtOnly(!filterDebtOnly)}
             className={`px-3 py-2 text-xs font-semibold rounded-lg border transition ${

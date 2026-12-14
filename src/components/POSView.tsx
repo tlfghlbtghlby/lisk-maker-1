@@ -2224,6 +2224,17 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
   const isMobileMode = settings.deviceMode === 'mobile';
 
+  // زر الرجوع في أندرويد: من سلة الفاتورة إلى قائمة المواد
+  useEffect(() => {
+    if (!isMobileMode || mobileTab !== 'cart') return;
+    const onBack = (e: Event) => {
+      e.preventDefault();
+      setMobileTab('products');
+    };
+    window.addEventListener('android-back', onBack);
+    return () => window.removeEventListener('android-back', onBack);
+  }, [isMobileMode, mobileTab]);
+
   // جدول القائمة (الشكل الكلاسيكي ووضع القائمة): entry=true يضيف سطر الإدخال مع الاقتراحات وسطوراً فارغة كالقائمة المطبوعة
   const renderClassicTable = (entry: boolean) => (
         <div className="overflow-x-auto">

@@ -95,7 +95,7 @@ export default function StaffAttendanceView() {
       <div className="rounded-3xl bg-gradient-to-br from-sky-500 to-indigo-700 text-white p-5 text-center space-y-3">
         <div className="text-lg font-black">🕘 حضور الموظفين</div>
         <input data-testid="att-code" value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && submitCode()} placeholder="اكتب رمز الحضور" className="w-full max-w-xs mx-auto block text-center text-2xl tracking-widest rounded-2xl px-4 py-3 text-slate-900 outline-none" autoComplete="off" />
-        <div className="grid grid-cols-3 gap-2 max-w-xs mx-auto">
+        <div dir="ltr" className="grid grid-cols-3 gap-2 max-w-xs mx-auto">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].map(k => (
             <button key={k} data-testid={'key-' + k} onClick={() => k === '⌫' ? setCode(code.slice(0, -1)) : k === '✓' ? submitCode() : setCode(code + k)} className={`py-4 rounded-2xl text-xl font-black active:scale-95 ${k === '✓' ? 'bg-emerald-400 text-emerald-950' : 'bg-white/20'}`}>{k}</button>))}
         </div>

@@ -12,6 +12,8 @@ export interface AutoLookupResult {
   translated?: boolean;
   /** عدد القطع في الكرتون إن وُجد مكتوباً في نتائج البحث (طريقة البحث في جوجل فقط) */
   piecesPerCarton?: number;
+  /** رابط صورة المادة من القواعد العالمية إن وُجدت */
+  image?: string;
 }
 
 const LATIN = /[A-Za-z]/g;
@@ -99,7 +101,7 @@ async function fetchFromWebSearch(code: string, storeId: string): Promise<{ name
 }
 
 // استعلام قواعد البيانات العالمية المفتوحة الخمس
-async function fetchFromGlobalDatabases(barcode: string): Promise<{ name: string; category: string } | null> {
+async function fetchFromGlobalDatabases(barcode: string): Promise<{ name: string; category: string; image?: string } | null> {
   const cleanCode = barcode.trim();
 
   const queryOpenFood = async () => {
@@ -110,7 +112,7 @@ async function fetchFromGlobalDatabases(barcode: string): Promise<{ name: string
       const p = data.product;
       const name = p.product_name_ar || p.product_name || p.generic_name || '';
       const cat = p.categories_tags?.[0]?.replace(/^[a-z]{2}:/, '') || 'مواد غذائية';
-      if (name) return { name, category: cat };
+      if (name) return { name, category: cat, image: p.image_front_url || p.image_url || undefined } as any;
     }
     throw new Error();
   };
@@ -123,7 +125,7 @@ async function fetchFromGlobalDatabases(barcode: string): Promise<{ name: string
       const p = data.product;
       const name = p.product_name_ar || p.product_name || '';
       const cat = p.categories_tags?.[0]?.replace(/^[a-z]{2}:/, '') || 'كوزمتك وعناية شخصية';
-      if (name) return { name, category: cat };
+      if (name) return { name, category: cat, image: p.image_front_url || p.image_url || undefined } as any;
     }
     throw new Error();
   };
@@ -136,7 +138,7 @@ async function fetchFromGlobalDatabases(barcode: string): Promise<{ name: string
       const p = data.product;
       const name = p.product_name_ar || p.product_name || '';
       const cat = 'أدوات ومنزليات';
-      if (name) return { name, category: cat };
+      if (name) return { name, category: cat, image: p.image_front_url || p.image_url || undefined } as any;
     }
     throw new Error();
   };
@@ -196,7 +198,8 @@ export async function lookupProductDetails(
           name: tn.text,
           category: translatedCat || 'عام',
           source: 'global',
-          translated: tn.translated
+          translated: tn.translated,
+          image: (globalResult as any).image,
         };
       }
     } catch (err) {
@@ -239,5 +242,26 @@ export async function lookupProductDetails(
     return { name: w.text, category: web.category || 'عام', source: 'web', translated: w.translated, piecesPerCarton: web.piecesPerCarton };
   }
 
+  return null;
+}
+
+
+/** صورة المادة من قواعد المنتجات المفتوحة (للباركود فقط؛ تُستعمل حتى لو جاء الاسم من الكتالوج المشترك). */
+export async function fetchProductImage(barcode: string): Promise<File | null> {
+  const code = barcode.trim();
+  if (!code) return null;
+  for (const host of ['world.openfoodfacts.org', 'world.openbeautyfacts.org', 'world.openproductsfacts.org']) {
+    try {
+      const r = await fetch(`https://${host}/api/v2/product/${code}.json?fields=image_front_url,image_url,image_front_small_url`);
+      if (!r.ok) continue;
+      const p = (await r.json())?.product;
+      const url = p?.image_front_url || p?.image_url || p?.image_front_small_url;
+      if (!url) continue;
+      const ir = await fetch(url);
+      if (!ir.ok) continue;
+      const b = await ir.blob();
+      if (b.type.startsWith('image/')) return new File([b], 'product.jpg', { type: b.type });
+    } catch { /* جرّب القاعدة التالية */ }
+  }
   return null;
 }

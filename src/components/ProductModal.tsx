@@ -26,7 +26,8 @@ import {
   ImagePlus
 } from 'lucide-react';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
-import { lookupProductDetails, LookupPreference } from '../utils/productLookup';
+import { lookupProductDetails, fetchProductImage, LookupPreference } from '../utils/productLookup';
+import { handleByPos, isPosMountedHere } from '../utils/barcodeBus';
 import { allCodes, productsByCode } from '../utils/productCodes';
 import { catalogLookup, catalogSearch, catalogPrices, CatalogHit, CatalogOffer } from '../utils/productCatalog';
 import { ProductImageModal } from './ProductImageModal';
@@ -57,11 +58,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [extraFocus, setExtraFocus] = useState(false);
   const [simHits, setSimHits] = useState<CatalogHit[]>([]);
   const [allowDupCode, setAllowDupCode] = useState(false);
+  const [allowZeroCost, setAllowZeroCost] = useState(false);
   const [catPick, setCatPick] = useState<string | null>(null);
   useEffect(() => { setAllowDupCode(false); }, [code, extraCodes]);
   // الصورة: للمادة الموجودة تُفتح نافذة الصور، وللمادة الجديدة تُختار الصورة وتُحفظ مع المادة
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [pendingImage, setPendingImage] = useState<File | null>(null);
+  const addToCartAfter = React.useRef(false);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const pendingInputRef = React.useRef<HTMLInputElement>(null);
   const existingThumb = useProductImage(productToEdit?.id, 'thumb');
@@ -278,6 +281,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     setNotFoundMessage(null);
     setFoundSuccessSource(null);
 
+    // صورة المادة من الإنترنت بالتوازي (تُحفظ على الجهاز فقط ويمكن تغييرها قبل الحفظ)
+    if (imagesSupported()) fetchProductImage(clean).then(f => { if (f) setPendingImage(prev => prev || f); }).catch(() => {});
     try {
       // أولاً: الكتالوج المشترك بين المتاجر (يجلب الاسم الأطول عند اختلاف الأسماء لنفس الباركود)
       const hit = await catalogLookup(clean);
@@ -629,6 +634,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       return;
     }
 
+    if (!(Number(numCost) > 0) && !allowZeroCost) {
+      setValidationError('سعر التكلفة صفر، فسيظهر الربح 100% وتتشوه تقارير الأرباح. أدخل التكلفة، أو اضغط «حفظ» مرة أخرى للمتابعة بدونها.');
+      setAllowZeroCost(true);
+      return;
+    }
+
     const catFinal = category.trim();
     if (catFinal && !BUILTIN_CATS.includes(catFinal) && !savedCats.includes(catFinal)) {
       updateSettings({ productCategories: [...savedCats, catFinal] });
@@ -689,6 +700,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       updateProduct(productToEdit.id, productData);
     } else {
       const created = addProduct(productData);
+      // «حفظ وإضافة للسلة»: نعيد تمرير الباركود لنقطة البيع بعد أن تظهر المادة الجديدة
+      if (addToCartAfter.current && created?.id) { const c = String(productData.code || '').trim(); if (c) setTimeout(() => handleByPos(c), 400); }
+      addToCartAfter.current = false;
       if (created?.id && pickedOffers.length) {
         const nowIso = new Date().toISOString();
         const promos = pickedOffers.map((i) => suggestedOffers[i]).filter(Boolean).map((o, k) => ({
@@ -1770,11 +1784,22 @@ export const ProductModal: React.FC<ProductModalProps> = ({
             <div className="flex items-center gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="submit"
+                onClick={() => { addToCartAfter.current = false; }}
                 className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-950/40"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{productToEdit ? 'حفظ التعديلات' : 'إضافة المادة للمخزن'}</span>
               </button>
+              {!productToEdit && initialCode && isPosMountedHere() && (
+                <button
+                  type="submit"
+                  data-testid="save-add-cart"
+                  onClick={() => { addToCartAfter.current = true; }}
+                  className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <span>حفظ وإضافة للسلة</span>
+                </button>
+              )}
 
               <button
                 type="button"

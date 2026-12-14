@@ -51,6 +51,8 @@ import { AuthView } from './components/AuthView';
 import { SplashScreen } from './components/SplashScreen';
 import { CustomerPriceChecker } from './components/CustomerPriceChecker';
 import { Product, Invoice } from './types';
+import { AndroidTopBar, AndroidBottomNav } from './components/AndroidShell';
+import { isAndroidNative } from './utils/platform';
 import { verifyPassword } from './utils/passwordHash';
 import { Boxes, FileText, Users, BarChart3, Settings, ArrowRight, Clock, Briefcase, Tag } from 'lucide-react';
 
@@ -263,7 +265,78 @@ const MainContent: React.FC = () => {
   const isFullComputerMode = !isMobile && (settings.desktopLayout === 'full');
   const [deskCollapsed, setDeskCollapsed] = useState<boolean>(() => { try { return localStorage.getItem('mufakir_desk_sb') === '1'; } catch { return false; } });
   const toggleDeskSidebar = () => setDeskCollapsed((v) => { const n = !v; try { localStorage.setItem('mufakir_desk_sb', n ? '1' : '0'); } catch { /* ignore */ } return n; });
-  const deskShell = desk && !isStandaloneWindow && !isFullComputerMode;
+  const deskShell = desk && !isStandaloneWindow && !isFullComputerMode && !isAndroidNative;
+
+  // ===== تطبيق الأندرويد: زر الرجوع الأصلي =====
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const [backToast, setBackToast] = useState(false);
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    let remove: (() => void) | null = null;
+    let lastBack = 0;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { App: CapApp } = await import('@capacitor/app');
+        const handle = await CapApp.addListener('backButton', () => {
+          // 1) أعلى نافذة/لوحة مفتوحة تُغلق
+          const overlays = Array.from(document.querySelectorAll<HTMLElement>('.fixed.inset-0, [data-sheet-scrim]')).filter(
+            (el) => el.getClientRects().length > 0
+          );
+          if (overlays.length > 0) {
+            const zOf = (el: HTMLElement) => parseInt(getComputedStyle(el.closest('.fixed') || el).zIndex || '0', 10) || 0;
+            const top = overlays.reduce((a, b) => (zOf(b) >= zOf(a) ? b : a));
+            if (top.hasAttribute('data-sheet-scrim')) {
+              top.click();
+              return;
+            }
+            const scrim = top.querySelector<HTMLElement>('[data-sheet-scrim]');
+            if (scrim) {
+              scrim.click();
+              return;
+            }
+            const buttons = Array.from(top.querySelectorAll<HTMLButtonElement>('button'));
+            const closeBtn =
+              buttons.find((b) => /^(إغلاق|اغلاق|إلغاء|الغاء|رجوع|تراجع)/.test((b.textContent || '').trim())) ||
+              buttons.find((b) => b.querySelector('svg.lucide-x'));
+            if (closeBtn) {
+              closeBtn.click();
+              return;
+            }
+            top.click();
+            return;
+          }
+          // 2) شاشة داخلية تتعامل مع الرجوع بنفسها (مثل سلة نقطة البيع)
+          const ev = new Event('android-back', { cancelable: true });
+          window.dispatchEvent(ev);
+          if (ev.defaultPrevented) return;
+          // 3) من أي قسم إلى نقطة البيع
+          if (activeTabRef.current !== 'pos') {
+            setActiveTab('pos');
+            return;
+          }
+          // 4) في نقطة البيع: ضغطتان للخروج
+          const now = Date.now();
+          if (now - lastBack < 2000) {
+            CapApp.exitApp();
+            return;
+          }
+          lastBack = now;
+          setBackToast(true);
+          setTimeout(() => setBackToast(false), 2000);
+        });
+        if (cancelled) handle.remove();
+        else remove = () => handle.remove();
+      } catch (e) {
+        console.warn('back button setup skipped', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      remove?.();
+    };
+  }, []);
 
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [productToEdit, setProductToEdit] = useState<Product | null>(null);
@@ -400,12 +473,18 @@ const MainContent: React.FC = () => {
       {!isStandaloneWindow && <ListCopyHost />}
       {!isStandaloneWindow && <BranchInboxHost />}
       {!isStandaloneWindow && <ImageSyncHost />}
-      {!isStandaloneWindow && (
+      {!isStandaloneWindow && !isAndroidNative && (
         <Header onOpenAuth={() => setIsGuest(false)} compact={modern && activeTab !== 'home'} />
+      )}
+      {!isStandaloneWindow && isAndroidNative && (
+        <AndroidTopBar
+          title={activeTab === 'pos' ? 'نقطة البيع' : (getActiveTabTitle() || 'المفكر المحاسبي')}
+          onOpenAuth={() => setIsGuest(false)}
+        />
       )}
 
       {/* 2. شريط التبويبات العلوي (يختفي تماماً في أي نافذة منفصلة لأي خانة) */}
-      {!isStandaloneWindow && !modern && !desk && (
+      {!isStandaloneWindow && !isAndroidNative && !modern && !desk && (
         <Navigation activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
       )}
       {/* وضع سطح المكتب: قائمة جانبية بدل التبويبات العلوية؛ خارجه يكون الغلاف شفافاً (display: contents) فلا يتغير أي تخطيط */}
@@ -427,13 +506,13 @@ const MainContent: React.FC = () => {
       )}
 
       {/* 3. منطقة المحتوى فقط (تأخذ الشاشة كاملة 100% بدون أي أشرطة مشتتة) */}
-      <main data-dir={modern ? navDirRef.current : undefined} data-leaving={modern && leaving ? '1' : undefined} className={`no-print flex-1 w-full mx-auto ${deskShell && activeTab !== 'pos' ? 'desk-page ' : ''}${
+      <main key={isAndroidNative ? activeTab : 'main'} data-dir={modern ? navDirRef.current : undefined} data-leaving={modern && leaving ? '1' : undefined} className={`no-print flex-1 w-full mx-auto ${deskShell && activeTab !== 'pos' ? 'desk-page ' : ''}${isAndroidNative && !isStandaloneWindow ? 'android-page ' : ''}${
         isStandaloneWindow
           ? 'w-full h-full p-2 max-w-full overflow-auto'
           : isMobile 
             ? 'max-w-2xl px-2.5 sm:px-4 py-3 sm:py-4' 
             : 'max-w-none px-3 sm:px-5 py-3 sm:py-4'
-      }`}>
+      }`} style={isAndroidNative && !isStandaloneWindow ? { paddingBottom: 'calc(84px + env(safe-area-inset-bottom))' } : undefined}>
         {modern && !isStandaloneWindow && activeTab !== 'home' && (
           <div data-testid="modern-back-bar" className="no-print flex items-center gap-3 mb-3">
             <button
@@ -530,10 +609,18 @@ const MainContent: React.FC = () => {
       </div>
       </div>
 
+      {!isStandaloneWindow && isAndroidNative && (
+        <AndroidBottomNav activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
+      )}
+      {backToast && (
+        <div className="fixed bottom-24 inset-x-0 z-[70] flex justify-center pointer-events-none">
+          <div className="bg-slate-800 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-lg">اضغط رجوع مرة أخرى للخروج</div>
+        </div>
+      )}
       {!isStandaloneWindow && <TelegramBackupRunner />}
       {!isStandaloneWindow && <LocalBackupRunner />}
       <CatalogContributor />
-      {modern && !isStandaloneWindow && <ModernDock activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />}
+      {modern && !isStandaloneWindow && !isAndroidNative && <ModernDock activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />}
 
       <ProductModal
         isOpen={isProductModalOpen}
@@ -588,14 +675,16 @@ export default function App() {
   const [enteredPass, setEnteredPass] = useState('');
   const [errorMsg, setErrorMsg] = useState(false);
 
-  // التحقق التلقائي: إذا كان التطبيق يعمل داخل Electron أو تم فتح نافذة قسم مستقلة يفتح البرنامج مباشرة
+  // التحقق التلقائي: إذا كان التطبيق يعمل داخل Electron (ويندوز) أو تطبيق أندرويد (Capacitor)
+  // أو تم فتح نافذة قسم مستقلة، يفتح البرنامج مباشرة دون شاشة كاشف الأسعار للزبائن
   const [isAdminMode, setIsAdminMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const isElectron = !!((window as any).electronAPI || (window as any).electron);
+    const isNativeApp = !!(window as any).Capacitor?.isNativePlatform?.();
     const params = new URLSearchParams(window.location.search);
     const hash = window.location.hash.replace(/^#\/?/, '').trim();
     const isSectionHash = ['pos', 'inventory', 'suppliers', 'invoices', 'customers', 'reports', 'expenses', 'accounting', 'employees', 'staff-attendance', 'sales-reps', 'offers', 'shifts', 'settings'].includes(hash);
-    return isElectron || isSectionHash || params.get('admin') === 'true' || params.has('open-route') || params.has('route') || localStorage.getItem('is_admin_mode') === 'true';
+    return isElectron || isNativeApp || isSectionHash || params.get('admin') === 'true' || params.has('open-route') || params.has('route') || localStorage.getItem('is_admin_mode') === 'true';
   });
 
   if (typeof window === 'undefined') return null;

@@ -49,6 +49,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
   const [paid, setPaid] = useState(String(invoice.paidAmount || 0));
   const [due, setDue] = useState(invoice.paymentDueDate || '');
   const [notes, setNotes] = useState(invoice.notes || '');
+  const [specialNote, setSpecialNote] = useState(invoice.specialNote || '');
   const [repId, setRepId] = useState(invoice.salesRepId || '');
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +125,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
       paidAmount: paidEff,
       paymentDueDate: due,
       notes: notes.trim(),
+      specialNote: specialNote.trim(),
       salesRepId: repId || undefined,
       items: rows.map(r => ({
         ...r.item,
@@ -260,6 +262,14 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
               </>
             )}
             <div className="col-span-2 sm:col-span-4"><label className={lbl}>ملاحظات</label><input value={notes} onChange={e => setNotes(e.target.value)} className={inp} /></div>
+            <div className="col-span-2 sm:col-span-4">
+              <label className={lbl}>ملاحظة داخلية على القائمة (تظهر في السجل وعلى الفاتورة)</label>
+              <input data-testid="edit-special-note" value={specialNote} onChange={e => setSpecialNote(e.target.value)} placeholder="مثال: تم إرجاع مادة" className={inp} />
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                <button type="button" onClick={() => setSpecialNote(v => (v ? v + ' — ' : '') + 'تم التعديل بتاريخ ' + new Date().toLocaleDateString('en-GB'))} className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">+ تم التعديل اليوم</button>
+                <button type="button" onClick={() => setSpecialNote(v => (v ? v + ' — ' : '') + 'تم إرجاع مادة بتاريخ ' + new Date().toLocaleDateString('en-GB'))} className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">+ تم إرجاع مادة</button>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-center">

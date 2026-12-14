@@ -148,6 +148,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const month = String(dateObj.getMonth() + 1).padStart(2, '0');
   const day = String(dateObj.getDate()).padStart(2, '0');
   const dateFormatted = `${year}/${month}/${day}`;
+  const editedFormatted = (() => {
+    const e = (invoice as any).editedAt ? new Date((invoice as any).editedAt) : null;
+    if (!e || isNaN(e.getTime())) return '';
+    return `${e.getFullYear()}/${String(e.getMonth() + 1).padStart(2, '0')}/${String(e.getDate()).padStart(2, '0')}`;
+  })();
 
   const hours = String(dateObj.getHours()).padStart(2, '0');
   const minutes = String(dateObj.getMinutes()).padStart(2, '0');
@@ -310,8 +315,15 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   ];
   const colSaved: string[] = Array.isArray(dz.colOrder) ? dz.colOrder : [];
   const tblCols = [...colSaved.map((id) => colDefsAll.find((c) => c.id === id)), ...colDefsAll.filter((c) => !colSaved.includes(c.id))].filter((c): c is typeof colDefsAll[number] => !!c && c.show);
+  const moveCol = (id: string, dir: number) => {
+    const ids = tblCols.map((c) => c.id); const i = ids.indexOf(id); const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    editor!.setDesign({ ...dz, colOrder: [...ids, ...colDefsAll.map((c) => c.id).filter((x) => !ids.includes(x))] });
+  };
   const colDrag = (id: string): any => !editor ? {} : {
     draggable: true,
+    onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
     onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', id); e.stopPropagation(); },
     onDragOver: (e: React.DragEvent) => e.preventDefault(),
     onDrop: (e: React.DragEvent) => {
@@ -886,7 +898,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                         storeName={settings.storeName || 'المحل'}
                         subtitle={settings.businessSubtitle}
                         phone={settings.phone}
-                        date={dateFormatted}
+                        date={editedFormatted ? `${dateFormatted} (تعديل ${editedFormatted})` : dateFormatted}
                         time={`${Number(hours) >= 12 ? 'PM' : 'AM'} ${String(Number(hours) % 12 || 12).padStart(2, '0')}:${minutes}`}
                         invoiceNumber={String(invoice.invoiceNumber)}
                         accountant={accountantName}
@@ -945,7 +957,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                           <bdi className="font-mono underline">{invoice.seal.replace(/-/g, '').slice(0, 6)}</bdi>
                         </div>
                       )}
-                      <div {...bp('i-date')}><span {...ed('labels','date')}>{L.date || 'التاريخ'}</span><span>: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span></div>
+                      <div {...bp('i-date')}><span {...ed('labels','date')}>{L.date || 'التاريخ'}</span><span>: </span><span>{dayName} </span><span className="font-mono">{dateFormatted}</span>{editedFormatted && <span> — تاريخ التعديل: <span className="font-mono">{editedFormatted}</span></span>}</div>
                       <div {...bp('i-customer')}><span {...ed('labels','customer')}>{L.customer || 'السيد'}</span><span>: </span><span className="underline">{invoice.customerName}</span></div>
                       {repNameToShow && (
                         <div {...bp('i-rep')}><span {...ed('labels','rep')}>{L.rep || 'المندوب'}</span><span>: </span><span className="underline">{repNameToShow}</span></div>
@@ -976,7 +988,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                     <thead>
                       <tr className="bg-slate-100 border-b border-black text-black font-black">
                         {tblCols.map((c, ci) => (
-                          <th key={c.id} {...colDrag(c.id)} className={`${c.thCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`} style={editor ? { cursor: 'grab', outline: '1px dashed #c4b5fd' } : undefined}>{c.th}</th>
+                          <th key={c.id} {...colDrag(c.id)} className={`${c.thCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`} style={editor ? { cursor: 'grab', outline: '1px dashed #c4b5fd' } : undefined}>{editor && <span className="no-print" style={{ display: 'flex', justifyContent: 'center', gap: 2 }}><button type="button" title="تحريك لليمين" onPointerDown={(e) => e.stopPropagation()} onClick={() => moveCol(c.id, -1)} style={{ fontSize: 10, cursor: 'pointer' }}>▶</button><button type="button" title="تحريك لليسار" onPointerDown={(e) => e.stopPropagation()} onClick={() => moveCol(c.id, 1)} style={{ fontSize: 10, cursor: 'pointer' }}>◀</button></span>}{c.th}</th>
                         ))}
                       </tr>
                     </thead>

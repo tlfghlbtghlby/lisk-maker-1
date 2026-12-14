@@ -351,6 +351,7 @@ export interface UpdateInvoiceInput {
   paymentDueDate?: string;
   notes?: string;
   salesRepId?: string;
+  specialNote?: string;
 }
 
 export interface POSDraftOrder {
@@ -574,6 +575,9 @@ export interface CreateInvoiceInput {
   storeNetProfit?: number;
   showRepOnInvoice?: boolean;
   paymentMethod?: EPayMethod;
+  /** المخزون خُصم مسبقاً (حجز مقبول): لا يُخصم مرة ثانية */
+  skipStock?: boolean;
+  reservationId?: string;
 }
 
 /** دين مضاف يدوياً على زبون بمبلغ محدد (ليس من مشتريات) */

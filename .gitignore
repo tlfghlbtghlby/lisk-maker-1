@@ -16,3 +16,4 @@ data_storage/
 
 # تجاهل ملفات التثبيت الناتجة للويندوز
 *.exe
+node_modules

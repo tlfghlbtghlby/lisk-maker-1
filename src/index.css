@@ -1281,3 +1281,6 @@ body.premium-btn :is(button,a)[class~="bg-gradient-to-b"]:not(:disabled):not(.no
 .tpl-cashier div.cashier-totals > div{padding:2px 6px !important;border-top:1.5px solid #000 !important;border-style:solid !important}
 .tpl-cashier div.cashier-totals > div:first-child{border-top:0 !important}
 .tpl-cashier div.cashier-totals > div[data-testid="print-total-grandTotal"],.tpl-cashier div.cashier-totals > div[data-testid="print-total-remaining"]{background:#000;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+
+/* حقول التاريخ والوقت: اتجاه يسار-يمين حتى لا تنعكس نصوص (يوم/شهر/سنة) */
+input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"]{direction:ltr;text-align:right}

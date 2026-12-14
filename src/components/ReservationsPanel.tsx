@@ -16,7 +16,7 @@ const esc = (s: string) => String(s || '');
 const inp = 'w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-900';
 
 export default function ReservationsPanel({ owner, inline }: { owner: string; inline?: boolean }) {
-  const { products, customers, settings, updateSettings, currentUser, featureOn, applyStockChanges, openReservationInDraft, formatMoney } = useApp() as any;
+  const { products, customers, settings, updateSettings, currentUser, featureOn, applyStockChanges, openReservationInDraft, formatMoney, createInvoice } = useApp() as any;
   const { list, error } = useReservations();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('approval');
@@ -76,6 +76,20 @@ export default function ReservationsPanel({ owner, inline }: { owner: string; in
     if (f.sendWa && normalizeWaPhone(f.phone)) setPreview({ r: r2, auto: true, text });
   };
 
+  // عند التجهيز تُسجَّل قائمة بيع حقيقية (تظهر في السجل وتضيف الدين للآجل). المخزون خُصم عند القبول فلا يُخصم ثانية.
+  const makeSale = (r: Reservation, f: any): ReservationMeta => {
+    if (r.meta?.invoiceId || r.meta?.inPos) return {};
+    try {
+      const credit = f.saleType === 'credit';
+      const cid = r.meta?.customerId;
+      const items = (r.items || []).map((i: any) => { const p = products.find((x: any) => x.id === i.id); return { productId: i.id, productName: i.name, code: i.barcode || p?.code || '', unit: p?.unit || 'قطعة', priceType: 'retail', unitType: 'piece', costPrice: p?.costPrice || 0, unitPrice: i.price, quantity: i.qty, total: i.price * i.qty, subtotal: i.price * i.qty, discount: 0 }; });
+      const inv = createInvoice({ type: credit ? 'credit' : 'direct', customerId: cid || undefined, customerName: cName(r), customerPhone: cPhone(r), items, discount: 0, paidAmount: credit ? 0 : r.total, notes: r.meta?.note2 || r.note || 'من حجز زبون', salesRepId: f.repId || r.meta?.repId || undefined, skipStock: true, reservationId: r.id } as any);
+      if (credit && !cid) say('تنبيه: الحجز آجل لكن غير مربوط بزبون مسجل، لذلك لم يُضف دين على أي حساب');
+      else say(`✓ سُجّلت القائمة ${inv.invoiceNumber} في سجل القوائم${credit ? ' وأُضيف الدين على الزبون' : ''}`);
+      return { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber };
+    } catch { say('تعذّر تسجيل قائمة البيع للحجز'); return {}; }
+  };
+
   const toPOS = async (r: Reservation) => {
     const inv = toInvoice(r);
     openReservationInDraft(inv.items, cName(r), cPhone(r), inv.notes || undefined, { saleType: r.meta?.saleType === 'credit' ? 'credit' : 'direct', selectedCustomerId: r.meta?.customerId || '', selectedSalesRepId: r.meta?.repId || '' });
@@ -102,6 +116,7 @@ export default function ReservationsPanel({ owner, inline }: { owner: string; in
         {mt.note2 && <div className="text-xs bg-sky-50 text-sky-800 rounded p-1.5">📌 ملاحظة المتجر: {mt.note2}</div>}
         {r.status === 'ready' && (
           <div className="text-xs bg-white rounded-lg p-2 border border-emerald-200 space-y-0.5">
+            {mt.invoiceNumber && <div>القائمة: <b>{mt.invoiceNumber}</b></div>}
             <div>المجهِّز: <b>{mt.preparedBy || '—'}</b>{mt.readyAt && <span className="text-slate-500"> · {new Date(mt.readyAt).toLocaleString('ar-IQ')}</span>}</div>
             <div>الوصول: <b>{mt.delivery?.method === 'rep' ? `بواسطة مندوب ${mt.repName || ''}` : mt.delivery?.method === 'company' ? `شركة توصيل: ${mt.delivery.companyName}${mt.delivery.empName ? ` — ${mt.delivery.empName}` : ''}${mt.delivery.empPhone ? ` (${mt.delivery.empPhone})` : ''}` : mt.delivery?.method === 'other' ? mt.delivery.custom : 'أخذها الزبون بيده'}</b></div>
           </div>)}
@@ -153,7 +168,7 @@ export default function ReservationsPanel({ owner, inline }: { owner: string; in
       {toast && <div className="fixed bottom-20 left-4 z-[200] bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xl">{toast}</div>}
       {confirmR && <ConfirmModal r={confirmR} customers={customers} settings={settings} tgOn={featureOn('enableTelegram') && !!settings.telegram?.secret} onClose={() => setConfirmR(null)} onOk={(f: any) => accept(confirmR, f)} m={m} />}
       {prepR && <PrepareModal r={prepR} list={list} reps={reps} companies={companies} addCompany={(name: string) => { const c = { id: 'dc_' + Date.now().toString(36), name }; updateSettings({ deliveryCompanies: [...companies, c] }); return c; }} onClose={() => setPrepR(null)}
-        onOk={async (f: any) => { const r = prepR; setPrepR(null); const ok = await setStatus(r, ['accepted'], 'ready'); if (ok) await setMeta(r, { ...f, readyAt: new Date().toISOString() }); }} />}
+        onOk={async (f: any) => { const r = prepR; setPrepR(null); const ok = await setStatus(r, ['accepted'], 'ready'); if (ok) await setMeta(r, { ...f, readyAt: new Date().toISOString(), ...makeSale(r, f) }); }} />}
       {preview && <InvoicePrintModal invoice={toInvoice(preview.r)} reservationMode autoWhatsApp={preview.auto} whatsappText={preview.text} onClose={() => setPreview(null)} />}
     </>
   );
