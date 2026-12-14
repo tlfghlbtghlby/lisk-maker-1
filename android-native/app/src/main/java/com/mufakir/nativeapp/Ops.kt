@@ -283,6 +283,8 @@ object Ops {
         val c = tx.find("customers", e.optString("customerId"))
         if (c != null) { custDebt(c, -e.optDouble("amount", 0.0), isoNow()); tx.touch("customers", c) }
         st.put("customerDebtEntries", na); tx.settingsChanged()
+        val tb = tx.tombstones(); val sec = tb.optJSONObject("debts") ?: JSONObject().also { tb.put("debts", it) }
+        sec.put(entryId, isoNow()); tx.tombsChanged()
         tx.commit()
         Audit.log(s, "حذف دين يدوي", e.optString("customerName") + " · " + e.optDouble("amount", 0.0).toLong() + " · " + e.optString("receiptNumber"))
     }

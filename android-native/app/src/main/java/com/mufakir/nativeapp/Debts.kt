@@ -106,17 +106,26 @@ private fun waNumber(p: String): String {
     return d
 }
 
-private fun statementLines(c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>): Pair<List<String>, Double> {
-    data class Ev(val date: String, val what: String, val amt: Double)
+private data class StRow(val date: String, val what: String, val amt: Double, val bal: Double, val voided: Boolean = false)
+
+/** كشف زمني: رصيد افتتاحي = رصيد الزبون الحالي − مجموع الحركات، ثم كل حركة برصيدها بعدها (الدفعات الملغاة تظهر «ملغى» بلا أثر). */
+private fun statementRows(c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>): List<StRow> {
+    data class Ev(val date: String, val what: String, val amt: Double, val voided: Boolean = false)
     val ev = ArrayList<Ev>()
-    invs.forEach { val d = it.debtAfter - it.debtBefore; if (d > 0.0001) ev.add(Ev(it.date, "قائمة " + it.number.takeLast(9), d)) }
+    invs.forEach { val d = it.debtAfter - it.debtBefore; if (d > 0.0001) ev.add(Ev(it.date.take(16).replace('T', ' '), "قائمة " + it.number.takeLast(9), d)) }
     ents.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دين يدوي " + it.notes, it.amount)) }
-    pays.filter { !it.voided }.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دفعة " + it.receipt, -it.amount)) }
+    pays.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دفعة " + it.receipt, -it.amount, it.voided)) }
     ev.sortBy { it.date }
-    var bal = 0.0
-    val out = ev.map { bal += it.amt; it.date + " · " + it.what + " · " + (if (it.amt >= 0) "+" else "−") + m(Math.abs(it.amt)) + " ← " + m(bal) }
-    return out to bal
+    val open = c.debt - ev.filter { !it.voided }.sumOf { it.amt }
+    var bal = open
+    val out = ArrayList<StRow>()
+    if (Math.abs(open) > 0.5) out.add(StRow("", "رصيد سابق", open, open))
+    ev.forEach { if (!it.voided) bal += it.amt; out.add(StRow(it.date, it.what, it.amt, bal, it.voided)) }
+    return out
 }
+
+private fun statementLine(r: StRow) = (if (r.date.isEmpty()) "" else r.date + " · ") + r.what + (if (r.voided) " (ملغى)" else "") + " · " +
+    (if (r.amt >= 0) "+" else "−") + m(Math.abs(r.amt)) + (if (r.voided) "" else " ← " + m(r.bal))
 
 @Composable
 private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>, onDone: () -> Unit, onClose: () -> Unit) {
@@ -144,8 +153,10 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
             ctx.startActivity(i)
         } catch (e: Exception) { err = "تعذر فتح التطبيق." }
     }
-    val (stLines, stBal) = remember(invs, pays, ents) { statementLines(c, invs, pays, ents) }
-    val stText = "كشف حساب: ${c.name}\n" + stLines.joinToString("\n") + "\nالرصيد الحالي: " + m(c.debt) + " د.ع"
+    val stRows = remember(invs, pays, ents, c.debt) { statementRows(c, invs, pays, ents) }
+    var newestFirst by remember { mutableStateOf(true) }
+    val stShown = if (newestFirst) stRows.asReversed() else stRows
+    val stText = "كشف حساب: ${c.name}\n" + stRows.joinToString("\n") { statementLine(it) } + "\nالرصيد الحالي: " + m(c.debt) + " د.ع"
 
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
@@ -213,10 +224,17 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
                     OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 if (mode == "stmt") {
-                    if (stLines.isEmpty()) Text("لا توجد حركات.", fontSize = 12.sp, color = cs.onSurfaceVariant)
-                    stLines.forEach { Text(it, fontSize = 11.sp) }
+                    if (stRows.isEmpty()) Text("لا توجد حركات.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "الأحدث أولاً ⇅" else "الأقدم أولاً ⇅", fontSize = 12.sp) }
+                    stShown.forEach { r ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Text((if (r.date.isEmpty()) "" else r.date + " · ") + r.what + (if (r.voided) " (ملغى)" else ""), fontSize = 12.sp,
+                                color = if (r.voided) cs.onSurfaceVariant else cs.onSurface, textDecoration = if (r.voided) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                            Text((if (r.amt >= 0) "+" else "−") + m(Math.abs(r.amt)) + (if (r.voided) "" else "   الرصيد بعدها: " + m(r.bal)), fontSize = 11.sp,
+                                color = if (r.amt >= 0) cs.error else cs.primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     Text("الرصيد الحالي: " + m(c.debt) + " د.ع", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    if (Math.abs(stBal - c.debt) > 1) Text("ملاحظة: الرصيد المحسوب من الحركات (" + m(stBal) + ") يختلف عن رصيد الزبون، بسبب مرتجعات أو تعديلات أو ديون قديمة.", fontSize = 10.sp, color = cs.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(onClick = { send(stText, true) }, shape = RoundedCornerShape(12.dp)) { Text("واتساب", fontSize = 12.sp) }
                         FilledTonalButton(onClick = { send(stText, false) }, shape = RoundedCornerShape(12.dp)) { Text("مشاركة", fontSize = 12.sp) }
