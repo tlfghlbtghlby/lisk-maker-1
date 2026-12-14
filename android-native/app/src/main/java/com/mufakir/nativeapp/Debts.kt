@@ -3,6 +3,7 @@ package com.mufakir.nativeapp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,10 +58,17 @@ fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, pa
     var onlyDebt by remember { mutableStateOf(true) }
     var sel by remember { mutableStateOf<Cust?>(null) }
     var adding by remember { mutableStateOf(false) }
-    val shown = remember(customers, q, onlyDebt) {
+    var sort by remember { mutableStateOf("debt") }
+    val shown = remember(customers, invoices, q, onlyDebt, sort) {
         val t = q.trim().lowercase()
-        customers.filter { (!onlyDebt || it.debt > 0) && (t.isEmpty() || it.name.lowercase().contains(t) || it.phone.contains(t)) }
-            .sortedByDescending { it.debt }
+        val l = customers.filter { (!onlyDebt || it.debt > 0) && (t.isEmpty() || it.name.lowercase().contains(t) || it.phone.contains(t)) }
+        when (sort) {
+            "name" -> l.sortedBy { it.name }
+            "recent" -> { val last = HashMap<String, String>(); invoices.forEach { i -> if (i.customerId.isNotEmpty() && i.date > (last[i.customerId] ?: "")) last[i.customerId] = i.date }
+                l.sortedByDescending { last[it.id] ?: it.created } }
+            "added" -> l.sortedByDescending { it.created }
+            else -> l.sortedByDescending { it.debt }
+        }
     }
     val totalDebt = customers.filter { it.debt > 0 }.sumOf { it.debt }
 
@@ -81,6 +89,11 @@ fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, pa
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = onlyDebt, onClick = { onlyDebt = true }, label = { Text("المدينون (${customers.count { it.debt > 0 }})") })
             FilterChip(selected = !onlyDebt, onClick = { onlyDebt = false }, label = { Text("الكل (${customers.size})") })
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("debt" to "الأكثر ديناً", "name" to "الاسم", "recent" to "الأحدث تعاملاً", "added" to "تاريخ الإضافة").forEach { (k, t) ->
+                FilterChip(selected = sort == k, onClick = { sort = k }, label = { Text(t) })
+            }
         }
         if (shown.isEmpty()) Text(if (loading) "جارٍ التحميل…" else "لا يوجد زبائن", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -301,9 +314,17 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
     var editing by remember { mutableStateOf<Inv?>(null) }
     var deleting by remember { mutableStateOf<Inv?>(null) }
     var copying by remember { mutableStateOf<Inv?>(null) }
-    val shown = remember(invoices, q) {
+    var sort by remember { mutableStateOf("new") }
+    val shown = remember(invoices, q, sort) {
         val t = q.trim().lowercase()
-        (if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }).take(400)
+        val l = if (t.isEmpty()) invoices else invoices.filter { it.number.lowercase().contains(t) || it.customerName.lowercase().contains(t) }
+        when (sort) {
+            "old" -> l.sortedBy { it.iso.ifEmpty { it.date } }
+            "total" -> l.sortedByDescending { it.total }
+            "rem" -> l.sortedByDescending { it.remaining }
+            "name" -> l.sortedBy { it.customerName }
+            else -> l.sortedByDescending { it.iso.ifEmpty { it.date } }
+        }.take(400)
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
@@ -312,7 +333,11 @@ fun InvoicesScreen(session: Session, invoices: List<Inv>, onBack: () -> Unit, on
             Text("سجل القوائم", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
         }
         OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("رقم القائمة أو اسم الزبون") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("new" to "الأحدث", "old" to "الأقدم", "total" to "الأكبر مبلغاً", "rem" to "الأكثر متبقياً", "name" to "اسم الزبون").forEach { (k, t) ->
+                FilterChip(selected = sort == k, onClick = { sort = k }, label = { Text(t) })
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown, key = { it.id + it.number }) { i ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).clickable { sel = i }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
