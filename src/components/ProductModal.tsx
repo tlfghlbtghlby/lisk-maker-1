@@ -26,7 +26,7 @@ import {
   ImagePlus
 } from 'lucide-react';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
-import { lookupProductDetails, LookupPreference } from '../utils/productLookup';
+import { lookupProductDetails, fetchProductImage, LookupPreference } from '../utils/productLookup';
 import { handleByPos, isPosMountedHere } from '../utils/barcodeBus';
 import { allCodes, productsByCode } from '../utils/productCodes';
 import { catalogLookup, catalogSearch, catalogPrices, CatalogHit, CatalogOffer } from '../utils/productCatalog';
@@ -281,6 +281,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     setNotFoundMessage(null);
     setFoundSuccessSource(null);
 
+    // صورة المادة من الإنترنت بالتوازي (تُحفظ على الجهاز فقط ويمكن تغييرها قبل الحفظ)
+    if (imagesSupported()) fetchProductImage(clean).then(f => { if (f) setPendingImage(prev => prev || f); }).catch(() => {});
     try {
       // أولاً: الكتالوج المشترك بين المتاجر (يجلب الاسم الأطول عند اختلاف الأسماء لنفس الباركود)
       const hit = await catalogLookup(clean);
@@ -297,12 +299,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           setCategory(result.category);
         }
         if (result.piecesPerCarton && result.piecesPerCarton > 1) setPiecesPerCarton(result.piecesPerCarton);
-        // صورة المادة من الإنترنت (تُحفظ على الجهاز فقط مع المادة؛ ويمكن تغييرها قبل الحفظ)
-        if (result.image && imagesSupported()) {
-          fetch(result.image).then(r => r.ok ? r.blob() : null).then(b => {
-            if (b && b.type.startsWith('image/')) setPendingImage(prev => prev || new File([b], 'product.jpg', { type: b.type }));
-          }).catch(() => {});
-        }
         setFoundSuccessSource(result.source);
         if (result.translated === false) { setNotFoundMessage('تعذرت ترجمة الاسم للعربية، فبقي بلغته الأصلية. عدّله يدوياً.'); setTimeout(() => setNotFoundMessage(null), 6000); }
         setTimeout(() => setFoundSuccessSource(null), 5000);

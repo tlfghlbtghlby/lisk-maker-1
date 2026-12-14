@@ -244,3 +244,24 @@ export async function lookupProductDetails(
 
   return null;
 }
+
+
+/** صورة المادة من قواعد المنتجات المفتوحة (للباركود فقط؛ تُستعمل حتى لو جاء الاسم من الكتالوج المشترك). */
+export async function fetchProductImage(barcode: string): Promise<File | null> {
+  const code = barcode.trim();
+  if (!code) return null;
+  for (const host of ['world.openfoodfacts.org', 'world.openbeautyfacts.org', 'world.openproductsfacts.org']) {
+    try {
+      const r = await fetch(`https://${host}/api/v2/product/${code}.json?fields=image_front_url,image_url,image_front_small_url`);
+      if (!r.ok) continue;
+      const p = (await r.json())?.product;
+      const url = p?.image_front_url || p?.image_url || p?.image_front_small_url;
+      if (!url) continue;
+      const ir = await fetch(url);
+      if (!ir.ok) continue;
+      const b = await ir.blob();
+      if (b.type.startsWith('image/')) return new File([b], 'product.jpg', { type: b.type });
+    } catch { /* جرّب القاعدة التالية */ }
+  }
+  return null;
+}
