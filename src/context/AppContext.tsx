@@ -53,7 +53,6 @@ import {
 } from '../utils/telegram';
 import { generateStoreSecret, getStoreCode, computeInvoiceSeal } from '../utils/invoiceSeal';
 import { netUnitPrice } from '../utils/promotions';
-import { isAndroidPhone } from '../utils/platform';
 import { reconcileBatches, addBatch } from '../utils/expiry';
 import { applyThemeCustom } from '../utils/themeCustom';
 import { setAutoContrast } from '../utils/autoContrast';
@@ -3674,11 +3673,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateSettings = (newSettings: Partial<StoreSettings>) => {
-    // هاتف أندرويد يعرض واجهة الهاتف محلياً، فلا نحفظ هذا الفرض في إعدادات المتجر المشتركة
-    if (isAndroidPhone && newSettings.deviceMode === 'mobile') {
-      const { deviceMode: _ignored, ...rest } = newSettings;
-      newSettings = rest;
-    }
     // أي عنصر اختفى من هذه القوائم يُسجَّل «محذوفاً» حتى لا يعيده الدمج مع الجهاز الآخر
     const gone: Record<string, Record<string, string>> = {};
     Object.keys(SETTINGS_MERGE).forEach(k => {
@@ -4504,7 +4498,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const exposedSettings = useMemo<StoreSettings>(
-    () => (isAndroidPhone ? { ...settings, deviceMode: 'mobile' } : settings),
+    () => settings,
     [settings]
   );
 
