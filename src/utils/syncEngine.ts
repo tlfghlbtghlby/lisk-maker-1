@@ -128,7 +128,7 @@ export function mergeShifts(localShifts: any[] = [], serverShifts: any[] = []): 
 
 // ================= المزامنة العامة وسلة المحذوفات =================
 
-export type SyncSection = 'products' | 'customers' | 'invoices' | 'reps' | 'shifts' | 'payments';
+export type SyncSection = 'products' | 'customers' | 'invoices' | 'reps' | 'shifts' | 'payments' | 'debts';
 
 export const TRASH_RETENTION_MS = 3 * 24 * 60 * 60 * 1000; // 3 أيام
 export const TOMBSTONE_RETENTION_MS = 45 * 24 * 60 * 60 * 1000;

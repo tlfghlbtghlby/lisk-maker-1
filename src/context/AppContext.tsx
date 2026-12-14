@@ -1648,6 +1648,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const reps = mergeCollection<any>(snap.settings?.salesReps || [], cloud?.settings?.salesReps || [], tombs.reps || {}, since);
     track('reps', x => x.name || 'مندوب', reps.losers, reps.merged, snap.settings?.salesReps || []);
 
+    // الديون اليدوية: اتحاد النسختين (بلا هذا يضيع دين أُضيف من الهاتف حين يرفع الويندوز نسخته القديمة)
+    const debtTomb = (tombs as any).debts || {};
+    const debtMap = new Map<string, any>();
+    [...(cloud?.settings?.customerDebtEntries || []), ...(snap.settings?.customerDebtEntries || [])].forEach((x: any) => { if (x?.id && !debtTomb[String(x.id)]) debtMap.set(String(x.id), x); });
+    const debts = Array.from(debtMap.values()).sort((x: any, y: any) => new Date(y.date || 0).getTime() - new Date(x.date || 0).getTime());
+
     // الدفعات: إضافة فقط (دمج بالاتحاد)
     const payMap = new Map<string, any>();
     (cloud?.payments || []).forEach((x: any) => x?.id && payMap.set(String(x.id), x));
@@ -1670,7 +1676,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const shifts = mergeShifts(localShifts, cleanCloudShifts).filter((sh: any) => !shiftTomb[String(sh.id)]);
 
     const trashMerged = mergeTrash(snap.trash, cloud?.trash, conflicts);
-    return { products: prod.merged, customers: cust.merged, invoices: inv.merged, reps: reps.merged, payments, shifts, trash: trashMerged, tombstones: tombs };
+    return { products: prod.merged, customers: cust.merged, invoices: inv.merged, reps: reps.merged, debts, payments, shifts, trash: trashMerged, tombstones: tombs };
   };
 
   // تطبيق نتيجة الدمج على الحالة والتخزين المحلي
@@ -1691,6 +1697,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(takeSettings || {}),
       ...(ownerNow ? { _ownerUid: ownerNow } : {}),
       salesReps: r.reps,
+      customerDebtEntries: (r as any).debts,
       invoiceSecret: (takeSettings?.invoiceSecret as string) || prev.invoiceSecret,
       };
     });
@@ -1698,7 +1705,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...stateRef.current,
       products: r.products, customers: r.customers, invoices: r.invoices, payments: r.payments,
       shifts: r.shifts, trash: r.trash, tombstones: r.tombstones,
-      settings: { ...stateRef.current.settings, ...(takeSettings || {}), salesReps: r.reps },
+      settings: { ...stateRef.current.settings, ...(takeSettings || {}), salesReps: r.reps, customerDebtEntries: (r as any).debts },
     };
     try {
       localStorage.setItem('cached_pos_products', JSON.stringify(r.products));
@@ -1798,7 +1805,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invoices: result.invoices,
           shifts: storeShifts,
           payments: result.payments,
-          settings: { ...snap.settings, salesReps: result.reps },
+          settings: { ...snap.settings, salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts } : {}) },
           trash: result.trash,
           tombstones: result.tombstones,
           offers: [],
@@ -3571,6 +3578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try { localStorage.setItem('cached_pos_customers', JSON.stringify(updatedCustomers)); } catch {}
     saveStoreToCloud({ customers: updatedCustomers });
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
+    setTombstones(t => ({ ...(t as any), debts: { ...((t as any).debts || {}), [entryId]: nowIso } }) as any);
     updateSettings({ customerDebtEntries: entries.filter(x => x.id !== entryId) });
     logAudit('حذف دين يدوي', `${e.customerName || ''} · ${e.amount} · ${e.receiptNumber}`, getActorLabel());
     return true;
