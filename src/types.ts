@@ -351,6 +351,7 @@ export interface UpdateInvoiceInput {
   paymentDueDate?: string;
   notes?: string;
   salesRepId?: string;
+  specialNote?: string;
 }
 
 export interface POSDraftOrder {

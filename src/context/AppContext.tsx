@@ -304,6 +304,9 @@ interface AppContextType {
   toggleTheme: () => void;
 }
 
+/** قوائم داخل الإعدادات تُدمج بالمعرّف (اتحاد) بدل أن تستبدل نسخة جهاز نسخة الآخر؛ القيمة اسم قسم شواهد الحذف. */
+const SETTINGS_MERGE: Record<string, string> = { customerDebtEntries: 'debts', expenses: 'expenses', incomes: 'incomes', supplierTxns: 'supplierTxns' };
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const defaultEmptySettings: StoreSettings = {
@@ -1649,10 +1652,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     track('reps', x => x.name || 'مندوب', reps.losers, reps.merged, snap.settings?.salesReps || []);
 
     // الديون اليدوية: اتحاد النسختين (بلا هذا يضيع دين أُضيف من الهاتف حين يرفع الويندوز نسخته القديمة)
-    const debtTomb = (tombs as any).debts || {};
-    const debtMap = new Map<string, any>();
-    [...(cloud?.settings?.customerDebtEntries || []), ...(snap.settings?.customerDebtEntries || [])].forEach((x: any) => { if (x?.id && !debtTomb[String(x.id)]) debtMap.set(String(x.id), x); });
-    const debts = Array.from(debtMap.values()).sort((x: any, y: any) => new Date(y.date || 0).getTime() - new Date(x.date || 0).getTime());
+    const mergeById = (key: string): any[] => {
+      const tomb = (tombs as any)[SETTINGS_MERGE[key]] || {};
+      const m = new Map<string, any>();
+      [...(cloud?.settings?.[key] || []), ...(snap.settings?.[key] || [])].forEach((x: any) => { if (x?.id && !tomb[String(x.id)]) m.set(String(x.id), x); });
+      return Array.from(m.values()).sort((x: any, y: any) => String(y.date || y.createdAt || '').localeCompare(String(x.date || x.createdAt || '')));
+    };
+    const debts = mergeById('customerDebtEntries');
+    const setExtra: Record<string, any[]> = { expenses: mergeById('expenses'), incomes: mergeById('incomes'), supplierTxns: mergeById('supplierTxns') };
 
     // الدفعات: إضافة فقط (دمج بالاتحاد)
     const payMap = new Map<string, any>();
@@ -1676,7 +1683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const shifts = mergeShifts(localShifts, cleanCloudShifts).filter((sh: any) => !shiftTomb[String(sh.id)]);
 
     const trashMerged = mergeTrash(snap.trash, cloud?.trash, conflicts);
-    return { products: prod.merged, customers: cust.merged, invoices: inv.merged, reps: reps.merged, debts, payments, shifts, trash: trashMerged, tombstones: tombs };
+    return { products: prod.merged, customers: cust.merged, invoices: inv.merged, reps: reps.merged, debts, setExtra, payments, shifts, trash: trashMerged, tombstones: tombs };
   };
 
   // تطبيق نتيجة الدمج على الحالة والتخزين المحلي
@@ -1698,6 +1705,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(ownerNow ? { _ownerUid: ownerNow } : {}),
       salesReps: r.reps,
       customerDebtEntries: (r as any).debts,
+      ...(r as any).setExtra,
       invoiceSecret: (takeSettings?.invoiceSecret as string) || prev.invoiceSecret,
       };
     });
@@ -1705,7 +1713,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...stateRef.current,
       products: r.products, customers: r.customers, invoices: r.invoices, payments: r.payments,
       shifts: r.shifts, trash: r.trash, tombstones: r.tombstones,
-      settings: { ...stateRef.current.settings, ...(takeSettings || {}), salesReps: r.reps, customerDebtEntries: (r as any).debts },
+      settings: { ...stateRef.current.settings, ...(takeSettings || {}), salesReps: r.reps, customerDebtEntries: (r as any).debts, ...(r as any).setExtra },
     };
     try {
       localStorage.setItem('cached_pos_products', JSON.stringify(r.products));
@@ -1805,7 +1813,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invoices: result.invoices,
           shifts: storeShifts,
           payments: result.payments,
-          settings: { ...snap.settings, salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts } : {}) },
+          settings: { ...snap.settings, salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts, ...(result as any).setExtra } : {}) },
           trash: result.trash,
           tombstones: result.tombstones,
           offers: [],
@@ -3578,7 +3586,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try { localStorage.setItem('cached_pos_customers', JSON.stringify(updatedCustomers)); } catch {}
     saveStoreToCloud({ customers: updatedCustomers });
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
-    setTombstones(t => ({ ...(t as any), debts: { ...((t as any).debts || {}), [entryId]: nowIso } }) as any);
     updateSettings({ customerDebtEntries: entries.filter(x => x.id !== entryId) });
     logAudit('حذف دين يدوي', `${e.customerName || ''} · ${e.amount} · ${e.receiptNumber}`, getActorLabel());
     return true;
@@ -3665,6 +3672,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { deviceMode: _ignored, ...rest } = newSettings;
       newSettings = rest;
     }
+    // أي عنصر اختفى من هذه القوائم يُسجَّل «محذوفاً» حتى لا يعيده الدمج مع الجهاز الآخر
+    const gone: Record<string, Record<string, string>> = {};
+    Object.keys(SETTINGS_MERGE).forEach(k => {
+      const nu = (newSettings as any)[k]; const old = (stateRef.current.settings as any)?.[k];
+      if (!Array.isArray(nu) || !Array.isArray(old)) return;
+      const keep = new Set(nu.map((x: any) => String(x?.id)));
+      old.forEach((x: any) => { if (x?.id && !keep.has(String(x.id))) (gone[SETTINGS_MERGE[k]] ||= {})[String(x.id)] = new Date().toISOString(); });
+    });
+    if (Object.keys(gone).length) setTombstones(t => { const n: any = { ...(t as any) }; Object.entries(gone).forEach(([sec, ids]) => { n[sec] = { ...(n[sec] || {}), ...ids }; }); return n; });
     setSettings(prev => {
       const u = { ...prev, ...newSettings };
       try {
