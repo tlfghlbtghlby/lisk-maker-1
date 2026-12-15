@@ -310,6 +310,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [waTarget, setWaTarget] = useState<'app' | 'web'>(settings.waTarget === 'web' ? 'web' : 'app');
   const [waAutoOpen, setWaAutoOpen] = useState<boolean>(settings.waAutoOpen !== false);
   const [waAutoPaste, setWaAutoPaste] = useState<boolean>(settings.waAutoPaste !== false);
+  const [waInvoiceFormat, setWaInvoiceFormat] = useState<'simple' | 'a4'>(settings.waInvoiceFormat === 'a4' ? 'a4' : 'simple');
   const [permSupId, setPermSupId] = useState<string | null>(null);
   const [rsvMsgTelegram, setRsvMsgTelegram] = useState<boolean>(settings.rsvMsgTelegram !== false);
   const [rsvMsgWhatsApp, setRsvMsgWhatsApp] = useState<boolean>(settings.rsvMsgWhatsApp !== false);
@@ -531,6 +532,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       setWaTarget(settings.waTarget === 'web' ? 'web' : 'app');
       setWaAutoOpen(settings.waAutoOpen !== false);
       setWaAutoPaste(settings.waAutoPaste !== false);
+      setWaInvoiceFormat(settings.waInvoiceFormat === 'a4' ? 'a4' : 'simple');
       setWaAttachPdf(settings.waAttachPdf !== false);
       setRsvMsgTelegram(settings.rsvMsgTelegram !== false);
       setRsvMsgWhatsApp(settings.rsvMsgWhatsApp !== false);
@@ -661,6 +663,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       waTarget,
       waAutoOpen,
       waAutoPaste,
+      waInvoiceFormat,
       waAttachPdf,
       rsvMsgTelegram,
       rsvMsgWhatsApp,
@@ -2185,6 +2188,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 <input type="checkbox" checked={waAttachPdf} onChange={(e) => setWaAttachPdf(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
                 <span className="text-[11px] text-slate-600 dark:text-slate-300">أرفق ملف PDF (قائمة البيع، أو كشف الحساب عند التسديد) مع الرسالة عند الفتح التلقائي بعد حركة الدين.</span>
               </label>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] text-slate-600 dark:text-slate-300">شكل القائمة المرسلة للزبون:</span>
+                <select value={waInvoiceFormat} onChange={(e) => setWaInvoiceFormat(e.target.value as 'simple' | 'a4')}
+                  className="bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                  <option value="simple">قائمة بسيطة (مواد ومجموع ودين)</option>
+                  <option value="a4">قائمة A4 المطبوعة بتصميمي</option>
+                </select>
+              </div>
               <label className="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" checked={waAutoPaste} onChange={(e) => setWaAutoPaste(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
                 <span className="text-[11px] text-slate-600 dark:text-slate-300">ألصق ملف PDF تلقائياً داخل المحادثة بعد فتحها (ويندوز). لا يُضغط «إرسال» نيابةً عنك.</span>

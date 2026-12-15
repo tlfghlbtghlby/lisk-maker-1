@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { Invoice } from '../types';
+import { sendViaWhatsApp } from '../utils/whatsapp';
 import { 
   X, 
   Printer, 
@@ -601,6 +602,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
           return;
         } catch (shareErr: any) {
           if (shareErr?.name === 'AbortError') { setPdfNotice(null); return; }
+        }
+      }
+
+      // رقم المحل مربوط داخل البرنامج: إرسال مباشر بنفس ملف A4، وإلا نكمل بالطريقة العادية
+      const eWa = (window as any).electronAPI;
+      if (targetPhone && eWa?.waSend && eWa?.waStatus) {
+        const st = await eWa.waStatus().catch(() => null);
+        if (st?.status === 'connected') {
+          const r = await sendViaWhatsApp(targetPhone, shortText, { base64: pdfData.base64, fileName: pdfData.fileName });
+          if (r.ok) { setPdfNotice(r.note); setTimeout(() => setPdfNotice(null), 6000); return; }
         }
       }
 

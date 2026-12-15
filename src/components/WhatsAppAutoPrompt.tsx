@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { InvoicePrintModal } from './InvoicePrintModal';
 import { buildDebtMessage, buildInvoicePdf, buildStatementPdf, DebtEvent, normalizeWaPhone, sendViaWhatsApp } from '../utils/whatsapp';
 
 interface Item { id: number; name: string; phone: string; text: string }
@@ -8,6 +9,7 @@ interface Item { id: number; name: string; phone: string; text: string }
 export const WhatsAppAutoPrompt: React.FC = () => {
   const { customers, settings, invoices, payments } = useApp() as any;
   const [items, setItems] = useState<Item[]>([]);
+  const [a4, setA4] = useState<{ invoice: any; text: string } | null>(null);
 
   useEffect(() => {
     const onEv = (e: Event) => {
@@ -19,6 +21,10 @@ export const WhatsAppAutoPrompt: React.FC = () => {
       const text = buildDebtMessage(c, ev, settings.storeName || '', settings.currency || 'د.ع');
       const opts = { target: settings.waTarget as 'app' | 'web' | undefined, autoPaste: settings.waAutoPaste !== false };
       if (settings.waAutoOpen !== false) {
+        if (settings.waAttachPdf !== false && settings.waInvoiceFormat === 'a4' && ev.kind === 'invoice' && ev.invoice) {
+          setA4({ invoice: { ...ev.invoice, customerPhone: phone }, text });
+          return;
+        }
         // يفتح محادثة الزبون مباشرة بالرسالة جاهزة (وكشف الحساب PDF إن فُعّل)
         (async () => {
           try {
@@ -40,11 +46,14 @@ export const WhatsAppAutoPrompt: React.FC = () => {
     };
     window.addEventListener('wa-debt', onEv);
     return () => window.removeEventListener('wa-debt', onEv);
-  }, [customers, settings.storeName, settings.currency, settings.waTarget, settings.waAutoOpen, settings.waAutoPaste, settings.waAttachPdf, (settings as any).customerDebtEntries, invoices, payments]);
+  }, [customers, settings.storeName, settings.currency, settings.waTarget, settings.waAutoOpen, settings.waAutoPaste, settings.waAttachPdf, settings.waInvoiceFormat, (settings as any).customerDebtEntries, invoices, payments]);
 
-  if (items.length === 0) return null;
+  const a4Modal = a4 ? <InvoicePrintModal invoice={a4.invoice} autoWhatsApp whatsappText={a4.text} onClose={() => setA4(null)} /> : null;
+  if (items.length === 0) return a4Modal;
   const drop = (id: number) => setItems((p) => p.filter((i) => i.id !== id));
   return (
+    <>
+    {a4Modal}
     <div className="fixed bottom-4 left-4 z-[90] flex flex-col gap-2 w-72" data-testid="wa-prompts">
       {items.map((i) => (
         <div key={i.id} className="rounded-xl border border-emerald-400 bg-white shadow-xl p-3 text-xs">
@@ -57,6 +66,7 @@ export const WhatsAppAutoPrompt: React.FC = () => {
         </div>
       ))}
     </div>
+    </>
   );
 };
 
