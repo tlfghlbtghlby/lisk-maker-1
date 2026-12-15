@@ -3439,6 +3439,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canReturnInvoice' as const, label: 'استعادة الفواتير وإرجاع المواد للمخزن', desc: 'إرجاع القوائم (محظور افتراضياً للموظف)' },
                   { key: 'canEditInvoice' as const, label: 'تعديل القوائم', desc: 'تعديل مواد وكميات وأسعار القوائم المحفوظة (محظور افتراضياً للموظف)' },
                   { key: 'canDeleteInvoice' as const, label: 'حذف القوائم نهائياً', desc: 'حذف سجلات الفواتير (محظور افتراضياً للموظف)' },
+                  { key: 'canDeleteProduct' as const, label: 'حذف مادة من المخزن', desc: 'حذف صنف نهائياً من قائمة المواد (محظور افتراضياً للموظف)' },
                   { key: 'canViewCustomers' as const, label: 'الدخول لسجل الزبائن وحسابات الديون', desc: 'رؤية كشوفات الديون (محظور افتراضياً)' },
                   { key: 'canViewReports' as const, label: 'الدخول لسجل الأرباح والتقارير المالية', desc: 'أرباح المتجر ورأس المال (محظور افتراضياً)' },
                   { key: 'canAccessShifts' as const, label: 'الدخول لسجل وتبويب الشفتات', desc: 'معاينة شفتات العمل ومبيعاتها وقوائمها' },
@@ -3512,6 +3513,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canManageShifts' as const, label: 'بدء وإنهاء الشفتات', desc: 'تشغيل مؤقت الشفت وإنهائه' },
                   { key: 'canConfigureShifts' as const, label: 'إعداد قوالب الشفتات', desc: 'إضافة وتعديل الشفتات المعدّة مسبقاً ورموزها' },
                   { key: 'canDeleteInvoice' as const, label: 'حذف القوائم نهائياً', desc: 'حذف سجلات الفواتير نهائياً' },
+                  { key: 'canDeleteProduct' as const, label: 'حذف مادة من المخزن', desc: 'حذف صنف نهائياً من قائمة المواد (محظور افتراضياً للمشرف)' },
                   { key: 'canViewReports' as const, label: 'الدخول لسجل الأرباح والتقارير المالية', desc: 'أرباح المتجر ورأس المال' },
                   { key: 'canAccessSettings' as const, label: 'الدخول لشاشة الإعدادات العامة', desc: 'إعدادات النظام والنسخ الاحتياطي' },
                 ].map((item) => (

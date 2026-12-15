@@ -55,9 +55,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     deleteProduct, 
     updateProduct,
     adjustStock, 
-    formatMoney, 
-    settings, 
-    sessionRole,
+    formatMoney,
+    settings,
     hasPermission,
     duplicateGroups,
     isDuplicatesModalOpen,
@@ -884,11 +883,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           {canUseImages && (
                             <ProductImageButton has={imageIds.has(prod.id)} onOpen={() => setImageProduct(prod)} />
                           )}
-                          {sessionRole === 'admin' && (
+                          {hasPermission('canDeleteProduct') && (
                             <button
                               onClick={() => handleDelete(prod)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                              title="حذف المادة من المخزن (خاص بالأدمن)"
+                              title="حذف المادة من المخزن"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

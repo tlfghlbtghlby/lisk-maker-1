@@ -1042,6 +1042,8 @@ export interface RolePermissions {
   canViewEmployeeReports?: boolean;
   /** إنهاء جلسات الأجهزة الأخرى عن بُعد (افتراضي: للأدمن فقط) */
   canEndRemoteSessions?: boolean;
+  /** حذف مادة نهائياً من المخزن (افتراضي: للأدمن فقط) */
+  canDeleteProduct?: boolean;
 }
 
 export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
@@ -1066,6 +1068,7 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: RolePermissions = {
   canAdjustStock: true,
   canEndRemoteSessions: false,
   canViewEmployeeReports: false,
+  canDeleteProduct: false,
 };
 
 export const DEFAULT_SUPERVISOR_PERMISSIONS: RolePermissions = {
@@ -1090,6 +1093,7 @@ export const DEFAULT_SUPERVISOR_PERMISSIONS: RolePermissions = {
   canAdjustStock: true,
   canEndRemoteSessions: false,
   canViewEmployeeReports: false,
+  canDeleteProduct: false,
 };
 
 export const DEFAULT_ADMIN_PERMISSIONS: RolePermissions = {
@@ -1114,6 +1118,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: RolePermissions = {
   canAdjustStock: true,
   canEndRemoteSessions: true,
   canViewEmployeeReports: true,
+  canDeleteProduct: true,
 };
 
 // ---------- الموردون ومندوبو الشركات ----------

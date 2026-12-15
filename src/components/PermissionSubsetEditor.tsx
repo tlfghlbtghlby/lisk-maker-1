@@ -9,6 +9,7 @@ const LABELS: { key: keyof RolePermissions; label: string }[] = [
   { key: 'canReturnInvoice', label: 'استرجاع المواد' },
   { key: 'canEditInvoice', label: 'تعديل القوائم' },
   { key: 'canDeleteInvoice', label: 'حذف القوائم' },
+  { key: 'canDeleteProduct', label: 'حذف مادة من المخزن' },
   { key: 'canViewCustomers', label: 'الديون والعملاء' },
   { key: 'canViewReports', label: 'التقارير والأرباح' },
   { key: 'canViewCostPrice', label: 'سعر التكلفة والشراء' },
