@@ -1968,6 +1968,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           {sec('sales') && (
           <div className="bg-slate-50 dark:bg-[#070e1b] border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-2">
             <h4 className="text-xs font-black text-slate-900 dark:text-white mb-1">خيارات الأسعار والقوائم والبيع السريع</h4>
+            {(priceTypeOn('wholesale') || priceTypeOn('special')) && (
+            <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">تفعيل بيع الجملة</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">المفتاح الرئيسي لإظهار أسعار الجملة في المخزن ونقطة البيع وروابط فاحص الأسعار (نفس زر «سعر بيع الجملة» في الأعلى)</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableWholesale}
+                onChange={(e) => setEnableWholesale(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+              />
+            </label>
+            )}
             {priceTypeOn('superWholesale') && (
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
               <div>
