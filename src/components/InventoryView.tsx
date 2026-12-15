@@ -816,7 +816,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 </div>
                               );
                             }
-                            const ppd = (prod.piecesPerDozen || 0) > 1 ? prod.piecesPerDozen : 0;
+                            const ppd: number = (prod.piecesPerDozen || 0) > 1 ? (prod.piecesPerDozen as number) : 0;
                             if (ppc > 1 || ppd > 0) {
                               const cc = ppc > 1 ? breakdown.cartons : 0;
                               const rem = ppc > 1 ? breakdown.remainingPieces : Math.round(prod.stock);
