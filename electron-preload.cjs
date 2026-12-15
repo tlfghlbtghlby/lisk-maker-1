@@ -46,6 +46,12 @@ const electronAPI = {
   // إرسال ملف PDF عبر واتساب (نسخ للحافظة + فتح المحادثة)
   whatsappSendPdf: (options) => ipcRenderer.invoke('whatsapp-send-pdf', options),
   whatsappOpenChat: (options) => ipcRenderer.invoke('whatsapp-open-chat', options),
+  // ربط واتساب داخل البرنامج
+  waStatus: () => ipcRenderer.invoke('wa-status'),
+  waStart: () => ipcRenderer.invoke('wa-start'),
+  waUnlink: () => ipcRenderer.invoke('wa-unlink'),
+  waSend: (options) => ipcRenderer.invoke('wa-send', options),
+  onWaStatus: (cb) => { const h = (_e, st) => cb(st); ipcRenderer.on('wa-status', h); return () => ipcRenderer.removeListener('wa-status', h); },
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   printToPdf: (options) => ipcRenderer.invoke('print-to-pdf', options),
 

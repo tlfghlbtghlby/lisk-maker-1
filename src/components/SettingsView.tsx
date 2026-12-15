@@ -16,6 +16,7 @@ import {
   StoreSettings,
 } from '../types';
 import TelegramSettingsCard from './TelegramSettingsCard';
+import WhatsAppLinkCard from './WhatsAppLinkCard';
 import { changeAccountPassword, getActiveLocalSession } from '../supabase';
 import { 
   Settings, 
@@ -2174,6 +2175,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 <input type="checkbox" checked={waAutoPaste} onChange={(e) => setWaAutoPaste(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
                 <span className="text-[11px] text-slate-600 dark:text-slate-300">ألصق ملف PDF تلقائياً داخل المحادثة بعد فتحها (ويندوز). لا يُضغط «إرسال» نيابةً عنك.</span>
               </label>
+              <WhatsAppLinkCard />
             </div>
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
               <div>

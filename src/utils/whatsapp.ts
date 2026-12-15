@@ -158,6 +158,15 @@ export async function sendViaWhatsApp(phoneRaw: string, text: string, pdf?: { ba
   if (!phone) return { ok: false, note: 'لا يوجد رقم واتساب للزبون' };
   const e = (window as any).electronAPI;
   try {
+    // إن كان رقم المحل مربوطاً داخل البرنامج: إرسال مباشر، وعند أي فشل نرجع للطريقة العادية فلا تضيع الرسالة
+    if (e?.waSend && e?.waStatus) {
+      const st = await e.waStatus().catch(() => null);
+      if (st?.status === 'connected') {
+        const r = await e.waSend({ phone, text, base64: pdf?.base64, fileName: pdf?.fileName });
+        if (r?.success) return { ok: true, note: pdf ? 'أُرسلت الرسالة وملف PDF مباشرة' : 'أُرسلت الرسالة مباشرة' };
+        if (r?.error === 'no-whatsapp') return { ok: false, note: 'هذا الرقم ليس عليه واتساب' };
+      }
+    }
     if (pdf && e?.whatsappSendPdf) {
       const r = await e.whatsappSendPdf({ base64: pdf.base64, fileName: pdf.fileName, phone, text, target: opts.target, autoPaste: opts.autoPaste });
       if (r?.success) return { ok: true, note: r.pasted ? 'فُتحت المحادثة وأُلصق ملف PDF جاهزاً: راجع واضغط «إرسال»' : r.copied ? 'فُتحت محادثة واتساب والنص جاهز، وملف PDF منسوخ: اضغط Ctrl+V في المحادثة ثم إرسال' : 'فُتحت محادثة واتساب؛ أرفق ملف PDF من المجلد المفتوح ثم أرسل' };

@@ -4,6 +4,7 @@ import { createLanScanner, createPriceHost, sendCached } from './electron-lan.js
 import { loadOrCreateCert } from './electron-cert.js';
 import https from 'https';
 import { createDomainManager } from './electron-domain.js';
+import { createWhatsAppService } from './electron-whatsapp.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -425,6 +426,21 @@ ipcMain.handle('whatsapp-open-chat', async (event, { phone, text, target } = {})
   }
 });
 
+
+// ===== ربط واتساب داخل البرنامج (إرسال مباشر بدون فتح المحادثة) =====
+let waService = null;
+function getWa() {
+  if (!waService) {
+    waService = createWhatsAppService({ dir: path.join(app.getPath('userData'), 'wa-session') });
+    waService.onChange((st) => { BrowserWindow.getAllWindows().forEach((w) => { try { w.webContents.send('wa-status', st); } catch (e) { /* تجاهل */ } }); });
+  }
+  return waService;
+}
+ipcMain.handle('wa-status', () => getWa().getStatus());
+ipcMain.handle('wa-start', async () => { await getWa().start(); return getWa().getStatus(); });
+ipcMain.handle('wa-unlink', async () => { await getWa().unlink(); return getWa().getStatus(); });
+ipcMain.handle('wa-send', (event, opts = {}) => getWa().send(opts));
+
 // بعد alert/confirm الأصلية في ويندوز تفقد النافذة تركيز لوحة المفاتيح فلا تقبل حقول الإدخال الكتابة حتى إعادة التشغيل
 ipcMain.on('refocus-window', (event) => {
   try {
@@ -670,6 +686,7 @@ if (!gotSingleLock) {
   });
 
   app.whenReady().then(() => {
+    try { if (getWa().hasSession()) getWa().start(); } catch (e) { /* تجاهل */ }
     initCachePath();
     startLocalServer();
     startApp();
