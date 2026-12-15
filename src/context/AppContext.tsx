@@ -3672,7 +3672,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return unapplied.length;
   };
 
-  const updateSettings = (newSettings: Partial<StoreSettings>) => {
+  const updateSettings = (newSettingsIn: Partial<StoreSettings>) => {
+    const { enableWholesale: wsLocal, ...newSettings } = newSettingsIn as any;
+    if (wsLocal !== undefined) {
+      setLocalWs(!!wsLocal);
+      try { localStorage.setItem('mufakir_ws_local', wsLocal ? '1' : '0'); } catch {}
+      if (Object.keys(newSettings).length === 0) return;
+    }
     // أي عنصر اختفى من هذه القوائم يُسجَّل «محذوفاً» حتى لا يعيده الدمج مع الجهاز الآخر
     const gone: Record<string, Record<string, string>> = {};
     Object.keys(SETTINGS_MERGE).forEach(k => {
@@ -4497,9 +4503,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
+  // مفتاح بيع الجملة خاص بهذا الجهاز فقط: يُحفظ هنا ولا يُرفع لحساب المحل ولا يغيّر الأجهزة الأخرى
+  const [localWs, setLocalWs] = useState<boolean | null>(() => { try { const v = localStorage.getItem('mufakir_ws_local'); return v === '1' ? true : v === '0' ? false : null; } catch { return null; } });
   const exposedSettings = useMemo<StoreSettings>(
-    () => settings,
-    [settings]
+    () => (localWs === null ? settings : { ...settings, enableWholesale: localWs }),
+    [settings, localWs]
   );
 
   return (

@@ -324,7 +324,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [enableUsdPricing, setEnableUsdPricing] = useState<boolean>(settings.enableUsdPricing === true);
   const [usdRateInput, setUsdRateInput] = useState<string>(String(settings.usdRate || 1500));
   const [trackExpiryBatches, setTrackExpiryBatches] = useState<boolean>(settings.trackExpiryBatches !== false);
-  const [posProductSort, setPosProductSort] = useState<string>(settings.posProductSort || 'newest');
+  const [posProductSort, setPosProductSort] = useState<string>(() => { try { return localStorage.getItem('pos_product_sort') || settings.posProductSort || 'newest'; } catch { return settings.posProductSort || 'newest'; } });
   const [expiryWarnDaysInput, setExpiryWarnDaysInput] = useState<string>(String(settings.expiryWarnDays || 30));
   const [globalBarcodeCapture, setGlobalBarcodeCapture] = useState<boolean>(settings.globalBarcodeCapture !== false);
   const [autoDebtReminder, setAutoDebtReminder] = useState<boolean>(settings.autoDebtReminder === true);
@@ -639,6 +639,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       if (enableUsdPricing && newRate !== (settings.usdRate || 1500)) applyUsdRate(newRate);
     }
 
+    try { localStorage.setItem('pos_product_sort', posProductSort); window.dispatchEvent(new Event('pos-sort-change')); } catch { /* ignore */ }
     updateSettings({
       storeName: storeName.trim(),
       ownerName: ownerName.trim(),
@@ -676,7 +677,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       enableUsdPricing,
       usdRate: parseFloat(usdRateInput) > 0 ? parseFloat(usdRateInput) : (settings.usdRate || 1500),
       trackExpiryBatches,
-      posProductSort,
       expiryWarnDays: Math.min(365, Math.max(1, Math.floor(parseFloat(expiryWarnDaysInput) || 30))),
       globalBarcodeCapture,
       backgroundBarcodeCapture,

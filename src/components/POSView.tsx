@@ -626,7 +626,10 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     try { const a = JSON.parse(localStorage.getItem('pos_product_order') || 'null'); return Array.isArray(a) ? a : []; } catch { return []; }
   });
   const [prodEdit, setProdEdit] = useState(false);
-  const sortMode: string = settings.posProductSort || 'newest';
+  // طريقة ترتيب المواد في شاشة البيع: لهذا الجهاز فقط ولا تُرفع للحساب
+  const [sortMode, setSortModeRaw] = useState<string>(() => { try { return localStorage.getItem('pos_product_sort') || (settings as any).posProductSort || 'newest'; } catch { return 'newest'; } });
+  const setSortMode = (v: string) => { setSortModeRaw(v); try { localStorage.setItem('pos_product_sort', v); window.dispatchEvent(new Event('pos-sort-change')); } catch {} };
+  useEffect(() => { const f = () => { try { const v = localStorage.getItem('pos_product_sort'); if (v) setSortModeRaw(v); } catch {} }; window.addEventListener('pos-sort-change', f); return () => window.removeEventListener('pos-sort-change', f); }, []);
   const sortedAll = useMemo(() => {
     const idx = new Map<string, number>();
     products.forEach((p, i) => { if (p && p.id && !idx.has(p.id)) idx.set(p.id, i); });
@@ -669,7 +672,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       ids.splice(fi, 1);
       ids.splice(ti, 0, from);
       saveProdOrder(ids);
-      if (sortMode !== 'custom') updateSettings({ posProductSort: 'custom' } as any);
+      if (sortMode !== 'custom') setSortMode('custom');
     },
     ...(prodEdit ? { style: { outline: pDragOver === prod.id ? '2px solid #10b981' : '2px dashed #f59e0b', outlineOffset: 1, cursor: 'grab' } as React.CSSProperties } : {}),
   });
@@ -2651,7 +2654,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     <span className="hidden sm:inline">{prodEdit ? 'تم الترتيب' : 'ترتيب المواد'}</span>
                   </button>
                   {prodEdit && (
-                    <button type="button" data-testid="prod-arrange-reset" onClick={() => { saveProdOrder([]); updateSettings({ posProductSort: 'newest' } as any); }} className="px-2 py-1.5 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-800 cursor-pointer" title="إرجاع الترتيب التلقائي (الأحدث أولاً)">إرجاع</button>
+                    <button type="button" data-testid="prod-arrange-reset" onClick={() => { saveProdOrder([]); setSortMode('newest'); }} className="px-2 py-1.5 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-800 cursor-pointer" title="إرجاع الترتيب التلقائي (الأحدث أولاً)">إرجاع</button>
                   )}
                 </div>
 
