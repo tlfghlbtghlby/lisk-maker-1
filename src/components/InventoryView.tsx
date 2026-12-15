@@ -7,6 +7,7 @@ import { matchAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
 import { AiScanModal } from './AiScanModal';
 import { Sparkles as SparklesIcon } from 'lucide-react';
+import { tiersOf, splitStock, joinStock } from '../utils/stockTiers';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
@@ -816,22 +817,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 </div>
                               );
                             }
-                            const ppd: number = (prod.piecesPerDozen || 0) > 1 ? (prod.piecesPerDozen as number) : 0;
-                            if (ppc > 1 || ppd > 0) {
-                              const cc = ppc > 1 ? breakdown.cartons : 0;
-                              const rem = ppc > 1 ? breakdown.remainingPieces : Math.round(prod.stock);
-                              const dd = ppd ? Math.floor(rem / ppd) : 0;
-                              const pp = rem - dd * ppd;
+                            const tiers = tiersOf(prod as any);
+                            if (tiers.length > 0) {
+                              const sp = splitStock(prod.stock, tiers);
                               const cell = (label: string, id: string, val: number, set: (v: number) => number) => (
-                                <label className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">{label}
+                                <label key={id} className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">{label}
                                   <InlineCell testId={id} value={val} min={0} step="1" onCommit={(v) => setStockTo(prod.id, set(Math.floor(Number(v))))} className={`w-full min-w-[3rem] ${tone}`} />
                                 </label>
                               );
                               return (
                                 <div className="flex items-center justify-center gap-2 min-w-[170px] w-full flex-nowrap" data-testid="inl-stock-box">
-                                  {ppc > 1 && cell('كرتون', 'inl-cartons', cc, (v) => v * ppc + dd * ppd + pp)}
-                                  {ppd > 0 && cell(prod.dozenLabel || 'درزن', 'inl-dozens', dd, (v) => cc * ppc + v * ppd + pp)}
-                                  {cell('قطع', 'inl-pieces', pp, (v) => cc * ppc + dd * ppd + v)}
+                                  {tiers.map((t, i) => cell(t.label, i === 0 && t.label === 'كرتون' ? 'inl-cartons' : 'inl-tier-' + i, sp.counts[i], (v) => joinStock(sp.counts.map((x, j) => (j === i ? v : x)), sp.pieces, tiers)))}
+                                  {cell('قطع', 'inl-pieces', sp.pieces, (v) => joinStock(sp.counts, v, tiers))}
                                 </div>
                               );
                             }

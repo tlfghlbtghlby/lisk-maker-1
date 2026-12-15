@@ -1,3 +1,4 @@
+import { tiersOf, splitStock, joinStock } from '../utils/stockTiers';
 import React, { useState, useEffect, useMemo } from 'react';
 import { isAndroidApp } from '../utils/androidOnly';
 import { shiftDate, daysUntil, reconcileBatches, addBatch, ShelfUnit } from '../utils/expiry';
@@ -125,6 +126,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [dozenOn, setDozenOn] = useState(false);
   const [dozenLabel, setDozenLabel] = useState('درزن');
   const [piecesPerDozen, setPiecesPerDozen] = useState<number | ''>(12);
+  const [dozen2On, setDozen2On] = useState(false);
+  const [dozen2Label, setDozen2Label] = useState('علبة');
+  const [piecesPerDozen2, setPiecesPerDozen2] = useState<number | ''>(6);
   const [isWeighted, setIsWeighted] = useState(false);
   const [notes, setNotes] = useState('');
   const [trackSerials, setTrackSerials] = useState(false);
@@ -334,6 +338,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setPiecesPerCarton(ppc);
       setDozenOn((productToEdit.piecesPerDozen || 0) > 1);
       setDozenLabel((productToEdit.dozenLabel || '').trim() || 'درزن');
+      setDozen2On((productToEdit.piecesPerDozen2 || 0) > 1);
+      setDozen2Label((productToEdit.dozenLabel2 || '').trim() || 'علبة');
+      setPiecesPerDozen2((productToEdit.piecesPerDozen2 || 0) > 1 ? productToEdit.piecesPerDozen2! : 6);
       setScanUnit(productToEdit.scanUnit || 'piece');
       setClickUnit(productToEdit.clickUnit || productToEdit.scanUnit || 'piece');
       setScanAsPieces(productToEdit.scanAsPieces === true);
@@ -687,6 +694,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       clickAsPieces: clickAsPieces && clickUnit !== 'piece' ? true : undefined,
       dozenLabel: dozenOn && !isWeighted && dozenLabel.trim() && dozenLabel.trim() !== 'درزن' ? dozenLabel.trim() : undefined,
       piecesPerDozen: dozenOn && !isWeighted && typeof piecesPerDozen === 'number' && piecesPerDozen > 1 ? piecesPerDozen : 0,
+      dozenLabel2: dozenOn && dozen2On && !isWeighted && dozen2Label.trim() && dozen2Label.trim() !== 'علبة' ? dozen2Label.trim() : undefined,
+      piecesPerDozen2: dozenOn && dozen2On && !isWeighted && typeof piecesPerDozen2 === 'number' && piecesPerDozen2 > 1 ? piecesPerDozen2 : 0,
       isWeighted,
       notes: notes.trim(),
       trackSerials: trackSerials && !isWeighted ? true : undefined,
@@ -1177,6 +1186,23 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">الافتراضي 12 ويمكن تغييره. أزل العلامة لإبقاء فئتين فقط (قطعة وكرتون).</span>
                   </div>
                 )}
+                {dozenOn && (
+                  <div className="border-t border-slate-200 dark:border-slate-700 pt-2 space-y-2">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-200">
+                      <input type="checkbox" data-testid="dozen2-on" checked={dozen2On} onChange={(e) => setDozen2On(e.target.checked)} className="w-4 h-4 accent-emerald-600" />
+                      <span>تفعيل فئة وسطية رابعة ({dozen2Label.trim() || 'علبة'})</span>
+                    </label>
+                    {dozen2On && (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">اسم الفئة:</span>
+                        <input type="text" list="dozen-label-options" value={dozen2Label} onChange={(e) => setDozen2Label(e.target.value)} maxLength={20} placeholder="علبة" className="w-24 bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none" />
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">عدد القطع في {dozen2Label.trim() || 'العلبة'}:</span>
+                        <input type="number" min="2" data-testid="dozen2-size" value={piecesPerDozen2} onChange={(e) => setPiecesPerDozen2(e.target.value === '' ? '' : Math.max(2, parseInt(e.target.value) || 2))} className="w-24 bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none" />
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">تُستعمل حالياً في إدخال الرصيد والجرد.</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1591,9 +1617,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   )}
                 </label>
                 {(() => {
-                  const ppd = dozenOn && typeof piecesPerDozen === 'number' && piecesPerDozen > 1 ? piecesPerDozen : 0;
+                  const tiers = tiersOf({ piecesPerCarton: numPieces, piecesPerDozen: dozenOn && typeof piecesPerDozen === 'number' ? piecesPerDozen : 0, dozenLabel, piecesPerDozen2: dozenOn && dozen2On && typeof piecesPerDozen2 === 'number' ? piecesPerDozen2 : 0, dozenLabel2: dozen2Label });
                   const inputCls = 'w-full bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 font-bold';
-                  if (isWeighted || (numPieces <= 1 && !ppd)) {
+                  if (isWeighted || tiers.length === 0) {
                     return (
                       <input
                         type="number"
@@ -1607,25 +1633,19 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                       />
                     );
                   }
-                  // رصيد بالكراتين والفئة الوسطية والقطع: مجموعها يُحفظ بالقطع
-                  const total = Math.max(0, Math.round(numStock));
-                  const c = numPieces > 1 ? Math.floor(total / numPieces) : 0;
-                  const rem = total - c * numPieces;
-                  const d = ppd ? Math.floor(rem / ppd) : 0;
-                  const pc = rem - d * ppd;
-                  const upd = (nc: number, nd: number, np: number) => setStock(Math.max(0, nc * (numPieces > 1 ? numPieces : 0) + nd * ppd + np));
+                  // رصيد بكل فئة (كرتون، وسطية، قطع): مجموعها يُحفظ بالقطع
+                  const sp = splitStock(numStock, tiers);
                   const num = (v: string) => Math.max(0, Math.floor(parseFloat(v) || 0));
                   const box = (label: string, val: number, on: (v: number) => void, testId: string) => (
-                    <label className="flex-1 min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                    <label key={testId} className="flex-1 min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 dark:text-slate-400">
                       {label}
                       <input type="number" min={0} step={1} data-testid={testId} value={val || ''} placeholder="0" onChange={(e) => on(num(e.target.value))} className={inputCls} />
                     </label>
                   );
                   return (
                     <div className="flex gap-2" data-testid="stock-parts">
-                      {numPieces > 1 && box('كرتون', c, (v) => upd(v, d, pc), 'stock-cartons')}
-                      {ppd > 0 && box(dozenLabel.trim() || 'درزن', d, (v) => upd(c, v, pc), 'stock-dozens')}
-                      {box(unit || 'قطعة', pc, (v) => upd(c, d, v), 'stock-pieces')}
+                      {tiers.map((t, i) => box(t.label, sp.counts[i], (v) => setStock(joinStock(sp.counts.map((x, j) => (j === i ? v : x)), sp.pieces, tiers)), 'stock-tier-' + i))}
+                      {box(unit || 'قطعة', sp.pieces, (v) => setStock(joinStock(sp.counts, v, tiers)), 'stock-pieces')}
                     </div>
                   );
                 })()}
