@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, screen, powerMonitor } from 'electron';
 import { createBackgroundScanner, createScanOverlay } from './electron-scanner.js';
 import { createLanScanner, createPriceHost, sendCached } from './electron-lan.js';
 import { loadOrCreateCert } from './electron-cert.js';
@@ -687,6 +687,7 @@ if (!gotSingleLock) {
 
   app.whenReady().then(() => {
     try { if (getWa().hasSession()) getWa().start(); } catch (e) { /* تجاهل */ }
+    try { ['resume', 'unlock-screen'].forEach((ev) => powerMonitor.on(ev, () => { try { getWa().nudge(); } catch (e) { /* تجاهل */ } })); } catch (e) { /* تجاهل */ }
     initCachePath();
     startLocalServer();
     startApp();

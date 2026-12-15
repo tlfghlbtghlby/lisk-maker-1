@@ -12,6 +12,9 @@ export function createWhatsAppService({ dir }) {
   let state = { status: 'off', qr: null, phone: null, error: null }; // off | starting | qr | connected
   let wantRun = false;
   let retry = 0;
+  let timer = null;
+  const logFile = path.join(path.dirname(dir), 'wa-log.txt');
+  const log = (m) => { try { fs.appendFileSync(logFile, new Date().toISOString() + ' ' + m + '\n'); } catch (e) { /* تجاهل */ } };
   const listeners = new Set();
 
   const emit = () => { const s = getStatus(); listeners.forEach((f) => { try { f(s); } catch (e) { /* تجاهل */ } }); };
@@ -47,25 +50,48 @@ export function createWhatsAppService({ dir }) {
           if (code === lib.DisconnectReason.loggedOut) {
             clearSession();
             set({ status: 'off', qr: null, phone: null, error: 'تم فصل الرقم من الهاتف' });
-          } else if (wantRun && retry < 8) {
-            retry++;
-            set({ status: 'starting', qr: null });
-            setTimeout(() => { if (wantRun && !sock) start(); }, Math.min(30000, 2000 * retry));
+          } else if (code === lib.DisconnectReason.connectionReplaced) {
+            wantRun = false;
+            log('close code=' + code + ' (replaced)');
+            set({ status: 'off', qr: null, error: 'فُتح هذا الرقم في مكان آخر. اضغط «ربط رقم واتساب» لإعادته هنا. (رمز ' + code + ')' });
+          } else if (wantRun) {
+            log('close code=' + code + ' retry=' + (retry + 1));
+            set({ status: 'starting', qr: null, error: 'جارٍ إعادة الاتصال... (رمز ' + (code || '؟') + ')' });
+            schedule();
           } else {
-            set({ status: 'off', qr: null, error: 'انقطع الاتصال' });
+            set({ status: 'off', qr: null, error: 'انقطع الاتصال (رمز ' + (code || '؟') + ')' });
           }
         }
       });
     } catch (e) {
       sock = null;
-      set({ status: 'off', error: 'تعذّر تشغيل الربط' });
+      log('start failed: ' + (e && e.message));
+      if (wantRun) { set({ status: 'starting', error: 'جارٍ إعادة الاتصال... (' + String((e && e.message) || 'خطأ').slice(0, 60) + ')' }); schedule(); }
+      else set({ status: 'off', error: 'تعذّر تشغيل الربط: ' + String((e && e.message) || 'خطأ').slice(0, 60) });
     }
   }
+
+  // إعادة محاولة بلا حد: الفاصل يتزايد حتى 30 ثانية ثم يثبت
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    retry++;
+    timer = setTimeout(() => { timer = null; if (wantRun && !sock) start(); }, Math.min(30000, 2000 * retry));
+  }
+  // يُستدعى عند رجوع الجهاز من النوم أو الشبكة: يعيد الاتصال فوراً إن كانت الجلسة محفوظة
+  function nudge() {
+    if (!wantRun || sock || !hasSession()) return;
+    if (timer) { clearTimeout(timer); timer = null; }
+    retry = 0;
+    start();
+  }
+  const watchdog = setInterval(nudge, 60000);
+  if (watchdog.unref) watchdog.unref();
 
   function clearSession() { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* تجاهل */ } }
 
   async function unlink() {
     wantRun = false;
+    if (timer) { clearTimeout(timer); timer = null; }
     const s = sock; sock = null;
     try { if (s) await s.logout(); } catch (e) { /* قد يكون مفصولاً أصلاً */ }
     try { if (s) s.end(undefined); } catch (e) { /* تجاهل */ }
@@ -77,6 +103,10 @@ export function createWhatsAppService({ dir }) {
 
   // يرسل نصاً، ومعه ملف PDF إن وُجد. يرجع { success, error }
   async function send({ phone, text, base64, fileName }) {
+    if ((!sock || state.status !== 'connected') && hasSession()) {
+      nudge();
+      for (let i = 0; i < 16 && state.status !== 'connected'; i++) await new Promise((r) => setTimeout(r, 500));
+    }
     if (!sock || state.status !== 'connected') return { success: false, error: 'not-connected' };
     const num = String(phone || '').replace(/[^0-9]/g, '');
     if (num.length < 8) return { success: false, error: 'bad-number' };
@@ -97,5 +127,5 @@ export function createWhatsAppService({ dir }) {
     }
   }
 
-  return { start, unlink, send, getStatus, hasSession, onChange: (f) => { listeners.add(f); return () => listeners.delete(f); } };
+  return { start, unlink, nudge, send, getStatus, hasSession, onChange: (f) => { listeners.add(f); return () => listeners.delete(f); } };
 }
