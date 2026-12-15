@@ -5,6 +5,7 @@ import PrintTotalsOrderSetting from './PrintTotalsOrderSetting';
 import { defaultTotalsLayout } from '../utils/invoiceTotalsLayout';
 
 const BLOCKS: [string, string][] = [['header', 'الترويسة'], ['logo', 'الشعار'], ['title', 'اسم المحل'], ['subtitle', 'سطر الإدارة'], ['info', 'شريط المعلومات'], ['i-number', 'رقم القائمة'], ['i-date', 'التاريخ'], ['i-customer', 'اسم الزبون'], ['i-rep', 'المندوب'], ['table', 'جدول المواد'], ['notes', 'الملاحظات'], ['totals', 'المجاميع (الدين والرصيد والخصم والنقاط)'], ['sign', 'التواقيع']];
+const COLS: [string, string][] = [['no', 'ت'], ['name', 'اسم المادة'], ['notes', 'الملاحظات'], ['qty', 'العدد'], ['packing', 'تعبئة الكارتون'], ['price', 'السعر'], ['discount', 'الخصم'], ['gift', 'هدية'], ['piece', 'سعر القطعة'], ['amount', 'المبلغ']];
 const FONTS: [string, string][] = [['', 'الافتراضي'], ['Tahoma, sans-serif', 'Tahoma'], ['Arial, sans-serif', 'Arial'], ["'Times New Roman', serif", 'Times New Roman'], ["'Courier New', monospace", 'Courier New'], ["'Cairo', Tahoma, sans-serif", 'Cairo'], ["'Tajawal', Tahoma, sans-serif", 'Tajawal']];
 
 /** يصغّر الصورة المختارة ويحوّلها إلى نص مضغوط يُحفظ مع الإعدادات */
@@ -40,9 +41,18 @@ export const InvoiceDesignEditor: React.FC<{ onClose: () => void }> = ({ onClose
           <button type="button" className="flex-1 py-1.5 rounded-lg bg-slate-200 font-bold cursor-pointer" onClick={onClose}>إلغاء</button>
         </div>
         <div className="space-y-1.5 border-t pt-2">
-          <div className="font-black">القسم المحدد: {sel ? BLOCKS.find((x) => x[0] === sel)?.[1] : 'لم يُحدَّد'}</div>
+          <div className="font-black">{sel?.startsWith('col:') ? 'العمود المحدد: ' + (COLS.find((x) => 'col:' + x[0] === sel)?.[1] || '') : 'القسم المحدد: ' + (sel ? BLOCKS.find((x) => x[0] === sel)?.[1] : 'لم يُحدَّد')}</div>
+          {sel?.startsWith('col:') && (() => { const id = sel.slice(4); return (<>
+            <label className="block">اسم العمود<input className={inp} value={dz.cols?.[id] ?? ''} placeholder={COLS.find((x) => x[0] === id)?.[1]} onChange={(e) => setDz({ ...dz, cols: { ...(dz.cols || {}), [id]: e.target.value } })} /></label>
+            <label className="block">عرض العمود (% من الجدول)<input type="number" min={3} max={80} className={inp} value={dz.colWidth?.[id] || ''} onChange={(e) => setDz({ ...dz, colWidth: { ...(dz.colWidth || {}), [id]: e.target.value ? Number(e.target.value) : undefined } })} /></label>
+            <div className="flex gap-2">
+              {id !== 'name' && <button type="button" className="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold cursor-pointer" onClick={() => { setDz({ ...dz, colHidden: [...(dz.colHidden || []), id] }); setSel(null); }}>🗑 حذف العمود</button>}
+              <button type="button" className="px-2 py-1 rounded bg-slate-100 cursor-pointer" onClick={() => setDz({ ...dz, colWidth: { ...(dz.colWidth || {}), [id]: undefined } })}>عرض تلقائي</button>
+              <button type="button" className="px-2 py-1 rounded bg-slate-100 cursor-pointer" onClick={() => setSel(null)}>إلغاء التحديد</button>
+            </div></>); })()}
+          {(dz.colHidden || []).length > 0 && <div className="flex flex-wrap gap-1 items-center"><span className="text-slate-500">أعمدة محذوفة (اضغط للإرجاع):</span>{(dz.colHidden as string[]).map((id) => <button key={id} type="button" className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 cursor-pointer" onClick={() => setDz({ ...dz, colHidden: (dz.colHidden as string[]).filter((x) => x !== id) })}>＋ {dz.cols?.[id] || COLS.find((x) => x[0] === id)?.[1] || id}</button>)}</div>}
           {!sel && <div className="flex flex-wrap gap-1">{BLOCKS.map(([id, l]) => <button key={id} type="button" onClick={() => setSel(id)} className="px-2 py-0.5 rounded bg-violet-50 border border-violet-200 cursor-pointer">{l.split(' ')[0]}</button>)}</div>}
-          {sel && (<>
+          {sel && !sel.startsWith('col:') && (<>
             <label className="flex items-center gap-2">لون الخط <input type="color" value={b.color || '#000000'} onChange={(e) => setB({ color: e.target.value })} /><button type="button" className="underline cursor-pointer" onClick={() => setB({ color: undefined })}>افتراضي</button></label>
             <label className="flex items-center gap-2">لون الخلفية <input type="color" value={b.bg || '#ffffff'} onChange={(e) => setB({ bg: e.target.value })} /><button type="button" className="underline cursor-pointer" onClick={() => setB({ bg: undefined })}>بدون</button></label>
             <label className="block">{sel === 'logo' ? 'ارتفاع الشعار (px)' : 'حجم الخط (px)'}<input type="number" min={6} max={80} className={inp} value={parseInt(b.size) || ''} onChange={(e) => setB({ size: e.target.value ? e.target.value + 'px' : undefined })} /></label>

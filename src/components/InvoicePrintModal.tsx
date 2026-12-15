@@ -277,7 +277,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   // أعمدة جدول المواد: تُرتَّب بالسحب في المحرر ويُحفظ الترتيب في invoiceDesign.colOrder
   const netOf = (item: any) => Math.max(0, item.quantity - (item.returnedQuantity || 0));
   const colDefsAll: { id: string; show: boolean; thCls: string; tdCls: string; th: React.ReactNode; td: (item: any, n: number) => React.ReactNode }[] = [
-    { id: 'no', show: true, thCls: 'py-1 px-0.5 text-center w-6', tdCls: 'py-0.5 px-0.5 text-center font-mono text-[9px]', th: 'ت', td: (_i, n) => n },
+    { id: 'no', show: true, thCls: 'py-1 px-0.5 text-center w-6', tdCls: 'py-0.5 px-0.5 text-center font-mono text-[9px]', th: <span {...ed('cols', 'no')}>{C.no || 'ت'}</span>, td: (_i, n) => n },
     { id: 'name', show: true, thCls: 'py-1 px-1.5 w-[39%]', tdCls: 'py-0.5 px-1.5 break-words', th: <span {...ed('cols', 'name')}>{C.name || 'اسم المادة'}</span>, td: (item) => (<>
                               <div className="flex items-center gap-1 flex-wrap">
                                 <span>{item.name || item.productName}</span>
@@ -302,20 +302,20 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                                 </div>
                               )}
                             </>) },
-    { id: 'notes', show: !isThermal, thCls: 'py-1 px-0.5 text-center w-14', tdCls: 'py-0.5 px-0.5 text-center text-[9px] text-slate-700 truncate max-w-[60px]', th: <span {...ed('cols', 'notes')}>{C.notes || 'الملاحظات'}</span>, td: (item) => (item as any).notes || (item.isGift ? 'هدية مجانية' : '-') },
+    { id: 'notes', show: !isThermal, thCls: 'py-1 px-0.5 text-center w-14', tdCls: 'py-0.5 px-0.5 text-center text-[9px] text-slate-700 break-words whitespace-pre-wrap', th: <span {...ed('cols', 'notes')}>{C.notes || 'الملاحظات'}</span>, td: (item) => (item as any).notes || (item.isGift ? 'هدية مجانية' : '-') },
     { id: 'qty', show: !showCartonCols, thCls: 'py-1 px-0.5 text-center w-8', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'qty')}>{C.qty || 'العدد'}</span>, td: (item) => (item.isWeighted ? `${item.quantity} كغم` : netOf(item)) },
     { id: 'cartons', show: showCartonCols, thCls: 'py-0 px-0 text-center w-16', tdCls: 'py-0 px-0 text-center font-mono',
       th: (<><div className="border-b border-black py-0.5">عدد القطع</div><div className="flex"><span className="flex-1 py-0.5 border-l border-black">كراتين</span><span className="flex-1 py-0.5">قطع</span></div></>),
       td: (item) => (<div className="flex h-full"><span className="flex-1 py-0.5 border-l border-black">{fmtQty(getQtyBreakdown(item).cartons)}</span><span className="flex-1 py-0.5">{fmtQty(getQtyBreakdown(item).pieces)}</span></div>) },
-    { id: 'packing', show: showCartonCols, thCls: 'py-1 px-0.5 text-center w-9', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: 'تعبئة الكارتون', td: (item) => fmtQty(getPacking(item)) },
+    { id: 'packing', show: showCartonCols, thCls: 'py-1 px-0.5 text-center w-9', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'packing')}>{C.packing || 'تعبئة الكارتون'}</span>, td: (item) => fmtQty(getPacking(item)) },
     { id: 'price', show: true, thCls: 'py-1 px-0.5 text-center w-11', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'price')}>{C.price || 'السعر'}</span>, td: (item) => (item.isGift ? '0' : rowShownPrice(item).toLocaleString()) },
     { id: 'discount', show: !!showDiscountCol, thCls: 'py-1 px-0.5 text-center w-10', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'discount')}>{C.discount || 'الخصم'}</span>, td: (item) => (!item.isGift && !item.discountIsOffer && !foldsPromo(item) && rowDiscount(item) > 0 ? rowDiscount(item).toLocaleString() : '-') },
     { id: 'gift', show: !!showGiftCol, thCls: 'py-1 px-0.5 text-center w-9', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'gift')}>{C.gift || 'هدية'}</span>, td: (item) => (item.giftQty ? item.giftQty.toLocaleString() : '-') },
-    { id: 'piece', show: showPiecePrice, thCls: 'py-1 px-0.5 text-center w-11', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: 'سعر القطعة', td: (item) => (item.isWeighted ? '-' : getPiecePriceOfItem(item).toLocaleString()) },
+    { id: 'piece', show: showPiecePrice, thCls: 'py-1 px-0.5 text-center w-11', tdCls: 'py-0.5 px-0.5 text-center font-mono', th: <span {...ed('cols', 'piece')}>{C.piece || 'سعر القطعة'}</span>, td: (item) => (item.isWeighted ? '-' : getPiecePriceOfItem(item).toLocaleString()) },
     { id: 'amount', show: true, thCls: 'py-1 px-0.5 text-center w-12', tdCls: 'py-0.5 px-0.5 text-center font-mono font-bold', th: <span {...ed('cols', 'amount')}>{C.amount || 'المبلغ'}</span>, td: (item) => rowAmount(item).toLocaleString() },
   ];
   const colSaved: string[] = Array.isArray(dz.colOrder) ? dz.colOrder : [];
-  const tblCols = [...colSaved.map((id) => colDefsAll.find((c) => c.id === id)), ...colDefsAll.filter((c) => !colSaved.includes(c.id))].filter((c): c is typeof colDefsAll[number] => !!c && c.show);
+  const tblCols = [...colSaved.map((id) => colDefsAll.find((c) => c.id === id)), ...colDefsAll.filter((c) => !colSaved.includes(c.id))].filter((c): c is typeof colDefsAll[number] => !!c && c.show && !(Array.isArray(dz.colHidden) && dz.colHidden.includes(c.id) && c.id !== 'name'));
   const moveCol = (id: string, dir: number) => {
     const ids = tblCols.map((c) => c.id); const i = ids.indexOf(id); const j = i + dir;
     if (i < 0 || j < 0 || j >= ids.length) return;
@@ -999,7 +999,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                     <thead>
                       <tr className="bg-slate-100 border-b border-black text-black font-black">
                         {tblCols.map((c, ci) => (
-                          <th key={c.id} {...colDrag(c.id)} className={`${c.thCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`} style={editor ? { cursor: 'grab', outline: '1px dashed #c4b5fd' } : undefined}>{editor && <span className="no-print" style={{ display: 'flex', justifyContent: 'center', gap: 2 }}><button type="button" title="تحريك لليمين" onPointerDown={(e) => e.stopPropagation()} onClick={() => moveCol(c.id, -1)} style={{ fontSize: 10, cursor: 'pointer' }}>▶</button><button type="button" title="تحريك لليسار" onPointerDown={(e) => e.stopPropagation()} onClick={() => moveCol(c.id, 1)} style={{ fontSize: 10, cursor: 'pointer' }}>◀</button></span>}{c.th}</th>
+                          <th key={c.id} {...colDrag(c.id)} className={`${c.thCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`} onClick={editor ? () => editor.setSelected('col:' + c.id) : undefined} style={{ ...(dz.colWidth?.[c.id] ? { width: dz.colWidth[c.id] + '%' } : {}), ...(editor ? { cursor: 'grab', outline: editor.selected === 'col:' + c.id ? '2px solid #7c3aed' : '1px dashed #c4b5fd' } : {}) }}>{editor && <span className="no-print" style={{ display: 'flex', justifyContent: 'center', gap: 2 }}><button type="button" title="تحريك لليمين" onPointerDown={(e) => e.stopPropagation()} onClick={() => moveCol(c.id, -1)} style={{ fontSize: 10, cursor: 'pointer' }}>▶</button><button type="button" title="تحريك لليسار" onPointerDown={(e) => e.stopPropagation()} onClick={() => moveCol(c.id, 1)} style={{ fontSize: 10, cursor: 'pointer' }}>◀</button></span>}{c.th}</th>
                         ))}
                       </tr>
                     </thead>
@@ -1010,7 +1010,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                         return (
                           <tr key={itemIdx} className={`font-semibold leading-normal ${isLastRow ? '' : 'border-b border-black/30'}`}>
                             {tblCols.map((c, ci) => (
-                              <td key={c.id} className={`${c.tdCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`}>{c.td(item, rowNumber)}</td>
+                              <td key={c.id} className={`${c.tdCls} ${ci === tblCols.length - 1 ? '' : 'border-l border-black'}`} style={dz.colWidth?.[c.id] ? { width: dz.colWidth[c.id] + '%' } : undefined}>{c.td(item, rowNumber)}</td>
                             ))}
                           </tr>
                         );
@@ -1026,7 +1026,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                   <div className={`flex justify-between items-start gap-3 ${dz.swapBottom ? 'flex-row-reverse' : ''}`}>
                     <div {...bp('notes')} className="text-[10px] text-slate-700 flex-1 space-y-1">
                       {invoice.notes && (
-                        <div className="border border-black rounded p-1.5 bg-slate-50 font-bold leading-relaxed">
+                        <div className="border border-black rounded p-1.5 bg-slate-50 font-bold leading-relaxed break-words whitespace-pre-wrap min-w-0">
                           <span className="text-black font-black"><span {...ed('labels','notes')}>{L.notes || 'الملاحظات'}</span>: </span>
                           <span>{invoice.notes}</span>
                         </div>
@@ -1072,7 +1072,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
                     </div>
                   ))}
                   {invoice.notes && (
-                    <div className="border-t border-dotted border-black pt-1 mt-1 text-[8.5px] text-slate-800 break-words">
+                    <div className="border-t border-dotted border-black pt-1 mt-1 text-[8.5px] text-slate-800 break-words whitespace-pre-wrap">
                       <span className="font-black">ملاحظات: </span>
                       <span>{invoice.notes}</span>
                     </div>

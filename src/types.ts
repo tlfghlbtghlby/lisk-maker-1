@@ -618,7 +618,10 @@ export interface InvoiceDesign {
   showSeals?: boolean; showInfoBar?: boolean; showSealCode?: boolean; showSignatures?: boolean; showTableNumbers?: boolean;
   signReceiver?: string; signSeller?: string;
   labels?: { number?: string; date?: string; customer?: string; rep?: string; sealCode?: string; notes?: string };
-  cols?: { name?: string; notes?: string; qty?: string; price?: string; discount?: string; gift?: string; amount?: string };
+  cols?: Record<string, string | undefined>;
+  /** أعمدة محذوفة من الجدول، وعرض كل عمود بالنسبة المئوية */
+  colHidden?: string[];
+  colWidth?: Record<string, number>;
   /** ترتيب شريط المعلومات والجدول */
   order?: ('info' | 'table')[];
   /** عكس جهتي «الملاحظات» و«المجاميع» أسفل القائمة */
