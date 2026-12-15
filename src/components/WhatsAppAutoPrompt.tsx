@@ -34,7 +34,7 @@ export const WhatsAppAutoPrompt: React.FC = () => {
               if (ev.kind === 'invoice' && ev.invoice) {
                 pdf = await buildInvoicePdf(ev.invoice, fresh, settings.storeName || '', settings.currency || 'د.ع', ev.prevDebt ?? 0, ev.newDebt);
               } else {
-                pdf = await buildStatementPdf(fresh, invoices, payments, settings.storeName || '', settings.currency || 'د.ع', [...(ev.kind === 'manual' ? [{ customerId: c.id, amount: ev.amount, date: new Date().toISOString(), notes: ev.notes, receiptNumber: '' }] : []), ...(((settings as any).customerDebtEntries as any[]) || [])]);
+                pdf = await buildStatementPdf(fresh, invoices, ev.kind === 'payment' && ev.payment && !payments.some((x: any) => x.id === ev.payment.id) ? [...payments, ev.payment] : payments, settings.storeName || '', settings.currency || 'د.ع', [...(ev.kind === 'manual' ? [{ customerId: c.id, amount: ev.amount, date: new Date().toISOString(), notes: ev.notes, receiptNumber: '' }] : []), ...(((settings as any).customerDebtEntries as any[]) || [])]);
               }
             }
             await sendViaWhatsApp(phone, text, pdf, opts);

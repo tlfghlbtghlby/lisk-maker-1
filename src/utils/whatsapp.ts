@@ -27,6 +27,8 @@ export interface DebtEvent {
   amount: number;       // قيمة الحركة (فاتورة/دفعة)
   newDebt: number;      // الدين بعد الحركة
   invoiceNumber?: string;
+  /** سجل الدفعة نفسها (لتظهر في كشف الحساب المرسل قبل أن تُحدَّث القائمة) */
+  payment?: any;
   paid?: number;
   extraPaid?: number;
   invoice?: any;
