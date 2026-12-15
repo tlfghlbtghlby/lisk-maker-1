@@ -18,6 +18,7 @@ import {
 import TelegramSettingsCard from './TelegramSettingsCard';
 import { TelegramImagesSection } from './TelegramImagesSection';
 import CloudUsageCard from './CloudUsageCard';
+import ImageCloudCard from './ImageCloudCard';
 import WhatsAppLinkCard from './WhatsAppLinkCard';
 import { changeAccountPassword, getActiveLocalSession } from '../supabase';
 import { 
@@ -2919,6 +2920,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       {sec('security') && sessionRole === 'admin' && <AuditLogCard />}
       {sec('security') && sessionRole === 'admin' && <CloudUsageCard />}
       {sec('security') && sessionRole === 'admin' && <TelegramImagesSection />}
+      {sec('security') && sessionRole === 'admin' && <ImageCloudCard />}
       {sec('branches') && sessionRole === 'admin' && <BranchesSettingsCard />}
       {sec('branches') && sessionRole === 'admin' && <BranchCatalogCard />}
       {sec('branches') && sessionRole === 'admin' && <><BranchCopyOutCard mode="stock" /><BranchCopyOutCard mode="prices" /></>}

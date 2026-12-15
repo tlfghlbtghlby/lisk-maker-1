@@ -1,4 +1,5 @@
 // صور المواد المصغّرة في Storage سحابة المحل (bucket عام pimg): تُعرض برابط مباشر بلا المرور بسحابة POS (لا استدعاء دوال ولا إجرس عليها).
+import { addImageUsage } from './cloudUsage';
 import { createClient } from '@supabase/supabase-js';
 import { getShopCloudCfg, shopToken } from './shopCloud';
 import { supabaseUrl, supabaseAnonKey } from '../supabase';
@@ -24,6 +25,7 @@ export async function prepareCloudImages(uid: string, enabled: boolean) {
   const j = await r2Post({ action: 'config', uid }).catch(() => null);
   if (j?.publicBase) { try { localStorage.setItem(r2Key(uid), j.publicBase); } catch {} }
 }
+export const imageCloudKind = (): 'regular' | 'advanced' => (r2On ? 'advanced' : 'regular');
 export function cloudImgBase(uid: string): string | null {
   if (r2On) { try { return localStorage.getItem(r2Key(uid)); } catch { return null; } }
   const c = getShopCloudCfg(uid);
@@ -86,6 +88,7 @@ export async function pullCloudImage(uid: string, pid: string, ver: number | str
     const r = await fetch(`${base}${cloudImgName(pid)}?v=${ver}`);
     if (!r.ok) { bump('fail'); return false; }
     const blob = await r.blob();
+    addImageUsage('down', blob.size);
     const d = await new Promise<string>((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = rej; f.readAsDataURL(blob); });
     await saveProductImageFromDataUrl(pid, d);
     bump('down');
@@ -97,5 +100,6 @@ export async function pullCloudImage(uid: string, pid: string, ver: number | str
 export async function uploadCloudImage(uid: string, pid: string, dataUrl: string): Promise<string | null> {
   const err = await uploadRaw(uid, pid, dataUrl).catch((e: any) => String(e?.message || e));
   bump(err ? 'fail' : 'up');
+  if (!err) addImageUsage('up', Math.round(dataUrl.length * 0.75));
   return err;
 }

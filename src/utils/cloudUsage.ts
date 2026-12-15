@@ -39,3 +39,21 @@ export const CLOUD_LIMITS: Record<CloudKind, { name: string; egressDay: number |
   regular: { name: 'السحابة الاعتيادية', egressDay: (5 * 1024 ** 3) / 30, storage: 500 * 1024 ** 2, reqDay: 66000 },
   advanced: { name: 'السحابة المتطورة', egressDay: null, storage: 10 * 1024 ** 3, reqDay: 100000 },
 };
+
+/** استهلاك سحابة الصور لهذا الجهاز اليوم: بايتات منزّلة/مرفوعة وعدد العمليات */
+const IKEY = 'mufakir_img_usage_v1';
+interface IDay { d: string; down: number; up: number; reads: number; writes: number }
+const iLoad = (): IDay => { try { const r = JSON.parse(localStorage.getItem(IKEY) || 'null'); if (r && r.d === today()) return r; } catch { /* ignore */ } return { d: today(), down: 0, up: 0, reads: 0, writes: 0 }; };
+let img: IDay = iLoad();
+export const imageUsageToday = (): IDay => (img.d === today() ? img : (img = { d: today(), down: 0, up: 0, reads: 0, writes: 0 }));
+export const addImageUsage = (kind: 'down' | 'up', bytes: number) => {
+  const u = imageUsageToday();
+  if (kind === 'down') { u.down += bytes; u.reads += 1; } else { u.up += bytes; u.writes += 1; }
+  try { localStorage.setItem(IKEY, JSON.stringify(u)); } catch { /* ignore */ }
+  ls.forEach((f) => f());
+};
+/** حدود سحابة الصور: الاعتيادية تخزين 1 جيجا وخروج 5 جيجا/شهر، المتطورة تخزين 10 جيجا وبلا حد خروج، 1 مليون كتابة و10 ملايين قراءة/شهر */
+export const IMG_LIMITS = {
+  regular: { name: 'السحابة الاعتيادية', egressDay: (5 * 1024 ** 3) / 30, storage: 1024 ** 3, readsDay: 66000, writesDay: 66000 },
+  advanced: { name: 'السحابة المتطورة', egressDay: null as number | null, storage: 10 * 1024 ** 3, readsDay: 10_000_000 / 30, writesDay: 1_000_000 / 30 },
+};

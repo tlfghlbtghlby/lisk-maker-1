@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { CLOUD_LIMITS, CloudKind, cloudUsageToday, onCloudUsage } from '../utils/cloudUsage';
 
-const fmtBytes = (n: number) => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' جيجابايت' : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' ميجابايت' : Math.round(n / 1024) + ' كيلوبايت';
+export const fmtBytes = (n: number) => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' جيجابايت' : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' ميجابايت' : Math.round(n / 1024) + ' كيلوبايت';
 
-const Meter: React.FC<{ label: string; value: string; limit?: string; pct: number | null; note?: string }> = ({ label, value, limit, pct, note }) => {
+export const Meter: React.FC<{ label: string; value: string; limit?: string; pct: number | null; note?: string }> = ({ label, value, limit, pct, note }) => {
   const p = pct === null ? 0 : Math.min(100, Math.max(0, pct));
   const color = p >= 90 ? 'bg-rose-500' : p >= 70 ? 'bg-amber-500' : 'bg-emerald-500';
   return (
