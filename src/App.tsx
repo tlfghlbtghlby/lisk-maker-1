@@ -7,7 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import WhatsAppAutoPrompt from './components/WhatsAppAutoPrompt';
-import { Navigation, TabType } from './components/Navigation';
+import { Navigation, TabType, useNavItems } from './components/Navigation';
 import ModernHome from './components/ModernHome';
 import ModernDock from './components/ModernDock';
 import { TelegramBackupRunner } from './components/TelegramBackup';
@@ -56,6 +56,18 @@ import { Boxes, FileText, Users, BarChart3, Settings, ArrowRight, Clock, Briefca
 
 // بصمة PBKDF2 لرمز فتح البرنامج من صفحة فاحص الأسعار (لا تُخزَّن كلمة السر نفسها في الكود)
 const OPEN_APP_HASH = 'pbkdf2$210000$/16f3zgF6cb/8GLet9g9PA==$AwLRqEDMdH4AH/vjwkqs7zwRHiYKPJe1rBV+XNeAhZ8=';
+
+const FullModeBar: React.FC<{ activeTab: string; onSelectTab: (t: any) => void }> = ({ activeTab, onSelectTab }) => {
+  const items = useNavItems();
+  return (
+    <div dir="rtl" className="no-print flex items-center gap-2 px-3 py-1.5 bg-slate-900 text-white text-xs border-b border-slate-800" data-testid="full-mode-bar">
+      <select value={activeTab} onChange={(e) => onSelectTab(e.target.value)} className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 font-bold text-white">
+        {items.map((i: any) => <option key={i.id} value={i.id}>{i.label}</option>)}
+      </select>
+      {activeTab !== 'pos' && <button type="button" onClick={() => onSelectTab('pos')} className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold cursor-pointer">العودة لشاشة البيع</button>}
+    </div>
+  );
+};
 
 const MainContent: React.FC = () => {
   const { 
@@ -405,8 +417,12 @@ const MainContent: React.FC = () => {
       )}
 
       {/* 2. شريط التبويبات العلوي (يختفي تماماً في أي نافذة منفصلة لأي خانة) */}
-      {!isStandaloneWindow && !modern && !desk && (
+      {!isStandaloneWindow && !modern && !desk && !isFullComputerMode && (
         <Navigation activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
+      )}
+      {/* الوضع الكامل: بدون شريط التبويبات؛ شريط رفيع لاختيار القسم والرجوع لشاشة البيع */}
+      {!isStandaloneWindow && !modern && !desk && isFullComputerMode && (
+        <FullModeBar activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
       )}
       {/* وضع سطح المكتب: قائمة جانبية بدل التبويبات العلوية؛ خارجه يكون الغلاف شفافاً (display: contents) فلا يتغير أي تخطيط */}
       <div className={deskShell ? 'desk-body' : 'contents'}>
