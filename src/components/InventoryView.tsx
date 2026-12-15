@@ -539,19 +539,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   <th className="py-3 px-4 text-emerald-800">سعر تكلفة الجملة (الشراء)</th>
                 )}
                 <th className="py-3 px-4 text-slate-900">سعر بيع المفرد</th>
-                {settings.enableWholesale && priceTypeOn('wholesale') && (
+                {(settings.enableWholesale || editOn) && priceTypeOn('wholesale') && (
                   <th className="py-3 px-4 text-blue-900">سعر بيع الجملة</th>
                 )}
-                {settings.enableWholesale && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
+                {(settings.enableWholesale || editOn) && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
                   <th className="py-3 px-4 text-orange-800">جملة الجملة</th>
                 )}
-                {settings.enableWholesale && priceTypeOn('special') && settings.showSpecialPrice !== false && (
+                {(settings.enableWholesale || editOn) && priceTypeOn('special') && settings.showSpecialPrice !== false && (
                   <th className="py-3 px-4 text-violet-800">السعر الخاص</th>
                 )}
                 <th className="py-3 px-4 text-center">تعبئة الكارتون</th>
                 {canViewCost && (
                   <th className="py-3 px-4 text-slate-700">هامش الربح (مفرق)</th>
                 )}
+                {editOn && canEditFields && settings.enableProductExpiry && <th className="py-3 px-4 text-center">تاريخ الانتهاء</th>}
                 <th className="py-3 px-4 text-center">الكمية المتوفرة</th>
                 <th className="py-3 px-4 text-center">الإجراءات</th>
               </tr>
@@ -667,7 +668,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
 
                       {/* Wholesale Selling Price */}
-                      {settings.enableWholesale && priceTypeOn('wholesale') && (
+                      {(settings.enableWholesale || editOn) && priceTypeOn('wholesale') && (
                         <td className="py-3 px-4 font-bold text-blue-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'wholesalePrice', 'inl-wholesale')
@@ -676,14 +677,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       )}
 
                       {/* Super Wholesale + Special */}
-                      {settings.enableWholesale && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
+                      {(settings.enableWholesale || editOn) && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
                         <td className="py-3 px-4 font-bold text-orange-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'superWholesalePrice', 'inl-super')
                             : prod.superWholesalePrice ? formatMoney(prod.superWholesalePrice) : <span className="text-slate-300">-</span>}
                         </td>
                       )}
-                      {settings.enableWholesale && priceTypeOn('special') && settings.showSpecialPrice !== false && (
+                      {(settings.enableWholesale || editOn) && priceTypeOn('special') && settings.showSpecialPrice !== false && (
                         <td className="py-3 px-4 font-bold text-violet-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'specialPrice', 'inl-special')
@@ -707,6 +708,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <div className="text-[10px] text-slate-400 font-medium">
                             ربح {retailMarginPercent}%
                           </div>
+                        </td>
+                      )}
+
+                      {editOn && canEditFields && settings.enableProductExpiry && (
+                        <td className="py-3 px-4 text-center">
+                          <input type="date" data-testid="inl-expiry" title="تاريخ انتهاء الصلاحية" value={prod.expiryDate || ''} onChange={(e) => setField(prod.id, { expiryDate: e.target.value || undefined })} className="w-36 px-1 py-1 rounded border border-slate-300 bg-white text-slate-900 text-xs" />
                         </td>
                       )}
 
