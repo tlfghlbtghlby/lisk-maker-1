@@ -640,7 +640,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
     }
 
     try { localStorage.setItem('pos_product_sort', posProductSort); window.dispatchEvent(new Event('pos-sort-change')); } catch { /* ignore */ }
-    updateSettings({
+    const payload: any = {
       storeName: storeName.trim(),
       ownerName: ownerName.trim(),
       phone: phone.trim(),
@@ -712,33 +712,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       thermalCashierSheet: thermalCashier,
       cashierHeaderStyle,
       modernHeader: modernHeaderConfig,
-    } as any);
-    // نافذة نجاح ثم العودة للنافذة الرئيسية دون أي أثر للحفظ في الإعدادات
+    };
+    const before: any = {};
+    Object.keys(payload).forEach((k) => { before[k] = (settings as any)[k]; });
+    undoRef.current = before;
+    updateSettings(payload);
     setSavedSuccess(true);
   };
 
-  const closeSavedModal = () => {
-    setSavedSuccess(false);
-    if (onSaved) onSaved();
-  };
-
-  useEffect(() => {
-    if (!savedSuccess) return;
-    const t = setTimeout(closeSavedModal, 2200);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedSuccess]);
+  const undoRef = useRef<any>(null);
+  const closeSavedModal = () => setSavedSuccess(false);
+  const goHomeAfterSave = () => { setSavedSuccess(false); if (onSaved) onSaved(); };
+  const undoSave = () => { if (undoRef.current) updateSettings(undoRef.current); undoRef.current = null; setSavedSuccess(false); };
 
   const handleSaveSessionsOnly = () => {
     if (sessionRole !== 'admin') return;
-    updateSettings({
-      supervisorPin: supervisorPin.trim() || '1122',
-      defaultSessionOnLaunch,
-      employeePermissions,
-      supervisorPermissions,
-    });
-    setSessionsNotice('تم حفظ الرمز السري للمشرف والصلاحيات بنجاح!');
-    setTimeout(() => setSessionsNotice(null), 3500);
+    const sp: any = { supervisorPin: supervisorPin.trim() || '1122', defaultSessionOnLaunch, employeePermissions, supervisorPermissions };
+    const bf: any = {}; Object.keys(sp).forEach((k) => { bf[k] = (settings as any)[k]; });
+    undoRef.current = bf;
+    updateSettings(sp);
+    setSavedSuccess(true);
   };
 
   const handleAddSupervisorSubmit = async (e: React.FormEvent) => {
@@ -1274,31 +1267,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           </div>
         </div>
 
-        {savedSuccess && (
-          <div
-            className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-md flex items-center justify-center p-4"
-            dir="rtl"
-            onClick={closeSavedModal}
-          >
-            <div
-              className="bg-white dark:bg-[#0b1728] border border-emerald-300 dark:border-emerald-500/40 rounded-2xl shadow-2xl px-8 py-7 text-center max-w-sm w-full"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center mb-3">
-                <Check className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <h3 className="text-base font-black text-slate-900 dark:text-white mb-1">تم حفظ الإعدادات بنجاح</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">سيتم الرجوع إلى النافذة الرئيسية</p>
-              <button
-                type="button"
-                onClick={closeSavedModal}
-                className="px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition"
-              >
-                حسناً
-              </button>
-            </div>
-          </div>
-        )}
 
         <form onSubmit={handleSaveSettings} className="p-6 space-y-5">
           {sec('interface') && (<>
@@ -3592,6 +3560,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       <WipeProductsModal isOpen={isWipeModalOpen} onClose={() => setIsWipeModalOpen(false)} />
       <DuplicateProductsModal isOpen={isDuplicatesModalOpen} onClose={() => setIsDuplicatesModalOpen(false)} />
       <ActiveSessionsModal isOpen={isActiveSessionsModalOpen} onClose={() => setIsActiveSessionsModalOpen(false)} />
+      {savedSuccess && (
+        <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-md flex items-center justify-center p-4" dir="rtl" onClick={closeSavedModal}>
+          <div className="bg-white dark:bg-[#0b1728] border border-emerald-300 dark:border-emerald-500/40 rounded-2xl shadow-2xl px-8 py-7 text-center max-w-sm w-full" onClick={(e) => e.stopPropagation()}>
+            <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center mb-3">
+              <Check className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <h3 className="text-base font-black text-slate-900 dark:text-white mb-4">تم حفظ الإعدادات بنجاح</h3>
+            <div className="flex flex-col gap-2">
+              <button type="button" data-testid="saved-ok" onClick={closeSavedModal} className="px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition">حسناً</button>
+              <button type="button" data-testid="saved-undo" onClick={undoSave} className="px-6 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold cursor-pointer transition">↶ تراجع عن هذا الحفظ</button>
+              <button type="button" data-testid="saved-home" onClick={goHomeAfterSave} className="px-6 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer transition">الرجوع إلى القائمة الرئيسية (نقطة البيع)</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
