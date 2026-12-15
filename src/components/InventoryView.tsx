@@ -118,7 +118,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     let c = hidden.map((id) => `.inv-t [data-col="${id}"]{display:none}`).join('');
     if (vis.length) {
       c += `.inv-t{table-layout:fixed;width:${vis.reduce((a, k) => a + colW[k], 0)}px}` + vis.map((k) => `.inv-t th[data-col="${k}"]{width:${colW[k]}px}`).join('');
-      c += `.inv-t td input:not([type=checkbox]),.inv-t td select{width:100%!important;min-width:0!important}.inv-t td{overflow:hidden}`;
+      c += `.inv-t td input:not([type=checkbox]),.inv-t td select{width:100%!important;min-width:0!important}.inv-t td{overflow:hidden}.inv-t td [data-testid="inl-stock-box"]{min-width:0!important}`;
     }
     if (sizeMode) c += `.inv-t th[data-col]{position:relative}.inv-t th[data-col]::after{content:'';position:absolute;left:0;top:0;bottom:0;width:6px;cursor:col-resize;background:rgba(14,165,233,.4)}`;
     return c;
@@ -794,7 +794,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                       {editOn && canEditFields && settings.enableProductExpiry && (
                         <td data-col="expiry" className="py-3 px-4 text-center">
-                          <input type="date" data-testid="inl-expiry" title="تاريخ انتهاء الصلاحية" value={prod.expiryDate || ''} onChange={(e) => setField(prod.id, { expiryDate: e.target.value || undefined })} className="w-36 px-1 py-1 rounded border border-slate-300 bg-white text-slate-900 text-xs" />
+                          <input type="date" data-testid="inl-expiry" title="تاريخ انتهاء الصلاحية" value={prod.expiryDate || ''} onChange={(e) => setField(prod.id, { expiryDate: e.target.value || undefined })} className="w-full min-w-[9rem] px-1 py-1 rounded border border-slate-300 bg-white text-slate-900 text-xs" />
                         </td>
                       )}
 
@@ -810,27 +810,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             const tone = isOut ? 'text-rose-700' : isLow ? 'text-amber-700' : 'text-emerald-700';
                             if (isWeight) {
                               return (
-                                <div className="flex items-center justify-center gap-1.5 min-w-[120px]" data-testid="inl-stock-box">
-                                  <InlineCell testId="inl-stock" value={prod.stock} min={0} step="0.001" onCommit={(v) => setStockTo(prod.id, Number(v))} className={`w-20 ${tone}`} />
+                                <div className="flex items-center justify-center gap-1.5 min-w-[120px] w-full" data-testid="inl-stock-box">
+                                  <InlineCell testId="inl-stock" value={prod.stock} min={0} step="0.001" onCommit={(v) => setStockTo(prod.id, Number(v))} className={`w-full min-w-[3rem] ${tone}`} />
                                   <span className="text-[11px] text-slate-500 font-bold">كغم</span>
                                 </div>
                               );
                             }
                             if (ppc > 1) {
                               return (
-                                <div className="flex items-center justify-center gap-2 min-w-[170px]" data-testid="inl-stock-box">
-                                  <label className="flex flex-col items-center text-[10px] text-slate-500 font-bold gap-0.5">كرتون
-                                    <InlineCell testId="inl-cartons" value={breakdown.cartons} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Math.floor(Number(v)) * ppc + breakdown.remainingPieces)} className={`w-16 ${tone}`} />
+                                <div className="flex items-center justify-center gap-2 min-w-[170px] w-full flex-nowrap" data-testid="inl-stock-box">
+                                  <label className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">كرتون
+                                    <InlineCell testId="inl-cartons" value={breakdown.cartons} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Math.floor(Number(v)) * ppc + breakdown.remainingPieces)} className={`w-full min-w-[3rem] ${tone}`} />
                                   </label>
-                                  <label className="flex flex-col items-center text-[10px] text-slate-500 font-bold gap-0.5">قطع
-                                    <InlineCell testId="inl-pieces" value={breakdown.remainingPieces} min={0} step="1" onCommit={(v) => setStockTo(prod.id, breakdown.cartons * ppc + Math.floor(Number(v)))} className={`w-16 ${tone}`} />
+                                  <label className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">قطع
+                                    <InlineCell testId="inl-pieces" value={breakdown.remainingPieces} min={0} step="1" onCommit={(v) => setStockTo(prod.id, breakdown.cartons * ppc + Math.floor(Number(v)))} className={`w-full min-w-[3rem] ${tone}`} />
                                   </label>
                                 </div>
                               );
                             }
                             return (
-                              <div className="flex items-center justify-center gap-1.5 min-w-[110px]" data-testid="inl-stock-box">
-                                <InlineCell testId="inl-stock" value={prod.stock} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Number(v))} className={`w-20 ${tone}`} />
+                              <div className="flex items-center justify-center gap-1.5 min-w-[110px] w-full" data-testid="inl-stock-box">
+                                <InlineCell testId="inl-stock" value={prod.stock} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Number(v))} className={`w-full min-w-[3rem] ${tone}`} />
                                 <span className="text-[11px] text-slate-500 font-bold">قطعة</span>
                               </div>
                             );
