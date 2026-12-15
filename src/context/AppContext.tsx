@@ -3673,12 +3673,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateSettings = (newSettingsIn: Partial<StoreSettings>) => {
-    const { enableWholesale: wsLocal, ...newSettings } = newSettingsIn as any;
+    const { enableWholesale: wsLocal, desktopLayout: dlLocal, ...newSettings } = newSettingsIn as any;
+    if (dlLocal === 'full' || dlLocal === 'partial') {
+      setLocalDl(dlLocal);
+      try { localStorage.setItem('mufakir_layout_local', dlLocal); } catch {}
+    }
     if (wsLocal !== undefined) {
       setLocalWs(!!wsLocal);
       try { localStorage.setItem('mufakir_ws_local', wsLocal ? '1' : '0'); } catch {}
-      if (Object.keys(newSettings).length === 0) return;
     }
+    if ((wsLocal !== undefined || dlLocal !== undefined) && Object.keys(newSettings).length === 0) return;
     // أي عنصر اختفى من هذه القوائم يُسجَّل «محذوفاً» حتى لا يعيده الدمج مع الجهاز الآخر
     const gone: Record<string, Record<string, string>> = {};
     Object.keys(SETTINGS_MERGE).forEach(k => {
@@ -4505,9 +4509,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // مفتاح بيع الجملة خاص بهذا الجهاز فقط: يُحفظ هنا ولا يُرفع لحساب المحل ولا يغيّر الأجهزة الأخرى
   const [localWs, setLocalWs] = useState<boolean | null>(() => { try { const v = localStorage.getItem('mufakir_ws_local'); return v === '1' ? true : v === '0' ? false : null; } catch { return null; } });
+  // شكل الواجهة (الوضع الكامل / التبويبات) خاص بهذا الجهاز أيضاً
+  const [localDl, setLocalDl] = useState<'full' | 'partial' | null>(() => { try { const v = localStorage.getItem('mufakir_layout_local'); return v === 'full' || v === 'partial' ? v : null; } catch { return null; } });
   const exposedSettings = useMemo<StoreSettings>(
-    () => (localWs === null ? settings : { ...settings, enableWholesale: localWs }),
-    [settings, localWs]
+    () => (localWs === null && localDl === null ? settings : { ...settings, ...(localWs !== null ? { enableWholesale: localWs } : {}), ...(localDl !== null ? { desktopLayout: localDl } : {}) }),
+    [settings, localWs, localDl]
   );
 
   return (
