@@ -1590,16 +1590,45 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     </span>
                   )}
                 </label>
-                <input
-                  type="number"
-                  step={isWeighted ? '0.001' : '1'}
-                  value={stock}
-                  onChange={(e) => {
-                    const val = e.target.value === '' ? '' : (isNaN(parseFloat(e.target.value)) ? '' : parseFloat(e.target.value));
-                    setStock(val);
-                  }}
-                  className="w-full bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 font-bold"
-                />
+                {(() => {
+                  const ppd = dozenOn && typeof piecesPerDozen === 'number' && piecesPerDozen > 1 ? piecesPerDozen : 0;
+                  const inputCls = 'w-full bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 font-bold';
+                  if (isWeighted || (numPieces <= 1 && !ppd)) {
+                    return (
+                      <input
+                        type="number"
+                        step={isWeighted ? '0.001' : '1'}
+                        value={stock}
+                        onChange={(e) => {
+                          const val = e.target.value === '' ? '' : (isNaN(parseFloat(e.target.value)) ? '' : parseFloat(e.target.value));
+                          setStock(val);
+                        }}
+                        className={inputCls}
+                      />
+                    );
+                  }
+                  // رصيد بالكراتين والفئة الوسطية والقطع: مجموعها يُحفظ بالقطع
+                  const total = Math.max(0, Math.round(numStock));
+                  const c = numPieces > 1 ? Math.floor(total / numPieces) : 0;
+                  const rem = total - c * numPieces;
+                  const d = ppd ? Math.floor(rem / ppd) : 0;
+                  const pc = rem - d * ppd;
+                  const upd = (nc: number, nd: number, np: number) => setStock(Math.max(0, nc * (numPieces > 1 ? numPieces : 0) + nd * ppd + np));
+                  const num = (v: string) => Math.max(0, Math.floor(parseFloat(v) || 0));
+                  const box = (label: string, val: number, on: (v: number) => void, testId: string) => (
+                    <label className="flex-1 min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                      {label}
+                      <input type="number" min={0} step={1} data-testid={testId} value={val || ''} placeholder="0" onChange={(e) => on(num(e.target.value))} className={inputCls} />
+                    </label>
+                  );
+                  return (
+                    <div className="flex gap-2" data-testid="stock-parts">
+                      {numPieces > 1 && box('كرتون', c, (v) => upd(v, d, pc), 'stock-cartons')}
+                      {ppd > 0 && box(dozenLabel.trim() || 'درزن', d, (v) => upd(c, v, pc), 'stock-dozens')}
+                      {box(unit || 'قطعة', pc, (v) => upd(c, d, v), 'stock-pieces')}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="space-y-1">

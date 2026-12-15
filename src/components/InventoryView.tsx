@@ -816,15 +816,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 </div>
                               );
                             }
-                            if (ppc > 1) {
+                            const ppd = (prod.piecesPerDozen || 0) > 1 ? prod.piecesPerDozen : 0;
+                            if (ppc > 1 || ppd > 0) {
+                              const cc = ppc > 1 ? breakdown.cartons : 0;
+                              const rem = ppc > 1 ? breakdown.remainingPieces : Math.round(prod.stock);
+                              const dd = ppd ? Math.floor(rem / ppd) : 0;
+                              const pp = rem - dd * ppd;
+                              const cell = (label: string, id: string, val: number, set: (v: number) => number) => (
+                                <label className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">{label}
+                                  <InlineCell testId={id} value={val} min={0} step="1" onCommit={(v) => setStockTo(prod.id, set(Math.floor(Number(v))))} className={`w-full min-w-[3rem] ${tone}`} />
+                                </label>
+                              );
                               return (
                                 <div className="flex items-center justify-center gap-2 min-w-[170px] w-full flex-nowrap" data-testid="inl-stock-box">
-                                  <label className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">كرتون
-                                    <InlineCell testId="inl-cartons" value={breakdown.cartons} min={0} step="1" onCommit={(v) => setStockTo(prod.id, Math.floor(Number(v)) * ppc + breakdown.remainingPieces)} className={`w-full min-w-[3rem] ${tone}`} />
-                                  </label>
-                                  <label className="flex flex-col items-center flex-1 min-w-0 text-[10px] text-slate-500 font-bold gap-0.5">قطع
-                                    <InlineCell testId="inl-pieces" value={breakdown.remainingPieces} min={0} step="1" onCommit={(v) => setStockTo(prod.id, breakdown.cartons * ppc + Math.floor(Number(v)))} className={`w-full min-w-[3rem] ${tone}`} />
-                                  </label>
+                                  {ppc > 1 && cell('كرتون', 'inl-cartons', cc, (v) => v * ppc + dd * ppd + pp)}
+                                  {ppd > 0 && cell(prod.dozenLabel || 'درزن', 'inl-dozens', dd, (v) => cc * ppc + v * ppd + pp)}
+                                  {cell('قطع', 'inl-pieces', pp, (v) => cc * ppc + dd * ppd + v)}
                                 </div>
                               );
                             }
