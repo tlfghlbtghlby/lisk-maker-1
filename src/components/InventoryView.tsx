@@ -90,6 +90,39 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [inlineEdit, setInlineEdit] = useState<boolean>(() => { try { return localStorage.getItem('mufakir_inv_inline') === '1'; } catch { return false; } });
   const toggleInline = (v: boolean) => { setInlineEdit(v); try { localStorage.setItem('mufakir_inv_inline', v ? '1' : '0'); } catch { /* ignore */ } };
   const editOn = inlineEdit && (canEditFields || canAdjust);
+  // قياسات الأعمدة وإخفاؤها في التعديل المباشر (تُحفظ على هذا الجهاز)
+  const [sizeMode, setSizeMode] = useState(false);
+  const [colW, setColW] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('mufakir_inv_colw') || '{}') || {}; } catch { return {}; } });
+  const [colHide, setColHide] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('mufakir_inv_colhide') || '[]') || []; } catch { return []; } });
+  const INV_COLS: [string, string][] = [['code', 'الرمز'], ['category', 'التصنيف'], ['unit', 'الوحدة'], ['cost', 'التكلفة'], ['retail', 'سعر المفرد'], ['wholesale', 'الجملة'], ['super', 'جملة الجملة'], ['special', 'السعر الخاص'], ['ppc', 'تعبئة الكارتون'], ['margin', 'هامش الربح'], ['expiry', 'تاريخ الانتهاء'], ['stock', 'الكمية']];
+  const toggleCol = (id: string) => setColHide((h) => { const n = h.includes(id) ? h.filter((x) => x !== id) : [...h, id]; try { localStorage.setItem('mufakir_inv_colhide', JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const onHeadDown = (e: React.PointerEvent) => {
+    if (!inlineEdit || !sizeMode) return;
+    const th = (e.target as HTMLElement).closest('th') as HTMLElement | null;
+    if (!th || !th.dataset.col) return;
+    const r = th.getBoundingClientRect();
+    if (e.clientX - r.left > 8) return; // المقبض عند الحافة اليسرى للعمود
+    e.preventDefault();
+    const base: Record<string, number> = { ...colW };
+    Array.from(th.parentElement!.children).forEach((h) => { const el = h as HTMLElement; if (el.dataset.col && el.offsetWidth) base[el.dataset.col] = el.offsetWidth; });
+    const id = th.dataset.col, sx = e.clientX, w0 = base[id];
+    let last = base;
+    const mv = (m: PointerEvent) => { last = { ...base, [id]: Math.max(40, Math.round(w0 + sx - m.clientX)) }; setColW(last); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem('mufakir_inv_colw', JSON.stringify(last)); } catch { /* ignore */ } };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
+  const resetCols = () => { setColW({}); setColHide([]); try { localStorage.removeItem('mufakir_inv_colw'); localStorage.removeItem('mufakir_inv_colhide'); } catch { /* ignore */ } };
+  const invCss = !inlineEdit ? '' : (() => {
+    const hidden = [...colHide, 'actions'];
+    const vis = Object.keys(colW).filter((k) => !hidden.includes(k));
+    let c = hidden.map((id) => `.inv-t [data-col="${id}"]{display:none}`).join('');
+    if (vis.length) {
+      c += `.inv-t{table-layout:fixed;width:${vis.reduce((a, k) => a + colW[k], 0)}px}` + vis.map((k) => `.inv-t th[data-col="${k}"]{width:${colW[k]}px}`).join('');
+      c += `.inv-t td input:not([type=checkbox]),.inv-t td select{width:100%!important;min-width:0!important}.inv-t td{overflow:hidden}`;
+    }
+    if (sizeMode) c += `.inv-t th[data-col]{position:relative}.inv-t th[data-col]::after{content:'';position:absolute;left:0;top:0;bottom:0;width:6px;cursor:col-resize;background:rgba(14,165,233,.4)}`;
+    return c;
+  })();
   const setField = (id: string, patch: Record<string, any>) => { if (canEditFields) updateProduct(id, patch as any); };
   const setStockTo = (id: string, v: number) => { if (canAdjust) updateProduct(id, { stock: Math.max(0, Math.round(v * 1000) / 1000), stockNote: 'تعديل مباشر من المخزن' } as any); };
 
@@ -134,6 +167,37 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       </div>
     );
   };
+
+  const actionBtns = (prod: any, compact: boolean) => (
+    <div className={compact ? "flex items-center gap-0.5 shrink-0" : "flex items-center justify-center gap-2"}>
+      <button
+        onClick={() => setMovementProduct(prod)}
+        className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold text-indigo-600 hover:bg-indigo-50 transition whitespace-nowrap"
+        title="تاريخ حركة المادة (المشتريات والمبيعات)"
+      >
+        <History className="w-4 h-4" />{!compact && ' تاريخ حركة المادة'}
+      </button>
+      <button
+        onClick={() => onEditProduct(prod)}
+        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+        title="تعديل المادة والأسعار"
+      >
+        <Edit3 className="w-4 h-4" />
+      </button>
+      {canUseImages && (
+        <ProductImageButton has={imageIds.has(prod.id)} onOpen={() => setImageProduct(prod)} />
+      )}
+      {hasPermission('canDeleteProduct') && (
+        <button
+          onClick={() => handleDelete(prod)}
+          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+          title="حذف المادة من المخزن"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
 
   // Categories list
   const categories = useMemo(() => {
@@ -387,6 +451,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 ✎ تعديل مباشر
               </label>
             )}
+            {inlineEdit && (canEditFields || canAdjust) && (<>
+              <label className={`px-3 py-2 text-xs font-bold rounded-lg border flex items-center gap-1.5 cursor-pointer select-none ${sizeMode ? 'bg-violet-600 text-white border-violet-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`} title="اسحب الحافة اليسرى لعنوان أي عمود لتكبيره أو تصغيره؛ يتغير هذا العمود فقط">
+                <input type="checkbox" data-testid="size-mode-toggle" checked={sizeMode} onChange={(e) => setSizeMode(e.target.checked)} className="w-3.5 h-3.5" />
+                📐 تعديل القياسات
+              </label>
+              <details className="relative">
+                <summary className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-700 cursor-pointer select-none list-none">☰ الأعمدة</summary>
+                <div className="absolute z-30 mt-1 w-52 bg-white border border-slate-300 rounded-lg shadow-xl p-2 space-y-1 text-xs text-slate-800">
+                  {INV_COLS.map(([id, l]) => (
+                    <label key={id} className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={!colHide.includes(id)} onChange={() => toggleCol(id)} /> {l}</label>
+                  ))}
+                  <button type="button" className="underline text-slate-500 cursor-pointer" onClick={resetCols}>إرجاع الأعمدة والقياسات للأصل</button>
+                </div>
+              </details>
+            </>)}
             {canAdjust && <button type="button" data-testid="open-stocktake" onClick={() => setStocktakeOpen(true)} className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition cursor-pointer">📋 جرد المخزن</button>}
             <button
               type="button"
@@ -528,33 +607,34 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Materials Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm">
+          <style>{invCss}</style>
+          <table className="w-full text-right text-sm inv-t">
             <thead className="bg-slate-100/80 text-slate-700 text-xs font-bold border-b border-slate-200">
-              <tr>
-                <th className="py-3 px-4">الرمز</th>
-                <th className="py-3 px-4">اسم المادة / الصنف</th>
-                <th className="py-3 px-4">التصنيف</th>
-                <th className="py-3 px-4">الوحدة</th>
+              <tr onPointerDown={onHeadDown}>
+                <th data-col="code" className="py-3 px-4">الرمز</th>
+                <th data-col="name" className="py-3 px-4">اسم المادة / الصنف</th>
+                <th data-col="category" className="py-3 px-4">التصنيف</th>
+                <th data-col="unit" className="py-3 px-4">الوحدة</th>
                 {canViewCost && (
-                  <th className="py-3 px-4 text-emerald-800">سعر تكلفة الجملة (الشراء)</th>
+                  <th data-col="cost" className="py-3 px-4 text-emerald-800">سعر تكلفة الجملة (الشراء)</th>
                 )}
-                <th className="py-3 px-4 text-slate-900">سعر بيع المفرد</th>
+                <th data-col="retail" className="py-3 px-4 text-slate-900">سعر بيع المفرد</th>
                 {(settings.enableWholesale || editOn) && priceTypeOn('wholesale') && (
-                  <th className="py-3 px-4 text-blue-900">سعر بيع الجملة</th>
+                  <th data-col="wholesale" className="py-3 px-4 text-blue-900">سعر بيع الجملة</th>
                 )}
                 {(settings.enableWholesale || editOn) && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
-                  <th className="py-3 px-4 text-orange-800">جملة الجملة</th>
+                  <th data-col="super" className="py-3 px-4 text-orange-800">جملة الجملة</th>
                 )}
                 {(settings.enableWholesale || editOn) && priceTypeOn('special') && settings.showSpecialPrice !== false && (
-                  <th className="py-3 px-4 text-violet-800">السعر الخاص</th>
+                  <th data-col="special" className="py-3 px-4 text-violet-800">السعر الخاص</th>
                 )}
-                <th className="py-3 px-4 text-center">تعبئة الكارتون</th>
+                <th data-col="ppc" className="py-3 px-4 text-center">تعبئة الكارتون</th>
                 {canViewCost && (
-                  <th className="py-3 px-4 text-slate-700">هامش الربح (مفرق)</th>
+                  <th data-col="margin" className="py-3 px-4 text-slate-700">هامش الربح (مفرق)</th>
                 )}
-                {editOn && canEditFields && settings.enableProductExpiry && <th className="py-3 px-4 text-center">تاريخ الانتهاء</th>}
-                <th className="py-3 px-4 text-center">الكمية المتوفرة</th>
-                <th className="py-3 px-4 text-center">الإجراءات</th>
+                {editOn && canEditFields && settings.enableProductExpiry && <th data-col="expiry" className="py-3 px-4 text-center">تاريخ الانتهاء</th>}
+                <th data-col="stock" className="py-3 px-4 text-center">الكمية المتوفرة</th>
+                <th data-col="actions" className="py-3 px-4 text-center">الإجراءات</th>
               </tr>
             </thead>
             <datalist id="inv-cat-list">{categories.filter((c) => c !== 'all' && c).map((c) => <option key={c} value={c} />)}</datalist>
@@ -579,7 +659,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       className="hover:bg-slate-50/70 transition group"
                       onContextMenu={(e) => { e.preventDefault(); setBcMenu({ x: e.clientX, y: e.clientY, product: prod }); }}
                     >
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500">
+                      <td data-col="code" className="py-3 px-4 font-mono text-xs text-slate-500">
                         {prod.code ? <>#{prod.code}</> : editOn && canEditFields ? <span className="text-slate-300 font-sans">بدون باركود</span> : <>#{prod.code}</>}
                         {editOn && canEditFields && (
                           <div className="mt-1 flex flex-col items-start gap-1" data-testid="inl-barcodes">
@@ -604,8 +684,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         )}
                       </td>
 
-                      <td className="py-3 px-4 font-bold text-slate-900">
+                      <td data-col="name" className="py-3 px-4 font-bold text-slate-900">
                         <div className="flex items-center gap-2.5">
+                          {inlineEdit && actionBtns(prod, true)}
                           {canUseImages && imageIds.has(prod.id) && (
                             <ProductThumb product={prod} onOpen={() => setImageProduct(prod)} />
                           )}
@@ -620,13 +701,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-3 px-4 text-xs text-slate-600">
+                      <td data-col="category" className="py-3 px-4 text-xs text-slate-600">
                         {editOn && canEditFields
                           ? <InlineCell type="text" testId="inl-category" list="inv-cat-list" value={prod.category || ''} placeholder="تصنيف" title="اختر تصنيفاً أو اكتب تصنيفاً جديداً" onCommit={(v) => setField(prod.id, { category: String(v) })} className="w-28 text-right" />
                           : prod.category}
                       </td>
 
-                      <td className="py-3 px-4 text-xs text-slate-500">
+                      <td data-col="unit" className="py-3 px-4 text-xs text-slate-500">
                         {editOn && canEditFields ? (
                           <select
                             data-testid="inl-unit"
@@ -650,7 +731,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                       {/* Cost Price */}
                       {canViewCost && (
-                        <td className="py-3 px-4 font-bold text-emerald-700">
+                        <td data-col="cost" className="py-3 px-4 font-bold text-emerald-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'costPrice', 'inl-cost')
                             : formatMoney(prod.costPrice)}
@@ -658,7 +739,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       )}
 
                       {/* Retail Price */}
-                      <td className="py-3 px-4 font-bold text-slate-900">
+                      <td data-col="retail" className="py-3 px-4 font-bold text-slate-900">
                         {editOn && canEditFields
                           ? priceEdit(prod, 'retailPrice', 'inl-retail')
                           : formatMoney(prod.retailPrice)}
@@ -669,7 +750,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                       {/* Wholesale Selling Price */}
                       {(settings.enableWholesale || editOn) && priceTypeOn('wholesale') && (
-                        <td className="py-3 px-4 font-bold text-blue-700">
+                        <td data-col="wholesale" className="py-3 px-4 font-bold text-blue-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'wholesalePrice', 'inl-wholesale')
                             : formatMoney(prod.wholesalePrice)}
@@ -678,14 +759,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                       {/* Super Wholesale + Special */}
                       {(settings.enableWholesale || editOn) && priceTypeOn('superWholesale') && settings.showSuperWholesale !== false && (
-                        <td className="py-3 px-4 font-bold text-orange-700">
+                        <td data-col="super" className="py-3 px-4 font-bold text-orange-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'superWholesalePrice', 'inl-super')
                             : prod.superWholesalePrice ? formatMoney(prod.superWholesalePrice) : <span className="text-slate-300">-</span>}
                         </td>
                       )}
                       {(settings.enableWholesale || editOn) && priceTypeOn('special') && settings.showSpecialPrice !== false && (
-                        <td className="py-3 px-4 font-bold text-violet-700">
+                        <td data-col="special" className="py-3 px-4 font-bold text-violet-700">
                           {editOn && canEditFields
                             ? priceEdit(prod, 'specialPrice', 'inl-special')
                             : prod.specialPrice ? formatMoney(prod.specialPrice) : <span className="text-slate-300">-</span>}
@@ -693,7 +774,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       )}
 
                       {/* Carton packing */}
-                      <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
+                      <td data-col="ppc" className="py-3 px-4 text-center font-mono font-bold text-slate-700">
                         {editOn && canEditFields
                           ? <InlineCell testId="inl-ppc" value={prod.piecesPerCarton || 0} min={0} step="1" onCommit={(v) => setField(prod.id, { piecesPerCarton: Math.max(0, Math.floor(Number(v))) })} className="w-16" />
                           : (prod.piecesPerCarton || 0) > 1 ? prod.piecesPerCarton : <span className="text-slate-300">-</span>}
@@ -701,7 +782,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                       {/* Margin */}
                       {canViewCost && (
-                        <td className="py-3 px-4 text-xs">
+                        <td data-col="margin" className="py-3 px-4 text-xs">
                           <div className="font-bold text-emerald-600">
                             +{formatMoney(retailProfit)}
                           </div>
@@ -712,13 +793,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       )}
 
                       {editOn && canEditFields && settings.enableProductExpiry && (
-                        <td className="py-3 px-4 text-center">
+                        <td data-col="expiry" className="py-3 px-4 text-center">
                           <input type="date" data-testid="inl-expiry" title="تاريخ انتهاء الصلاحية" value={prod.expiryDate || ''} onChange={(e) => setField(prod.id, { expiryDate: e.target.value || undefined })} className="w-36 px-1 py-1 rounded border border-slate-300 bg-white text-slate-900 text-xs" />
                         </td>
                       )}
 
                       {/* Stock with quick +/- */}
-                      <td className="py-3 px-4">
+                      <td data-col="stock" className="py-3 px-4">
                         {(() => {
                           const isWeight = Boolean(prod.isWeighted || prod.unit === 'كغم' || prod.unit === 'كيلو' || prod.unit === 'غرام' || prod.unit === 'غم');
                           const ppc = prod.piecesPerCarton || 1;
@@ -871,35 +952,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3 px-4 text-center">
-                        <div className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={() => setMovementProduct(prod)}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold text-indigo-600 hover:bg-indigo-50 transition whitespace-nowrap"
-                            title="تاريخ حركة المادة (المشتريات والمبيعات)"
-                          >
-                            <History className="w-4 h-4" /> تاريخ حركة المادة
-                          </button>
-                          <button
-                            onClick={() => onEditProduct(prod)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                            title="تعديل المادة والأسعار"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          {canUseImages && (
-                            <ProductImageButton has={imageIds.has(prod.id)} onOpen={() => setImageProduct(prod)} />
-                          )}
-                          {hasPermission('canDeleteProduct') && (
-                            <button
-                              onClick={() => handleDelete(prod)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                              title="حذف المادة من المخزن"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
+                      <td data-col="actions" className="py-3 px-4 text-center">
+                        {actionBtns(prod, false)}
                       </td>
                     </tr>
                   );
