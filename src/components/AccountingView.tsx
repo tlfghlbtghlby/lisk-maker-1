@@ -1,3 +1,4 @@
+import VoucherPrint, { VoucherData } from './VoucherPrint';
 import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Plus, Trash2, Printer, Pencil, Eye, EyeOff, ChevronRight, ChevronLeft, Move } from 'lucide-react';
@@ -122,6 +123,11 @@ export const AccountingView: React.FC = () => {
   /* ===== السندات ===== */
   const [vk, setVk] = useState<'receipt' | 'payment'>('receipt'); const [vd, setVd] = useState(today()); const [vacc, setVacc] = useState('inc:عام'); const [vbox, setVbox] = useState('cash'); const [vamt, setVamt] = useState(''); const [vdesc, setVdesc] = useState(''); const [vcur, setVcur] = useState(false);
   const vouchers = manual.filter(e => e.kind === 'receipt' || e.kind === 'payment');
+  const [vPrint, setVPrint] = useState<VoucherData | null>(null);
+  const printVoucher = (e: JournalEntry) => {
+    const other = e.lines.find(l => l.accountId !== 'cash' && l.accountId !== 'bank')?.accountId || '';
+    setVPrint({ title: e.kind === 'receipt' ? 'سند قبض' : 'سند صرف', number: e.number, date: e.date, partyLabel: e.kind === 'receipt' ? 'استلمنا من / عن حساب' : 'دفعنا إلى / عن حساب', party: nameOf(other), amount: entryTotals(e).d, notes: e.description });
+  };
   const addVoucher = () => {
     let a = Number(vamt); if (!(a > 0)) return;
     const foreign = vcur && cur && cur.rate > 0; const orig = a; if (foreign) a = Math.round(a * cur!.rate * 1000) / 1000;
@@ -144,8 +150,9 @@ export const AccountingView: React.FC = () => {
       <table className="w-full text-sm text-right bg-white rounded-xl border overflow-hidden"><thead className="bg-slate-100 text-xs"><tr><th className="p-2">الرقم</th><th className="p-2">التاريخ</th><th className="p-2">البيان</th><th className="p-2">الحساب</th><th className="p-2">المبلغ</th><th /></tr></thead>
         <tbody>{[...vouchers].reverse().map(e => <tr key={e.id} className="border-t"><td className="p-2 font-bold">{e.number}</td><td className="p-2">{e.date}</td><td className="p-2">{e.description}</td>
           <td className="p-2 text-xs">{nameOf(e.lines.find(l => l.accountId !== 'cash' && l.accountId !== 'bank')?.accountId || '')}</td><td className="p-2 font-bold">{m(entryTotals(e).d)}</td>
-          <td className="p-2"><button onClick={() => { if (confirm('حذف السند؟')) save({ entries: manual.filter(x => x.id !== e.id) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button></td></tr>)}
+          <td className="p-2 whitespace-nowrap"><button data-testid="print-voucher" title="طباعة السند (ربع ورقة A4)" onClick={() => printVoucher(e)} className="text-slate-600 ml-2"><Printer className="w-4 h-4" /></button><button onClick={() => { if (confirm('حذف السند؟')) save({ entries: manual.filter(x => x.id !== e.id) }); }} className="text-rose-600"><Trash2 className="w-4 h-4" /></button></td></tr>)}
           {!vouchers.length && <tr><td colSpan={6} className="p-6 text-center text-slate-400">لا توجد سندات</td></tr>}</tbody></table>
+      {vPrint && <VoucherPrint data={vPrint} onClose={() => setVPrint(null)} />}
     </div>
   );
 
