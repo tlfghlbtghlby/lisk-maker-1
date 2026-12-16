@@ -88,7 +88,7 @@ object StaffCloud {
 
     suspend fun keyCount(s: Session): Int = Cloud.getDoc(cfg(s), "r_staff", "keys")?.optJSONArray("keys")?.length() ?: 0
 
-    /** مفتاح جديد (يبقى آخر 4 مفاتيح فعّالة). المخزّن في السحابة تجزئته فقط. */
+    /** مفتاح جديد (يبقى آخر 4 مفاتيح فعّالة). المخزّن في السحابة تجزئته فقط. صيغة MFK2: عنوان سحابة المحل + مفتاحها العام + السرّ (نفس صيغة ويندوز). */
     suspend fun createKey(s: Session): String {
         val secret = rnd(32)
         val old = Cloud.getDoc(cfg(s), "r_staff", "keys")?.optJSONArray("keys") ?: JSONArray()
@@ -96,8 +96,9 @@ object StaffCloud {
         for (i in maxOf(0, old.length() - 3) until old.length()) keys.put(old.get(i))
         keys.put(JSONObject().put("hash", sha256(secret)).put("at", iso()))
         put(s, "r_staff", "keys", JSONObject().put("keys", keys))
-        val j = JSONObject().put("u", s.uid).put("s", secret).toString()
-        return "MFK1-" + Base64.encodeToString(j.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        val c = cfg(s)
+        val j = JSONObject().put("r", c.url).put("k", c.key).put("s", secret).toString()
+        return "MFK2-" + Base64.encodeToString(j.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     }
 
     suspend fun revoke(s: Session) { put(s, "r_staff", "keys", JSONObject().put("keys", JSONArray())) }
