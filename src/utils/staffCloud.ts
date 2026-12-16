@@ -42,19 +42,35 @@ export async function createStaffKey(): Promise<string> {
 }
 export async function revokeStaffKeys() { await putDoc('r_staff', 'keys', { keys: [] }); }
 
-/** ينشر قائمة الموظفين لبرنامج التسجيل: الأسماء والرقم المرجعي وتجزئة الرمز (لا رمز صريح). يعيد عدد المنشورين. */
-export async function publishStaffEmployees(emps: Employee[]): Promise<number> {
-  const old: any[] = (await getDoc('r_staff', 'employees'))?.list || [];
+/** يبني قائمة الموظفين للتسجيل: يحافظ على الملح والرقم المرجعي إن لم يتغير الرمز، حتى لا تتغير القائمة بلا داعٍ. */
+async function buildStaffList(emps: Employee[], old: any[]): Promise<any[]> {
   let next = Math.max(1000, ...old.map((e) => Number(e.ref) || 0)) + 1;
   const list: any[] = [];
   for (const e of emps) {
     const code = String(e.code || '').trim();
     if (!code || e.active === false) continue;
-    const salt = hex(crypto.getRandomValues(new Uint8Array(8)));
-    list.push({ id: e.id, name: e.name, ref: old.find((o) => o.id === e.id)?.ref || next++, salt, hash: await pbkdf2(code, salt), alg: 'p50k', shiftStart: e.shiftStart || '', graceMin: Number(e.graceMin) || 0, faceDesc: e.faceDesc || undefined });
+    const prev = old.find((o) => o.id === e.id);
+    let salt = prev?.salt as string, hash = prev?.hash as string;
+    if (!(salt && hash && (await pbkdf2(code, salt)) === hash)) { salt = hex(crypto.getRandomValues(new Uint8Array(8))); hash = await pbkdf2(code, salt); }
+    list.push({ id: e.id, name: e.name, ref: prev?.ref || next++, salt, hash, alg: 'p50k', shiftStart: e.shiftStart || '', graceMin: Number(e.graceMin) || 0, faceDesc: e.faceDesc || undefined });
   }
+  return list;
+}
+
+/** ينشر قائمة الموظفين لبرنامج التسجيل (أسماء + رقم مرجعي + تجزئة الرمز + بصمة الوجه، بلا رمز صريح). يعيد عدد المنشورين. */
+export async function publishStaffEmployees(emps: Employee[]): Promise<number> {
+  const old: any[] = (await getDoc('r_staff', 'employees'))?.list || [];
+  const list = await buildStaffList(emps, old);
   await putDoc('r_staff', 'employees', { list });
   return list.length;
+}
+
+/** نشر تلقائي عند تغيّر الموظفين: فقط إن كان هناك مفتاح فعّال، ولا يكتب شيئاً إن لم تتغير القائمة. */
+export async function autoPublishStaffEmployees(emps: Employee[]): Promise<void> {
+  if (!client() || !((await getDoc('r_staff', 'keys'))?.keys || []).length) return;
+  const old: any[] = (await getDoc('r_staff', 'employees'))?.list || [];
+  const list = await buildStaffList(emps, old);
+  if (JSON.stringify(list) !== JSON.stringify(old)) await putDoc('r_staff', 'employees', { list });
 }
 
 export interface CloudAtt { id: string; empId: string; date: string; inAt?: string; outAt?: string; lateMin?: number }

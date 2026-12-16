@@ -58,6 +58,7 @@ import { applyThemeCustom } from '../utils/themeCustom';
 import { setAutoContrast } from '../utils/autoContrast';
 import { setModernMode } from '../utils/modernMode';
 import { setUiMode } from '../utils/uiMode';
+import { autoPublishStaffEmployees } from '../utils/staffCloud';
 
 export interface StockChangeInput {
   id: string;
@@ -798,6 +799,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   // مزامنة activeShift عند تبديل المستخدم أو الجلسة لضمان عزله التام لكل متجر ولكل حساب
+  // نشر قائمة الموظفين لبرنامج «تسجيل الموظفين» تلقائياً عند تغييرها (فقط إن أُنشئ مفتاح للبرنامج)
+  const staffEmps = (settings as any)?.accounting?.employees;
+  useEffect(() => {
+    if (!staffEmps || !currentUser?.uid) return;
+    const t = setTimeout(() => { void autoPublishStaffEmployees(staffEmps).catch(() => {}); }, 5000);
+    return () => clearTimeout(t);
+  }, [staffEmps, currentUser?.uid]);
+
   useEffect(() => {
     if (!currentUser) {
       setActiveShift(null);
