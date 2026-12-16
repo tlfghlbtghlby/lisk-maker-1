@@ -175,7 +175,7 @@ object InvoiceOps {
         tx.moveToTrash("products", JSONObject(p.toString()), p.optString("name").ifEmpty { "مادة" }, Audit.actor)
         tx.remove("products", productId)
         tx.commit()
-        Audit.log(s, "حذف مادة", p.optString("name"))
+        try { Audit.log(s, "حذف مادة", p.optString("name")) } catch (e: Exception) { /* السجل لا يعطّل الحذف */ }
     }
 
     suspend fun delete(s: Session, invoiceId: String) {
