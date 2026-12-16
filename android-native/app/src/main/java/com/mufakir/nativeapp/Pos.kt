@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -264,6 +265,22 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
         }
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ملاحظة آخر سعر بيع لنفس الزبون: تظهر دائماً (حتى لو لم يتغير السعر) عند تفعيلها من إعدادات البرنامج
+            val lastNotes = if (customer != null && sm?.settingsRaw?.optBoolean("showLastCustomerPrice", false) == true) {
+                val mine = sm.invoicesList.filter { it.customerId == customer!!.id && it.status != "returned" }.sortedByDescending { it.iso.ifEmpty { it.date } }
+                cart.toList().reversed().mapNotNull { l ->
+                    mine.firstNotNullOfOrNull { inv -> inv.items.firstOrNull { it.productId == l.p.id && !it.gift }?.let { it to inv } }
+                        ?.let { (it, inv) -> Triple(l, it.unitPrice, inv.number) }
+                }.take(4)
+            } else emptyList()
+            items(lastNotes, key = { "ln_" + it.first.p.id }) { (l, last, no) ->
+                val same = Math.abs(last - l.unitPrice) < 0.0005
+                val nf = java.text.NumberFormat.getInstance(java.util.Locale.US)
+                Text("ملاحظة: آخر سعر بيع لـ«" + customer!!.name + "» لمادة «" + l.p.name + "» كان " + nf.format(Math.round(last)) +
+                    (if (same) " (نفس السعر الحالي)" else " (السعر الحالي " + nf.format(Math.round(l.unitPrice)) + ")") + " — قائمة #" + no,
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (same) Color(0xFF92400E) else Color(0xFFB91C1C),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (same) Color(0xFFFEF3C7) else Color(0xFFFEE2E2)).padding(horizontal = 10.dp, vertical = 6.dp))
+            }
             if (cart.isEmpty()) item {
                 Text("السلة فارغة — أضف مواد بالبحث أو الماسح", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
             }
