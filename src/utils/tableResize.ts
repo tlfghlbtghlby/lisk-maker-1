@@ -3,26 +3,27 @@ import { posSizes } from './posSizes';
 /** سحب يدوي لحدود الأعمدة والصفوف في الجداول التي تحمل data-resizable (يُحفظ لهذا الجهاز فقط).
  *  - حافة عمود في الترويسة: تغيير عرضه. - حافة سفلية لأي صف: تغيير ارتفاع كل الصفوف. */
 const EDGE = 6;
-type Drag = { kind: 'col'; a: HTMLElement | null; b: HTMLElement | null; wa: number; wb: number; flex: HTMLElement; table: HTMLTableElement; key: string; x: number } | { kind: 'row'; y: number; pad: number };
+type Drag = { kind: 'col'; a: HTMLElement; wa: number; table: HTMLTableElement; key: string; x: number } | { kind: 'row'; y: number; pad: number };
 let drag: Drag | null = null;
 
 const keyOf = (t: HTMLElement) => 'mufakir_cols_' + (t.getAttribute('data-resizable') || 'x');
 const ths = (t: HTMLTableElement) => Array.from(t.querySelectorAll<HTMLElement>('thead tr:first-child > th'));
+const MIN = 16;
+
+/** السحب مباشر: العمود يأخذ بالضبط العرض الذي تسحبه إليه، وعرض الجدول = مجموع الأعمدة. لا تصحيح تلقائي. */
+function setWidths(t: HTMLTableElement, w: number[]) {
+  t.style.tableLayout = 'fixed';
+  t.style.width = w.reduce((a, c) => a + c, 0) + 'px';
+  t.style.maxWidth = 'none';
+  ths(t).forEach((el, i) => { el.style.width = w[i] + 'px'; });
+}
 
 function applySaved(t: HTMLTableElement) {
   try {
-    const w: number[] | null = JSON.parse(localStorage.getItem(keyOf(t)) || 'null');
+    const raw = JSON.parse(localStorage.getItem(keyOf(t)) || 'null');
     const h = ths(t);
-    if (!w || w.length !== h.length) return;
-    if (!w.includes(0)) { localStorage.removeItem(keyOf(t)); return; } // صيغة قديمة بلا عمود مرن: كانت تسبب انضغاط المادة
-    t.style.tableLayout = 'fixed';
-    const MINFLEX = 120;
-    h.forEach((el, i) => { if (w[i] > 0) el.style.width = w[i] + 'px'; else { el.style.width = 'auto'; t.dataset.flex = String(i); } }); // 0 = العمود المرن يأخذ الباقي (auto صريحة كي لا تعود لعرض كلاس tailwind)
-    // عروض محفوظة قديمة/خاطئة تخنق العمود المرن (المادة) أو تتجاوز الجدول: نرجع للوضع الافتراضي
-    const flexEl = h[Number(t.dataset.flex)];
-    if (flexEl && (flexEl.getBoundingClientRect().width < MINFLEX || t.scrollWidth > t.parentElement!.clientWidth + 2)) {
-      localStorage.removeItem(keyOf(t)); t.style.tableLayout = ''; delete t.dataset.flex; h.forEach((el) => { el.style.width = ''; });
-    }
+    if (!raw || raw.v !== 2 || !Array.isArray(raw.w) || raw.w.length !== h.length) { if (raw) localStorage.removeItem(keyOf(t)); return; } // صيغ قديمة تُهمل
+    setWidths(t, raw.w.map((x: number) => Math.max(MIN, Number(x) || MIN)));
   } catch { /* ignore */ }
 }
 
@@ -45,17 +46,11 @@ export function installTableResize() {
   document.addEventListener('mousemove', (e) => {
     if (drag) {
       if (drag.kind === 'col') {
-        // الحدّ بين A (على يمينه) و B (على يساره) في جدول عربي: تحريكه يمنى يصغّر A ويكبّر B. العمود المرن لا يُثبَّت فيمتص الفرق.
-        const dx = e.clientX - drag.x;
-        const { a, b, flex } = drag;
-        const pa = a?.style.width, pb = b?.style.width;
-        if (a && a !== flex) a.style.width = Math.max(24, Math.round(drag.wa - dx)) + 'px';
-        if (b && b !== flex) b.style.width = Math.max(24, Math.round(drag.wb + dx)) + 'px';
-        // لا نسمح للعمود المرن (المادة) أن ينضغط تحت 120px ولا للجدول أن يتجاوز عرضه: نتجاهل الحركة الزائدة
-        if (flex.getBoundingClientRect().width < 120 || drag.table.scrollWidth > (drag.table.parentElement?.clientWidth || 1e9) + 2) {
-          if (a && pa !== undefined) a.style.width = pa;
-          if (b && pb !== undefined) b.style.width = pb;
-        }
+        // الحدّ يتبع المؤشر تماماً: العمود A على يمين الحدّ في الجدول العربي، تحريكه يساراً يكبّره
+        const w = ths(drag.table).map((el) => el.getBoundingClientRect().width);
+        const all = ths(drag.table);
+        w[all.indexOf(drag.a)] = Math.max(MIN, Math.round(drag.wa - (e.clientX - drag.x)));
+        setWidths(drag.table, w);
       } else posSizes.set({ rowPad: Math.max(0, Math.min(60, Math.round(drag.pad + (e.clientY - drag.y) / 2))) });
       return;
     }
@@ -70,24 +65,16 @@ export function installTableResize() {
     if (h.col) {
       const all = ths(h.table);
       const i = all.indexOf(h.cell);
-      // الحدّ الأيمن للخلية: بينها وبين السابقة؛ الحدّ الأيسر: بينها وبين اللاحقة
-      const a = h.col === 'r' ? (all[i - 1] || null) : h.cell;
-      const b = h.col === 'r' ? h.cell : (all[i + 1] || null);
-      const wd = all.map((el) => el.getBoundingClientRect().width);
-      // العمود المرن ثابت لكل جدول (الأعرض عند أول سحب)؛ تغييره بين سحبتين كان يُرجع الأعمدة لعرض كلاس tailwind فتقفز كلها
-      let fi = Number(h.table.dataset.flex);
-      if (!(fi >= 0 && fi < all.length)) fi = Math.min(1, all.length - 1); // عمود المادة يمتص الفرق دائماً
-      h.table.dataset.flex = String(fi);
-      const flex = all[fi];
-      h.table.style.tableLayout = 'fixed';
-      all.forEach((el, k) => { el.style.width = k === fi ? 'auto' : wd[k] + 'px'; });
-      drag = { kind: 'col', a, b, wa: a ? a.getBoundingClientRect().width : 0, wb: b ? b.getBoundingClientRect().width : 0, flex, table: h.table, key: keyOf(h.table), x: e.clientX };
+      const a = h.col === 'r' ? all[i - 1] : h.cell; // العمود الذي يقع الحدّ عند طرفه الأيسر
+      if (!a) return;
+      setWidths(h.table, all.map((el) => el.getBoundingClientRect().width));
+      drag = { kind: 'col', a, wa: a.getBoundingClientRect().width, table: h.table, key: keyOf(h.table), x: e.clientX };
     } else drag = { kind: 'row', y: e.clientY, pad: posSizes.get().rowPad };
   });
   document.addEventListener('mouseup', () => {
     const d = drag;
     if (d && d.kind === 'col') {
-      try { localStorage.setItem(d.key, JSON.stringify(ths(d.table).map((el) => (el === d.flex ? 0 : Math.round(el.getBoundingClientRect().width))))); } catch { /* ignore */ }
+      try { localStorage.setItem(d.key, JSON.stringify({ v: 2, w: ths(d.table).map((el) => Math.round(el.getBoundingClientRect().width)) })); } catch { /* ignore */ }
     }
     drag = null;
   });

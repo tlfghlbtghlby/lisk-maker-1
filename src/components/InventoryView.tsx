@@ -108,15 +108,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     Array.from(th.parentElement!.children).forEach((h) => { const el = h as HTMLElement; if (el.dataset.col && el.offsetWidth) base[el.dataset.col] = el.offsetWidth; });
     const id = th.dataset.col, sx = e.clientX, w0 = base[id];
     let last = base;
-    // الحافة تفصل هذا العمود عن التالي على يساره: ما يكبره هذا يصغّره ذاك فيبقى عرض الجدول ثابتاً بدل أن يتمدد خارج الشاشة
-    const nb = (Array.from(th.parentElement!.children) as HTMLElement[]).slice(Array.from(th.parentElement!.children).indexOf(th) + 1).find((el) => el.dataset.col && el.offsetWidth);
-    const nid = nb?.dataset.col, n0 = nid ? base[nid] : 0;
-    const mv = (m: PointerEvent) => {
-      let d = Math.round(sx - m.clientX);
-      d = Math.max(40 - w0, d);
-      if (nid) d = Math.min(d, n0 - 40);
-      last = { ...base, [id]: w0 + d, ...(nid ? { [nid]: n0 - d } : {}) }; setColW(last);
-    };
+    // سحب مباشر: العمود يأخذ العرض الذي تسحب إليه بالضبط
+    const mv = (m: PointerEvent) => { last = { ...base, [id]: Math.max(16, Math.round(w0 + sx - m.clientX)) }; setColW(last); };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem('mufakir_inv_colw', JSON.stringify(last)); } catch { /* ignore */ } };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
