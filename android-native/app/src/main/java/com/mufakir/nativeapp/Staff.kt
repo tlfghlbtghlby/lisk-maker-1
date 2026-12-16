@@ -260,6 +260,12 @@ fun RepsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChange
 
 @Composable
 fun EmployeesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChanged: () -> Unit) {
+    var photos by remember { mutableStateOf(false) }
+    if (photos) AttendancePhotosScreen(sm, onBack = { photos = false }) else EmployeesMain(session, sm, onBack, onChanged, onPhotos = { photos = true })
+}
+
+@Composable
+private fun EmployeesMain(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChanged: () -> Unit, onPhotos: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val acc = sm?.settingsRaw?.optJSONObject("accounting")
@@ -289,6 +295,7 @@ fun EmployeesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onC
             }
             msg?.let { Text(it.second, color = if (it.first) cs.primary else cs.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
+        FilledTonalButton(onClick = onPhotos, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("📷 سجل الحضور بالصور (استلام من الكمبيوتر)") }
         Text("إحصاء هذا الشهر ($month)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
         if (emps.isEmpty()) Text("لا يوجد موظفون بعد.", color = cs.onSurfaceVariant, fontSize = 13.sp)
         emps.forEach { e ->
