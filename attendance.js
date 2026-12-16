@@ -177,7 +177,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     if (!c.shareOn || !c.sharePin || blocked(key)) { res.writeHead(blocked(key) ? 429 : 403); res.end(); return; }
     if (!sameStr(pin, c.sharePin)) { fail(key); res.writeHead(403); res.end(); return; }
     if (req.method === 'GET' && u.pathname === '/share/list') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(listFiles())); return;
+      const body = Buffer.from(JSON.stringify(listFiles())); res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length }); res.end(body); return; // طول ثابت ليقرأه الهاتف بلا ترميز مجزّأ
     }
     if (req.method === 'GET' && u.pathname === '/share/file') {
       const name = u.searchParams.get('name') || '';
