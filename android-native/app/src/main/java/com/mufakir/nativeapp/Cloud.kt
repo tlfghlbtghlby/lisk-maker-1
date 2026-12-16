@@ -440,8 +440,8 @@ fun serialsOf(p: JSONObject): List<String> {
 }
 data class Exp(val date: String, val category: String, val amount: Double, val id: String = "", val desc: String = "", val shiftNo: Int = 0)
 data class Income(val date: String, val amount: Double, val profit: Double, val id: String = "", val category: String = "", val desc: String = "")
-data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean)
-data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String)
+data class Pay(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val voided: Boolean, val alloc: Boolean, val employee: String = "")
+data class DebtEntry(val id: String, val customerId: String, val amount: Double, val date: String, val notes: String, val receipt: String, val employee: String = "")
 
 data class Cust(val id: String, val name: String, val phone: String, val debt: Double, val created: String = "", val points: Double = 0.0)
 
@@ -952,11 +952,11 @@ object StoreRepo {
         return StoreSummary(prods.length(), low, custs.length(), debtors, debt, tTotal, tCount, recent.take(5).map { it.second }, items, custList.sortedBy { it.name }, allInv.map { it.second },
             (0 until paysArr.length()).mapNotNull { paysArr.optJSONObject(it) }.sortedByDescending { it.optString("date") }.take(500).map {
                 Pay(it.optString("id"), it.optString("customerId"), it.optDouble("amount", 0.0), localTime(it.optString("date")), it.optString("notes"),
-                    it.optString("receiptNumber"), it.optBoolean("voided", false), (it.optJSONArray("allocations")?.length() ?: 0) > 0)
+                    it.optString("receiptNumber"), it.optBoolean("voided", false), (it.optJSONArray("allocations")?.length() ?: 0) > 0, it.optString("employee"))
             },
             (settingsObj.optJSONArray("customerDebtEntries") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
-                    DebtEntry(it.optString("id"), it.optString("customerId"), it.optDouble("amount", 0.0), localTime(it.optString("date")), it.optString("notes"), it.optString("receiptNumber"))
+                    DebtEntry(it.optString("id"), it.optString("customerId"), it.optDouble("amount", 0.0), localTime(it.optString("date")), it.optString("notes"), it.optString("receiptNumber"), it.optString("employee"))
                 }
             },
             ShiftRepo.parseShifts(shiftsArr, settingsObj),

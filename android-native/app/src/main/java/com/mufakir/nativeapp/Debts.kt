@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 private fun m(v: Double): String = java.text.NumberFormat.getInstance(java.util.Locale.US).format(Math.round(v))
 
 @Composable
-fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, payments: List<Pay>, entries: List<DebtEntry>, loading: Boolean, onChanged: () -> Unit) {
+fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, payments: List<Pay>, entries: List<DebtEntry>, loading: Boolean, onChanged: () -> Unit, shiftName: Map<String, String> = emptyMap()) {
     val cs = MaterialTheme.colorScheme
     var q by remember { mutableStateOf("") }
     var onlyDebt by remember { mutableStateOf(true) }
@@ -108,7 +108,7 @@ fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, pa
             }
         }
     }
-    sel?.let { c -> CustomerDialog(session, c, invoices.filter { it.customerId == c.id }, payments.filter { it.customerId == c.id }, entries.filter { it.customerId == c.id }, onDone = { sel = null; onChanged() }, onClose = { sel = null }) }
+    sel?.let { c -> CustomerDialog(session, c, invoices.filter { it.customerId == c.id }, payments.filter { it.customerId == c.id }, entries.filter { it.customerId == c.id }, shiftName, onDone = { sel = null; onChanged() }, onClose = { sel = null }) }
     if (adding) AddCustomerDialog(session, onDone = { adding = false; onChanged() }, onClose = { adding = false })
 }
 
@@ -119,29 +119,29 @@ private fun waNumber(p: String): String {
     return d
 }
 
-private data class StRow(val date: String, val what: String, val amt: Double, val bal: Double, val voided: Boolean = false)
+private data class StRow(val date: String, val what: String, val amt: Double, val bal: Double, val voided: Boolean = false, val emp: String = "")
 
 /** كشف زمني: رصيد افتتاحي = رصيد الزبون الحالي − مجموع الحركات، ثم كل حركة برصيدها بعدها (الدفعات الملغاة تظهر «ملغى» بلا أثر). */
-private fun statementRows(c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>): List<StRow> {
-    data class Ev(val date: String, val what: String, val amt: Double, val voided: Boolean = false)
+private fun statementRows(c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>, shiftName: Map<String, String> = emptyMap()): List<StRow> {
+    data class Ev(val date: String, val what: String, val amt: Double, val voided: Boolean = false, val emp: String = "")
     val ev = ArrayList<Ev>()
-    invs.forEach { val d = it.debtAfter - it.debtBefore; if (d > 0.0001) ev.add(Ev(it.date.take(16).replace('T', ' '), "قائمة " + it.number.takeLast(9), d)) }
-    ents.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دين يدوي " + it.notes, it.amount)) }
-    pays.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دفعة " + it.receipt, -it.amount, it.voided)) }
+    invs.forEach { val d = it.debtAfter - it.debtBefore; if (d > 0.0001) ev.add(Ev(it.date.take(16).replace('T', ' '), "قائمة " + it.number.takeLast(9), d, false, shiftName[it.shiftId] ?: "")) }
+    ents.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دين يدوي " + it.notes, it.amount, false, it.employee)) }
+    pays.forEach { ev.add(Ev(it.date.take(16).replace('T', ' '), "دفعة " + it.receipt, -it.amount, it.voided, it.employee)) }
     ev.sortBy { it.date }
     val open = c.debt - ev.filter { !it.voided }.sumOf { it.amt }
     var bal = open
     val out = ArrayList<StRow>()
     if (Math.abs(open) > 0.5) out.add(StRow("", "رصيد سابق", open, open))
-    ev.forEach { if (!it.voided) bal += it.amt; out.add(StRow(it.date, it.what, it.amt, bal, it.voided)) }
+    ev.forEach { if (!it.voided) bal += it.amt; out.add(StRow(it.date, it.what, it.amt, bal, it.voided, it.emp)) }
     return out
 }
 
 private fun statementLine(r: StRow) = (if (r.date.isEmpty()) "" else r.date + " · ") + r.what + (if (r.voided) " (ملغى)" else "") + " · " +
-    (if (r.amt >= 0) "+" else "−") + m(Math.abs(r.amt)) + (if (r.voided) "" else " ← " + m(r.bal))
+    (if (r.amt >= 0) "+" else "−") + m(Math.abs(r.amt)) + (if (r.voided) "" else " ← " + m(r.bal)) + (if (r.emp.isEmpty()) "" else " · الموظف: " + r.emp)
 
 @Composable
-private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>, onDone: () -> Unit, onClose: () -> Unit) {
+private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: List<Pay>, ents: List<DebtEntry>, shiftName: Map<String, String>, onDone: () -> Unit, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -166,7 +166,7 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
             ctx.startActivity(i)
         } catch (e: Exception) { err = "تعذر فتح التطبيق." }
     }
-    val stRows = remember(invs, pays, ents, c.debt) { statementRows(c, invs, pays, ents) }
+    val stRows = remember(invs, pays, ents, c.debt, shiftName) { statementRows(c, invs, pays, ents, shiftName) }
     var newestFirst by remember { mutableStateOf(true) }
     var cFrom by remember { mutableStateOf("") }
     var cTo by remember { mutableStateOf("") }
@@ -250,7 +250,7 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                             Text((if (r.date.isEmpty()) "" else r.date + " · ") + r.what + (if (r.voided) " (ملغى)" else ""), fontSize = 12.sp,
                                 color = if (r.voided) cs.onSurfaceVariant else cs.onSurface, textDecoration = if (r.voided) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
-                            Text((if (r.amt >= 0) "+" else "−") + m(Math.abs(r.amt)) + (if (r.voided) "" else "   الرصيد بعدها: " + m(r.bal)), fontSize = 11.sp,
+                            Text((if (r.amt >= 0) "+" else "−") + m(Math.abs(r.amt)) + (if (r.voided) "" else "   الرصيد بعدها: " + m(r.bal)) + (if (r.emp.isEmpty()) "" else "   ·   الموظف: " + r.emp), fontSize = 11.sp,
                                 color = if (r.amt >= 0) cs.error else cs.primary, fontWeight = FontWeight.Bold)
                         }
                     }

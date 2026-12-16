@@ -187,7 +187,7 @@ object Ops {
         val iso = isoNow(); val ts = System.currentTimeMillis(); val rec = "REC-$ts"
         custDebt(c, -amount, iso); tx.touch("customers", c)
         tx.add("payments", JSONObject().put("id", "pay_$ts").put("customerId", customer.id).put("customerName", customer.name)
-            .put("amount", amount).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec))
+            .put("amount", amount).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec).also { o -> if (Audit.actor != "—") o.put("employee", Audit.actor) })
         tx.commit()
         val st = tx.settings(); val cu = cur(st); val left = c.optDouble("totalDebt", 0.0)
         val body = listOf(Tg.head(s, "💵 <b>تسديد دين</b>"), "👤 الزبون: ${Tg.e(customer.name)}", "المبلغ المسدَّد: <b>${fm(amount)} $cu</b>",
@@ -223,7 +223,7 @@ object Ops {
         custDebt(c, -total, iso); tx.touch("customers", c)
         tx.add("payments", JSONObject().put("id", "pay_$ts").put("customerId", customer.id).put("customerName", customer.name)
             .put("amount", total).put("date", iso).put("notes", listOf(label, notes.trim()).filter { it.isNotEmpty() }.joinToString(" — "))
-            .put("receiptNumber", rec).put("allocations", al))
+            .put("receiptNumber", rec).put("allocations", al).also { o -> if (Audit.actor != "—") o.put("employee", Audit.actor) })
         tx.commit()
         Audit.log(s, "تسديد عدة قوائم", customer.name + " · " + total.toLong() + " · " + allocs.joinToString(",") { it.first.number })
         val st = tx.settings(); val cu = cur(st)
@@ -268,7 +268,7 @@ object Ops {
         val old = st.optJSONArray("customerDebtEntries") ?: JSONArray()
         val na = JSONArray()
         na.put(JSONObject().put("id", "dbt_" + ts.toString(36) + (1000..9999).random()).put("customerId", customer.id).put("customerName", customer.name)
-            .put("amount", amt).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec))
+            .put("amount", amt).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec).also { o -> if (Audit.actor != "—") o.put("employee", Audit.actor) })
         for (i in 0 until old.length()) na.put(old.get(i))
         st.put("customerDebtEntries", na); tx.settingsChanged()
         tx.commit()
