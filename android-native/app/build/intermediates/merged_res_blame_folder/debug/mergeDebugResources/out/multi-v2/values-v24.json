@@ -1,0 +1,19 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.mufakir.nativeapp-mergeDebugResources-2:/values-v24/values-v24.xml",
+            "map": [
+                {
+                    "source": "/root/.gradle/caches/8.14.3/transforms/7c838f0890742f2c09a05347bc02b0dd/transformed/appcompat-1.2.0/res/values-v24/values-v24.xml",
+                    "from": {
+                        "startLines": "2,3",
+                        "startColumns": "4,4",
+                        "startOffsets": "55,212",
+                        "endColumns": "156,134",
+                        "endOffsets": "207,342"
+                    }
+                }
+            ]
+        }
+    ]
+}
