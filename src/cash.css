@@ -98,3 +98,57 @@ html.cash .desk-col > main,html.cash .desk-col > main > *{max-width:none !import
 html.cash .desk-col > main td,html.cash .desk-col > main th{overflow-wrap:anywhere;line-height:1.5}
 html.cash .text-\[9px\],html.cash .text-\[10px\],html.cash .text-\[11px\]{font-size:13px !important}
 html.cash .text-xs{font-size:14px}
+
+/* =====================================================================
+   نقطة البيع بتصميم الكاشير: خلفية رمادية زرقاء داكنة، قوائم بتبويبات، شبكة مواد بيضاء بأسماء كبيرة،
+   سلة بصفوف صفراء، لوحة مجاميع سوداء، حقول بنفسجية فاتحة، وشريط أزرار أبيض سفلي.
+   ===================================================================== */
+html.cash:not(.dark) .desk-col > main:not(.desk-page){background:#3b4163;border-color:#2a3052;padding:8px}
+/* السلة أعرض من المواد كما في التصميم */
+html.cash .ck-split{grid-template-columns:minmax(0,1fr) 10px minmax(0,1.45fr) !important}
+html.cash:not(.dark) .ck-split input:not([type=checkbox]):not([type=radio]):not([type=range]),
+html.cash:not(.dark) .ck-split select{background:#e7ebff !important;border:1px solid #cfd6f7 !important;border-radius:6px !important;color:#1e2a52}
+
+/* قوائم 1..4 كتبويبات */
+html.cash [data-testid="draft-tabs"]{max-width:none !important;gap:4px;padding:0}
+html.cash [data-testid="draft-tabs"] > button{
+  width:auto !important;height:auto !important;min-width:92px;padding:9px 14px;border-radius:6px 6px 0 0 !important;font-size:14px;font-weight:700;
+  background:#4d5479 !important;color:#fff !important;border:0 !important;box-shadow:none !important;ring:0;
+}
+html.cash [data-testid="draft-tabs"] > button::before{content:"قائمة "}
+html.cash [data-testid="draft-tabs"] > button.bg-emerald-600{background:#f7f0dc !important;color:#2b2f45 !important}
+
+/* شبكة المواد: ثلاثة أعمدة ومربعات بيضاء بالاسم الكبير */
+html.cash:not(.dark) .desk-col > main div:has(> [data-kb-index]){grid-template-columns:repeat(3,minmax(0,1fr)) !important;background:#f1f1f3;border:1px solid #b9bcc6}
+html.cash:not(.dark) .desk-col > main div:has(> [data-kb-index]) > [data-kb-index]{
+  background:#f3f3f5;border:1px solid #b9bcc6 !important;min-height:74px;display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;color:#1f2433;padding:6px 8px;
+}
+html.cash:not(.dark) .desk-col > main div:has(> [data-kb-index]) > [data-kb-index]:hover{background:#fff;outline:2px solid #f5a524;outline-offset:-2px}
+
+/* السلة: صفوف صفراء متناوبة */
+html.cash:not(.dark) .desk-cart-list{background:#fbe9a1;border:1px solid #d8c473;border-radius:6px;min-height:220px}
+html.cash:not(.dark) .desk-cart-list::before{background:#fff;color:#2b2f45;border-bottom:1px solid #d8c473;font-weight:700}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]{background:#fdf3b5 !important;border-color:#e1d083 !important;color:#2b2f45}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]:nth-child(odd){background:#f4e290 !important}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"] span.w-5.h-5{background:transparent !important;color:#2b2f45 !important}
+
+/* لوحة المجاميع السوداء */
+html.cash:not(.dark) .desk-cart-foot{background:#14151c !important;border:1px solid #000 !important;border-radius:10px;color:#fff;padding:10px 12px}
+html.cash:not(.dark) .desk-cart-foot .desk-total-row{background:transparent;border:0;padding:2px 4px}
+html.cash:not(.dark) .desk-cart-foot .desk-total-row > span:first-child{color:#f5a524;font-weight:700;font-size:14px}
+html.cash:not(.dark) .desk-cart-foot .desk-total-row > span:last-child{color:#fff;font-size:24px;font-weight:700}
+html.cash:not(.dark) .desk-cart-foot .text-slate-700,html.cash:not(.dark) .desk-cart-foot .text-slate-600{color:#d6d9e6}
+
+/* شريط الأزرار البيضاء: أيقونة فوق الاسم، ملتصقة */
+html.cash:not(.dark) .desk-cart-foot .grid.grid-cols-2 > button,
+html.cash:not(.dark) .desk-cart-foot button[data-testid="quick-cash"],
+html.cash:not(.dark) .desk-cart-foot button[data-testid="quick-credit"]{
+  background:#fff !important;border:0 !important;border-radius:0 !important;color:#2b2f45 !important;box-shadow:none !important;
+  flex-direction:column !important;font-weight:700 !important;border-inline-start:1px solid #d6d6d6 !important;
+}
+html.cash:not(.dark) .desk-cart-foot .grid.grid-cols-2{gap:0 !important;border-radius:8px;overflow:hidden;background:#fff}
+html.cash .desk-actionbar{background:#fff;border-top:0;border-radius:0 0 8px 8px;gap:0;margin-inline:0}
+html.cash .desk-act{border-radius:0;border:0;border-inline-start:1px solid #d6d6d6;background:#fff;flex:1 1 0;box-shadow:none}
+html.cash .desk-act-red{background:#c0391b;color:#fff}
+html.cash .desk-act-red .desk-act-ic{color:#fff}
