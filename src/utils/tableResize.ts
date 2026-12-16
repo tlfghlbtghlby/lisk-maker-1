@@ -14,8 +14,15 @@ function applySaved(t: HTMLTableElement) {
     const w: number[] | null = JSON.parse(localStorage.getItem(keyOf(t)) || 'null');
     const h = ths(t);
     if (!w || w.length !== h.length) return;
+    if (!w.includes(0)) { localStorage.removeItem(keyOf(t)); return; } // صيغة قديمة بلا عمود مرن: كانت تسبب انضغاط المادة
     t.style.tableLayout = 'fixed';
+    const MINFLEX = 120;
     h.forEach((el, i) => { if (w[i] > 0) el.style.width = w[i] + 'px'; else { el.style.width = 'auto'; t.dataset.flex = String(i); } }); // 0 = العمود المرن يأخذ الباقي (auto صريحة كي لا تعود لعرض كلاس tailwind)
+    // عروض محفوظة قديمة/خاطئة تخنق العمود المرن (المادة) أو تتجاوز الجدول: نرجع للوضع الافتراضي
+    const flexEl = h[Number(t.dataset.flex)];
+    if (flexEl && (flexEl.getBoundingClientRect().width < MINFLEX || t.scrollWidth > t.parentElement!.clientWidth + 2)) {
+      localStorage.removeItem(keyOf(t)); t.style.tableLayout = ''; delete t.dataset.flex; h.forEach((el) => { el.style.width = ''; });
+    }
   } catch { /* ignore */ }
 }
 
@@ -41,8 +48,14 @@ export function installTableResize() {
         // الحدّ بين A (على يمينه) و B (على يساره) في جدول عربي: تحريكه يمنى يصغّر A ويكبّر B. العمود المرن لا يُثبَّت فيمتص الفرق.
         const dx = e.clientX - drag.x;
         const { a, b, flex } = drag;
+        const pa = a?.style.width, pb = b?.style.width;
         if (a && a !== flex) a.style.width = Math.max(24, Math.round(drag.wa - dx)) + 'px';
         if (b && b !== flex) b.style.width = Math.max(24, Math.round(drag.wb + dx)) + 'px';
+        // لا نسمح للعمود المرن (المادة) أن ينضغط تحت 120px ولا للجدول أن يتجاوز عرضه: نتجاهل الحركة الزائدة
+        if (flex.getBoundingClientRect().width < 120 || drag.table.scrollWidth > (drag.table.parentElement?.clientWidth || 1e9) + 2) {
+          if (a && pa !== undefined) a.style.width = pa;
+          if (b && pb !== undefined) b.style.width = pb;
+        }
       } else posSizes.set({ rowPad: Math.max(0, Math.min(60, Math.round(drag.pad + (e.clientY - drag.y) / 2))) });
       return;
     }
