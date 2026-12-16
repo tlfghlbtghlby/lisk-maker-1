@@ -35,8 +35,8 @@ object Cloud {
     private fun get(cfg: CloudCfg, path: String): String {
         val c = URL(cfg.url + "/rest/v1/" + path).openConnection() as HttpURLConnection
         try {
-            c.connectTimeout = 15000
-            c.readTimeout = 25000
+            c.connectTimeout = 30000
+            c.readTimeout = 90000
             c.setRequestProperty("apikey", cfg.key)
             c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             c.setRequestProperty("Accept", "application/json")
@@ -72,8 +72,8 @@ object Cloud {
         val c = URL(cfg.url + "/rest/v1/documents?collection=eq.${enc(collection)}&id=eq.${enc(id)}").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "DELETE"
-            c.connectTimeout = 15000
-            c.readTimeout = 25000
+            c.connectTimeout = 30000
+            c.readTimeout = 90000
             c.setRequestProperty("apikey", cfg.key)
             c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))
             val code = c.responseCode
@@ -169,8 +169,8 @@ object Cloud {
         val c = URL(cfg.url + "/rest/v1/documents?on_conflict=collection,id").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
-            c.connectTimeout = 15000
-            c.readTimeout = 30000
+            c.connectTimeout = 30000
+            c.readTimeout = 90000
             c.doOutput = true
             c.setRequestProperty("apikey", cfg.key)
             c.setRequestProperty("Authorization", "Bearer " + ShopTokens.bearer(cfg))

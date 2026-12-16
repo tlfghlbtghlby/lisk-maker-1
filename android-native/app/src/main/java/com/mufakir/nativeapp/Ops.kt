@@ -400,6 +400,7 @@ val Throwable.msg: String
                 else -> m
             }
         } ?: "حدث خطأ. حاول مرة أخرى."
+        is java.net.SocketTimeoutException -> "الإنترنت بطيء جداً ولم يكتمل الطلب. انتقل إلى شبكة أقوى ثم أعد المحاولة."
         is java.io.IOException -> "تعذّر الاتصال بالسحابة. تحقق من الإنترنت ثم أعد المحاولة."
         is SecurityException -> "لا يوجد إذن لتنفيذ هذا الإجراء."
         else -> "حدث خطأ غير متوقع. حاول مرة أخرى."
