@@ -15,7 +15,7 @@ function applySaved(t: HTMLTableElement) {
     const h = ths(t);
     if (!w || w.length !== h.length) return;
     t.style.tableLayout = 'fixed';
-    h.forEach((el, i) => { if (w[i] > 0) el.style.width = w[i] + 'px'; else el.style.width = ''; }); // 0 = العمود المرن يأخذ الباقي
+    h.forEach((el, i) => { if (w[i] > 0) el.style.width = w[i] + 'px'; else { el.style.width = 'auto'; t.dataset.flex = String(i); } }); // 0 = العمود المرن يأخذ الباقي (auto صريحة كي لا تعود لعرض كلاس tailwind)
   } catch { /* ignore */ }
 }
 
@@ -61,9 +61,13 @@ export function installTableResize() {
       const a = h.col === 'r' ? (all[i - 1] || null) : h.cell;
       const b = h.col === 'r' ? h.cell : (all[i + 1] || null);
       const wd = all.map((el) => el.getBoundingClientRect().width);
-      const flex = all[wd.indexOf(Math.max(...wd))];
+      // العمود المرن ثابت لكل جدول (الأعرض عند أول سحب)؛ تغييره بين سحبتين كان يُرجع الأعمدة لعرض كلاس tailwind فتقفز كلها
+      let fi = Number(h.table.dataset.flex);
+      if (!(fi >= 0 && fi < all.length)) fi = Math.min(1, all.length - 1); // عمود المادة يمتص الفرق دائماً
+      h.table.dataset.flex = String(fi);
+      const flex = all[fi];
       h.table.style.tableLayout = 'fixed';
-      all.forEach((el, k) => { el.style.width = el === flex ? '' : wd[k] + 'px'; });
+      all.forEach((el, k) => { el.style.width = k === fi ? 'auto' : wd[k] + 'px'; });
       drag = { kind: 'col', a, b, wa: a ? a.getBoundingClientRect().width : 0, wb: b ? b.getBoundingClientRect().width : 0, flex, table: h.table, key: keyOf(h.table), x: e.clientX };
     } else drag = { kind: 'row', y: e.clientY, pad: posSizes.get().rowPad };
   });
