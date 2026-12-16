@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import type { AttendanceRec, Employee } from '../types';
 import { todayStr } from '../utils/staff';
+import QRCode from 'qrcode';
+import { staffCloudAvailable, createStaffKey, revokeStaffKeys, publishStaffEmployees, staffKeyCount, readCloudAttendance, type CloudAtt } from '../utils/staffCloud';
 
 type FileRow = { file: string; date: string; time: string; kind: string; name: string; code: string; late: number; photo: boolean };
 type DayRow = { key: string; date: string; name: string; inAt?: string; outAt?: string; late: number; absent?: boolean; inFile?: string; outFile?: string };
@@ -21,7 +23,26 @@ export default function AttendancePhotosLog() {
   const { settings } = useApp() as any;
   const acc = settings.accounting || {};
   const emps: Employee[] = acc.employees || [];
-  const cloud: AttendanceRec[] = acc.attendance || [];
+  const [cloudRecs, setCloudRecs] = useState<CloudAtt[]>([]);
+  const cloud = useMemo(() => [...(acc.attendance || []), ...cloudRecs] as AttendanceRec[], [acc.attendance, cloudRecs]);
+  const hasAcct = staffCloudAvailable();
+  const [keyText, setKeyText] = useState('');
+  const [qr, setQr] = useState('');
+  const [nKeys, setNKeys] = useState(0);
+  const loadAcct = useCallback(() => {
+    if (!hasAcct) return;
+    readCloudAttendance().then(setCloudRecs).catch(() => {});
+    staffKeyCount().then(setNKeys).catch(() => {});
+  }, [hasAcct]);
+  useEffect(() => { loadAcct(); }, [loadAcct]);
+  const acct = async (fn: () => Promise<string>) => {
+    setBusy(true); setMsg(null);
+    try { const t = await fn(); setMsg({ ok: true, text: t }); } catch { setMsg({ ok: false, text: 'تعذّر الاتصال بحسابك، حاول بعد قليل' }); }
+    setBusy(false); loadAcct();
+  };
+  const makeKey = () => acct(async () => { const k = await createStaffKey(); setKeyText(k); setQr(await QRCode.toDataURL(k, { errorCorrectionLevel: 'L', margin: 2, width: 380 })); return 'تم إنشاء المفتاح. انسخه أو اعرض رمز QR على جهاز التسجيل'; });
+  const stopKeys = () => acct(async () => { await revokeStaffKeys(); setKeyText(''); setQr(''); return 'أُوقفت كل المفاتيح. لن يتصل أي جهاز تسجيل بها بعد الآن'; });
+  const sendAcctEmps = () => acct(async () => `تم نشر ${await publishStaffEmployees(emps)} موظف لبرنامج التسجيل`);
   const canRecv = !!api()?.attendancePull;
   const [key, setKey] = useState(lsGet());
   const [busy, setBusy] = useState(false);
@@ -81,6 +102,27 @@ export default function AttendancePhotosLog() {
             <button onClick={() => api().attendanceOpenFolder()} className="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-600 text-sm font-bold">📂 المجلد</button>
           </div>
           {msg && <div className={`rounded-lg px-3 py-2 text-xs font-bold ${msg.ok ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'}`}>{msg.text}</div>}
+        </div>)}
+      {hasAcct && (
+        <div className="rounded-xl bg-slate-50 dark:bg-slate-700/40 p-2.5 space-y-2" data-testid="att-key-card">
+          <b className="text-xs">🔑 مفتاح برنامج التسجيل</b>
+          <p className="text-xs text-slate-500">يُدخَل المفتاح مرة واحدة فقط في برنامج «تسجيل الموظفين» (لصقاً أو بمسح الرمز بكاميرته)، وبعدها يعمل البرنامج وحده بلا تسجيل دخول. يفتح الحضور فقط ولا يصل إلى فواتيرك أو حساباتك، ويمكن إيقافه في أي وقت. المفاتيح الفعّالة الآن: {nKeys}</p>
+          <div className="flex flex-wrap gap-2">
+            <button disabled={busy} onClick={makeKey} className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold disabled:opacity-50">إنشاء مفتاح</button>
+            <button disabled={busy} onClick={sendAcctEmps} className="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-600 text-sm font-bold disabled:opacity-50">نشر قائمة الموظفين للتسجيل</button>
+            <button disabled={busy || !nKeys} onClick={stopKeys} className="px-3 py-2 rounded-lg bg-rose-100 text-rose-800 text-sm font-bold disabled:opacity-50">إيقاف كل المفاتيح</button>
+            <button disabled={busy} onClick={loadAcct} className="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-600 text-sm font-bold disabled:opacity-50">تحديث السجل</button>
+          </div>
+          {!canRecv && msg && <div className={`rounded-lg px-3 py-2 text-xs font-bold ${msg.ok ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'}`}>{msg.text}</div>}
+          {keyText && (
+            <div className="flex flex-wrap gap-3 items-start">
+              {qr && <img src={qr} alt="" className="w-40 h-40 rounded bg-white p-1" />}
+              <div className="flex-1 min-w-[200px] space-y-1">
+                <textarea readOnly dir="ltr" value={keyText} rows={4} onFocus={e => e.currentTarget.select()} className={inp + ' w-full text-xs break-all'} />
+                <button onClick={() => navigator.clipboard?.writeText(keyText).then(() => setMsg({ ok: true, text: 'تم النسخ' }), () => setMsg({ ok: false, text: 'تعذّر النسخ، انسخه يدوياً' }))} className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-600 text-xs font-bold">📋 نسخ المفتاح</button>
+                <p className="text-[11px] text-rose-600">لا تعرض هذا المفتاح لأحد غير جهاز التسجيل. لا يظهر مرة أخرى بعد إغلاق الصفحة.</p>
+              </div>
+            </div>)}
         </div>)}
       <div className="flex flex-wrap gap-2">
         <input type="month" value={month} onChange={e => setMonth(e.target.value)} className={inp} />

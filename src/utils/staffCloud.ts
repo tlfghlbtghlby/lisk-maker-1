@@ -1,0 +1,66 @@
+// ربط برنامج «تسجيل الموظفين» بحساب المحل: مفتاح خاص بالبرنامج (يفتح الحضور فقط)، وقائمة الموظفين برموز مجزّأة، وقراءة سجل الحضور.
+// كله يُحفظ في سحابة المحل نفسه (مجموعتا r_staff و r_attendance). الصور تبقى على جهاز التسجيل.
+import { shopClientFor } from './shopCloud';
+import type { Employee } from '../types';
+
+const uid = (): string => { try { return JSON.parse(localStorage.getItem('active_client_session') || 'null')?.uid || ''; } catch { return ''; } };
+const client = () => { const u = uid(); return u ? shopClientFor('stores', 'store_' + u) : null; };
+const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b as ArrayBuffer), (x) => x.toString(16).padStart(2, '0')).join('');
+const te = new TextEncoder();
+const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', te.encode(s)));
+/** نفس معاملات برنامج التسجيل: PBKDF2-SHA256، 50000 دورة، الملح نص hex. */
+async function pbkdf2(code: string, salt: string) {
+  const k = await crypto.subtle.importKey('raw', te.encode(code), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode(salt), iterations: 50000 }, k, 256));
+}
+
+export const staffCloudAvailable = () => !!client();
+
+async function getDoc(collection: string, id: string): Promise<any | null> {
+  const cl = client(); if (!cl) throw new Error('no cloud');
+  const { data, error } = await cl.from('documents').select('data').eq('collection', collection).eq('id', id).maybeSingle();
+  if (error) throw error;
+  return (data as any)?.data || null;
+}
+async function putDoc(collection: string, id: string, data: any) {
+  const cl = client(); if (!cl) throw new Error('no cloud');
+  const { error } = await cl.from('documents').upsert({ collection, id, data: { ...data, updatedAt: new Date().toISOString() } }, { onConflict: 'collection,id' });
+  if (error) throw error;
+}
+
+export async function staffKeyCount(): Promise<number> { return ((await getDoc('r_staff', 'keys'))?.keys || []).length; }
+
+/** ينشئ مفتاحاً جديداً (يبقى آخر 4 مفاتيح فعّالة) ويرجع نصه الكامل ليُنسخ أو يُمسح. المخزّن في السحابة تجزئته فقط. */
+export async function createStaffKey(): Promise<string> {
+  const u = uid(); if (!u) throw new Error('no user');
+  const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const keys = (((await getDoc('r_staff', 'keys'))?.keys || []) as any[]).slice(-3);
+  keys.push({ hash: await sha256(secret), at: new Date().toISOString() });
+  await putDoc('r_staff', 'keys', { keys });
+  const b = btoa(unescape(encodeURIComponent(JSON.stringify({ u, s: secret })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return 'MFK1-' + b;
+}
+export async function revokeStaffKeys() { await putDoc('r_staff', 'keys', { keys: [] }); }
+
+/** ينشر قائمة الموظفين لبرنامج التسجيل: الأسماء والرقم المرجعي وتجزئة الرمز (لا رمز صريح). يعيد عدد المنشورين. */
+export async function publishStaffEmployees(emps: Employee[]): Promise<number> {
+  const old: any[] = (await getDoc('r_staff', 'employees'))?.list || [];
+  let next = Math.max(1000, ...old.map((e) => Number(e.ref) || 0)) + 1;
+  const list: any[] = [];
+  for (const e of emps) {
+    const code = String(e.code || '').trim();
+    if (!code || e.active === false) continue;
+    const salt = hex(crypto.getRandomValues(new Uint8Array(8)));
+    list.push({ id: e.id, name: e.name, ref: old.find((o) => o.id === e.id)?.ref || next++, salt, hash: await pbkdf2(code, salt), alg: 'p50k', shiftStart: e.shiftStart || '', graceMin: Number(e.graceMin) || 0, faceDesc: e.faceDesc || undefined });
+  }
+  await putDoc('r_staff', 'employees', { list });
+  return list.length;
+}
+
+export interface CloudAtt { id: string; empId: string; date: string; inAt?: string; outAt?: string; lateMin?: number }
+export async function readCloudAttendance(): Promise<CloudAtt[]> {
+  const cl = client(); if (!cl) return [];
+  const { data, error } = await cl.from('documents').select('data').eq('collection', 'r_attendance').order('id', { ascending: false }).limit(2000);
+  if (error) throw error;
+  return ((data as any[]) || []).map((r) => r.data).filter((d) => d && d.empId && d.date);
+}
