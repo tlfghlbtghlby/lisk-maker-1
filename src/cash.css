@@ -234,3 +234,23 @@ html.cash .ck-iconstrip button:disabled{opacity:.35;cursor:not-allowed}
   html.cash [data-testid="list-mode-paper"] > .desk-cart-foot{grid-column:1;grid-row:5}
   html.cash .ck-iconstrip{display:none}
 }
+
+/* لوحة المجاميع: خلفية كحلية فعلاً (قاعدة الورقة البيضاء أقوى منها) ونصوص فاتحة، مع عدد المواد والمجاميع */
+html.cash:not(.dark) .desk-col > main [data-testid="list-mode-paper"] > .desk-cart-foot{background:var(--navy) !important;color:#fff;border:0 !important}
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .text-slate-400,
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .text-slate-500,
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .text-slate-600,
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .text-slate-700,
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .text-slate-800,
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .text-slate-900{color:#e3e8f7 !important}
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot label,
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .font-bold{color:#e3e8f7}
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot .desk-total-row > span:first-child{color:#f5a524 !important}
+html.cash .ck-sumbox{display:grid;gap:8px;margin-bottom:6px}
+html.cash .ck-sumbox > div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--navy2);border:1px solid #3a4a7a;border-radius:6px;padding:8px 10px}
+html.cash .ck-sumbox span{color:#f5a524;font-weight:700;font-size:14px}
+html.cash .ck-sumbox b{color:#fff;font-size:20px;font-weight:700;font-family:ui-monospace,Consolas,monospace}
+/* أكبر في الأعلى: رأس القائمة وأزراره */
+html.cash [data-testid="list-mode-paper"] > .border-b{font-size:14px;padding:10px 12px !important;gap:8px !important}
+html.cash [data-testid="list-mode-paper"] > .border-b button{min-height:34px;font-size:14px}
+html.cash [data-testid="list-mode-paper"] > :first-child{padding:10px 14px !important;font-size:15px}
