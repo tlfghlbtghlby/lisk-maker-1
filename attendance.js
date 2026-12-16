@@ -31,9 +31,9 @@ a{color:#c7d2fe;font-size:12px}.card{background:rgba(255,255,255,.1);border-radi
 
 const PUNCH_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تسجيل الموظفين</title><style>${CSS}
 .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0;direction:ltr}.keys button{font-size:22px;padding:16px 0;margin:0}
-#code{font-size:28px;letter-spacing:6px}video{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}</style></head><body><div class="box"><h1>🕘 تسجيل الحضور والانصراف</h1>
+#code{font-size:28px;letter-spacing:6px}video{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}video.on{position:static;width:100%;height:auto;opacity:1;pointer-events:auto;border-radius:16px;margin-top:8px;transform:scaleX(-1)}</style></head><body><div class="box"><h1>🕘 تسجيل الحضور والانصراف</h1>
 <input id="code" inputmode="numeric" autocomplete="off" placeholder="اكتب رمزك" autofocus>
-<div class="keys" id="keys"></div><div id="msg"></div><video id="v" playsinline muted></video><p><a href="/admin">إعدادات المدير</a></p></div>
+<div class="keys" id="keys"></div><button id="fb">🙂 تسجيل بالوجه</button><div id="msg"></div><video id="v" playsinline muted></video><p><a href="/admin">إعدادات المدير</a></p></div>
 <script>
 var c=document.getElementById('code'),m=document.getElementById('msg'),v=document.getElementById('v'),stream=null,busy=false;
 var kb=document.getElementById('keys');['1','2','3','4','5','6','7','8','9','⌫','0','✓'].forEach(function(k){var b=document.createElement('button');b.textContent=k;if(k==='✓')b.className='ok';b.onclick=function(){if(k==='⌫')c.value=c.value.slice(0,-1);else if(k==='✓')go();else c.value+=k;c.focus()};kb.appendChild(b)});
@@ -41,6 +41,11 @@ c.addEventListener('keydown',function(e){if(e.key==='Enter')go()});
 function show(ok,t){m.className=ok?'g':'r';m.textContent=t;clearTimeout(show.t);show.t=setTimeout(function(){m.className='';m.textContent=''},6000)}
 async function cam(){try{if(!stream)stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=stream;await v.play();await new Promise(function(r){setTimeout(r,500)});
 var k=document.createElement('canvas');k.width=480;k.height=Math.round(480*(v.videoHeight||360)/(v.videoWidth||480));k.getContext('2d').drawImage(v,0,0,k.width,k.height);return k.toDataURL('image/jpeg',0.7)}catch(e){return ''}}
+var fm=false,fapi=null,fb=document.getElementById('fb');
+function lj(src){return new Promise(function(a,b){var t=document.createElement('script');t.src=src;t.onload=a;t.onerror=b;document.head.appendChild(t)})}
+function faceOff(){fm=false;v.className='';fb.textContent='🙂 تسجيل بالوجه'}
+fb.onclick=async function(){if(fm){faceOff();return}try{show(true,'جارٍ تجهيز التعرف على الوجه...');if(!window.faceapi)await lj('/face/face-api.js');fapi=window.faceapi;await Promise.all([fapi.nets.tinyFaceDetector.loadFromUri('/face/'),fapi.nets.faceLandmark68TinyNet.loadFromUri('/face/'),fapi.nets.faceRecognitionNet.loadFromUri('/face/')]);if(!stream)stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=stream;await v.play();v.className='on';fm=true;fb.textContent='⏹ إيقاف الوجه';show(true,'انظر إلى الكاميرا');tickF()}catch(e){show(false,'تعذّر تشغيل الوجه')}};
+async function tickF(){if(!fm)return;var wait=800;if(!busy){busy=true;try{var r=await fapi.detectSingleFace(v,new fapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5})).withFaceLandmarks(true).withFaceDescriptor();if(r){var k=document.createElement('canvas');k.width=480;k.height=Math.round(480*(v.videoHeight||360)/(v.videoWidth||480));k.getContext('2d').drawImage(v,0,0,k.width,k.height);var rs=await fetch('/api/face',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({desc:Array.from(r.descriptor),photo:k.toDataURL('image/jpeg',0.7)})});var j=await rs.json();if(j.text){show(!!j.ok,j.text);wait=5000}}}catch(e){}busy=false}setTimeout(tickF,wait)}
 async function go(){if(busy)return;var code=c.value.trim();c.value='';if(!code)return;busy=true;
 try{var photo=await cam();var r=await fetch('/api/punch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,photo:photo})});var j=await r.json();show(!!j.ok,j.text||'تعذّر التسجيل')}catch(e){show(false,'تعذّر التسجيل')}busy=false;c.focus()}
 </script></body></html>`;
@@ -114,6 +119,34 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     writeEmployees(l);
     return l;
   }
+  // بصمات الوجوه (قوالب بيومترية) في مجلد بيانات البرنامج لا في مجلد المستندات
+  const facesFile = () => nodePath.join(userDataDir(), 'faces.json');
+  const loadFaces = () => { try { const f = JSON.parse(fs.readFileSync(facesFile(), 'utf-8')); return f && typeof f === 'object' ? f : {}; } catch { return {}; } };
+  const goodDesc = (d) => Array.isArray(d) && d.length === 128 && d.every((x) => Number.isFinite(x));
+  const faceHits = { id: '', n: 0, t: 0 }, lastFace = new Map();
+  /** مطابقة بصمة وجه (128 رقماً من الصفحة): تحتاج مطابقتين متتاليتين لنفس الموظف، ولا تتكرر له قبل دقيقة. */
+  function punchFace(desc, photo) {
+    if (!goodDesc(desc)) return { ok: false };
+    let best = null;
+    for (const [id, f] of Object.entries(loadFaces())) {
+      if (!goodDesc(f)) continue;
+      let sum = 0; for (let i = 0; i < 128; i++) { const x = desc[i] - f[i]; sum += x * x; }
+      const dist = Math.sqrt(sum);
+      if (!best || dist < best.dist) best = { id, dist };
+    }
+    if (!best || best.dist >= 0.5) { faceHits.n = 0; return { ok: false }; }
+    const now = Date.now();
+    if (faceHits.id === best.id && now - faceHits.t < 6000) faceHits.n++; else { faceHits.id = best.id; faceHits.n = 1; }
+    faceHits.t = now;
+    if (faceHits.n < 2) return { ok: false };
+    faceHits.n = 0;
+    if (now - (lastFace.get(best.id) || 0) < 60_000) return { ok: false };
+    const e = loadEmployees().find((x) => x.id === best.id);
+    if (!e) return { ok: false };
+    lastFace.set(best.id, now);
+    return record(e, photo);
+  }
+
   // قائمة الموظفين من الحساب (رموز مجزّأة جاهزة): تحل محل المحلية
   async function syncEmployees() {
     const l = await cloud.employees();
@@ -121,6 +154,9 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     const clean = l.filter((e) => e && e.id && e.salt && e.hash).map((e) => ({ id: String(e.id), name: safe(e.name), ref: Number(e.ref) || 0, salt: String(e.salt), hash: String(e.hash), alg: e.alg === 'p50k' ? 'p50k' : undefined, shiftStart: /^\d{1,2}:\d{2}$/.test(e.shiftStart || '') ? e.shiftStart : '', graceMin: Number(e.graceMin) || 0 }));
     if (!clean.length) return false;
     writeEmployees(clean);
+    const faces = {};
+    for (const e of l) if (e && e.id && goodDesc(e.faceDesc)) faces[String(e.id)] = e.faceDesc;
+    try { ensure(userDataDir()); fs.writeFileSync(facesFile(), JSON.stringify(faces)); } catch { /* تجاهل */ }
     return true;
   }
   function saveEmployees(list) {
@@ -150,6 +186,9 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     const e = c ? loadEmployees().find((x) => x.salt && x.hash && sameStr(verifyHash(x, c), x.hash)) : null;
     if (!e) { fail('punch'); return { ok: false, text: 'رمز غير صحيح' }; }
     tries.delete('punch');
+    return record(e, photoDataUrl);
+  }
+  function record(e, photoDataUrl) {
     const d = new Date();
     const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const dir = ensure(nodePath.join(baseDir(), date.slice(0, 7)));
@@ -229,11 +268,21 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
       try { const b = fs.readFileSync(createRequire(import.meta.url).resolve('jsqr/dist/jsQR.js')); res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }); res.end(b); } catch { res.writeHead(404); res.end(); }
       return;
     }
+    if (req.method === 'GET' && url.startsWith('/face/')) {
+      const n = url.slice(6);
+      try {
+        if (!/^[A-Za-z0-9._-]{1,80}$/.test(n)) throw new Error('bad');
+        const b = fs.readFileSync(new URL('./face/' + n, import.meta.url));
+        res.writeHead(200, { 'Content-Type': n.endsWith('.js') ? 'text/javascript' : n.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'Cache-Control': 'max-age=86400' }); res.end(b);
+      } catch { res.writeHead(404); res.end(); }
+      return;
+    }
     if (req.method === 'GET' && url === '/setup') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(SETUP_PAGE); return; }
     if (req.method === 'GET' && (url === '/attendance' || url === '/') && !cloud.linked() && !loadEmployees().length && !String(req.url).includes('local=1')) { res.writeHead(302, { Location: '/setup' }); res.end(); return; }
     if (req.method === 'GET' && (url === '/attendance' || url === '/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(PUNCH_PAGE); return; }
     if (req.method === 'GET' && url === '/admin') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(ADMIN_PAGE); return; }
     if (req.method === 'POST' && okOrigin && jsonReq(req)) {
+      if (url === '/api/face') { readJson(req, res, (j) => { try { return punchFace(j.desc, j.photo); } catch { return { ok: false }; } }); return; }
       if (url === '/api/punch') { readJson(req, res, (j) => { try { return punch(j.code, j.photo); } catch { return { ok: false, text: 'تعذّر التسجيل' }; } }); return; }
       if (url === '/api/setup') { readJson(req, res, async (j) => { const r = await cloud.setKey(j.key); if (r.ok) await syncEmployees(); return r; }, 2000); return; }
       if (url === '/api/admin') { readJson(req, res, (j) => admin(j), 10_000); return; }
@@ -287,12 +336,12 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     await applyShare();
     if (cloud.linked() && !timers.length) {
       void syncEmployees().then(() => cloud.flush());
-      timers = [setInterval(() => void syncEmployees(), 10 * 60_000), setInterval(() => void cloud.flush(), 60_000)];
+      timers = [setInterval(() => void syncEmployees(), 60_000), setInterval(() => void cloud.flush(), 60_000)];
       timers.forEach((t) => t.unref && t.unref());
     }
     return localPort;
   }
   const stop = () => { timers.forEach(clearInterval); timers = []; try { localServer && localServer.close(); shareServer && shareServer.close(); } catch { /* تجاهل */ } };
 
-  return { start, stop, punch, saveEmployees, syncEmployees, cloud, listFiles, baseDir, url: () => (localPort ? `http://127.0.0.1:${localPort}/attendance` : ''), ports: () => ({ localPort, sharePort }) };
+  return { start, stop, punch, punchFace, saveEmployees, syncEmployees, cloud, listFiles, baseDir, url: () => (localPort ? `http://127.0.0.1:${localPort}/attendance` : ''), ports: () => ({ localPort, sharePort }) };
 }

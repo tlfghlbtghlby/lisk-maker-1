@@ -25,6 +25,8 @@
       "main.js",
       "attendance.js",
       "cert.js",
+      "cloud.js",
+      "face/**",
       "package.json"
     ],
     "win": {

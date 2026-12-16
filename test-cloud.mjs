@@ -8,7 +8,7 @@ const mock = http.createServer((req, res) => { let b = ''; req.on('data', (c) =>
   if (mode === 'down') return out(503, { error: 'x' });
   if (j.key !== KEY || mode === 'revoked') return out(403, { error: 'denied' });
   if (j.op === 'ping') return out(200, { ok: true });
-  if (j.op === 'employees') return out(200, { ok: true, list: [{ id: 'e1', name: 'سعد', ref: 1001, salt, hash, alg: 'p50k', shiftStart: '', graceMin: 0 }] });
+  if (j.op === 'employees') return out(200, { ok: true, list: [{ id: 'e1', name: 'سعد', ref: 1001, salt, hash, alg: 'p50k', shiftStart: '', graceMin: 0, faceDesc: Array(128).fill(0.1) }] });
   if (j.op === 'punch') { punches.push(j); return out(200, { ok: true }); }
   out(400, { error: 'bad' }); }); });
 await new Promise((r) => mock.listen(0, '127.0.0.1', r));
@@ -18,6 +18,8 @@ const port = await svc.start(); const L = `http://127.0.0.1:${port}`;
 const post = (p, b) => fetch(L + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
 assert.equal((await fetch(L + '/attendance', { redirect: 'manual' })).status, 302);
 assert.equal((await fetch(L + '/jsqr.js')).status, 200);
+assert.equal((await fetch(L + '/face/face-api.js')).status, 200);
+assert.equal((await fetch(L + '/face/..%2Fcloud.js')).status, 404);
 assert.equal((await post('/api/setup', { key: 'bad' })).ok, false);
 assert.equal((await post('/api/setup', { key: KEY })).ok, true);
 assert.equal((await fetch(L + '/attendance', { redirect: 'manual' })).status, 200);
@@ -30,6 +32,13 @@ assert.equal(punches.length, 1); assert.equal(punches[0].empId, 'e1'); assert.eq
 mode = 'down'; assert.equal(svc.punch('77', '').kind, 'انصراف');
 await new Promise((r) => setTimeout(r, 400)); assert.equal(svc.cloud.pending(), 1);
 mode = 'ok'; await svc.cloud.flush(); assert.equal(svc.cloud.pending(), 0); assert.equal(punches.length, 2); assert.equal(punches[1].kind, 'out');
+// الوجه: مطابقتان متتاليتان، بعيد لا يطابق، ولا تكرار خلال دقيقة
+const D = Array(128).fill(0.1);
+assert.equal(svc.punchFace(Array(128).fill(0.9)).ok, false);
+assert.equal(svc.punchFace(D).text, undefined);
+assert.match(svc.punchFace(D).text, /مسبقاً/);
+assert.equal(svc.punchFace(D).text, undefined); assert.equal(svc.punchFace(D).text, undefined);
+assert.equal(svc.punchFace([1, 2]).ok, false);
 await post('/api/admin', { action: 'setup', code: '4321' });
 const st = await post('/api/admin', { action: 'state', code: '4321' }); assert.equal(st.cloud.on, true);
 assert.equal((await post('/api/admin', { action: 'unlink', code: '4321' })).cloud.on, false);
