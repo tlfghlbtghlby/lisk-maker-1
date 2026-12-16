@@ -1,35 +1,41 @@
-import React, { useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import React, { useRef } from 'react';
 import { posSizes, usePosSizes } from '../utils/posSizes';
 
-/** زر «أحجام الشاشة» في شاشة البيع: تحكم حر بحجم الصفوف والشريط السفلي ومكانه، يُحفظ لهذا الجهاز فقط. */
-export const PosSizesButton: React.FC<{ tblScale: number; setTblScale: (v: number) => void }> = ({ tblScale, setTblScale }) => {
-  const [open, setOpen] = useState(false);
+/** مقبض أعلى الشريط السفلي: اسحبه للأعلى لتكبير الشريط وللأسفل لتصغيره (يُحفظ لهذا الجهاز فقط).
+ *  نقرتان عليه تُعيدان الحجم الافتراضي. */
+export const FootGrip: React.FC = () => {
   const s = usePosSizes();
-  const row = (label: string, el: React.ReactNode, val: string) => (
-    <label className="flex items-center gap-2 text-[12px] font-bold text-slate-700">
-      <span className="w-28 shrink-0">{label}</span>{el}<span className="w-12 font-mono text-slate-500 text-left">{val}</span>
-    </label>
-  );
+  const st = useRef<{ y: number; z: number } | null>(null);
+  const move = (e: PointerEvent) => {
+    if (!st.current) return;
+    posSizes.set({ footZoom: Math.max(0.5, Math.min(3, Math.round((st.current.z + (st.current.y - e.clientY) / 250) * 20) / 20)) });
+  };
+  const up = () => { st.current = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
   return (
-    <span className="relative shrink-0 no-print">
-      <button type="button" data-testid="pos-sizes-btn" onClick={() => setOpen((v) => !v)} title="أحجام الشاشة: الصفوف والشريط السفلي"
-        className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 flex items-center justify-center cursor-pointer">
-        <SlidersHorizontal className="w-3.5 h-3.5" />
+    <div
+      data-testid="pos-foot-grip" title="اسحب للأعلى لتكبير الشريط السفلي ولأسفل لتصغيره — نقرتان: الحجم الافتراضي"
+      onPointerDown={(e) => { e.preventDefault(); st.current = { y: e.clientY, z: s.footZoom }; window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); }}
+      onDoubleClick={() => posSizes.set({ footZoom: 1, footH: 0 })}
+      className="no-print flex items-center justify-center cursor-ns-resize select-none touch-none -mt-1 mb-1" style={{ height: 14 }}
+    >
+      <span className="block rounded-full" style={{ width: 56, height: 5, background: '#94a3b8' }} />
+    </div>
+  );
+};
+
+/** خيارات صغيرة إضافية: تثبيت الشريط أسفل الشاشة، واستعادة الافتراضي. */
+export const PosSizesButton: React.FC<{ tblScale: number; setTblScale: (v: number) => void }> = ({ setTblScale }) => {
+  const s = usePosSizes();
+  return (
+    <span className="flex items-center gap-1 shrink-0 no-print">
+      <button type="button" data-testid="pos-dock-btn" onClick={() => posSizes.set({ dock: !s.dock })}
+        title="تثبيت الشريط السفلي أسفل الشاشة بحيث لا يغطي القائمة"
+        className={`px-2 h-7 rounded-lg border text-[11px] font-bold cursor-pointer ${s.dock ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-700 border-slate-300'}`}>
+        تثبيت الشريط
       </button>
-      {open && (
-        <div data-testid="pos-sizes-panel" dir="rtl" className="absolute z-[60] top-9 right-0 w-80 max-w-[90vw] bg-white border border-slate-300 rounded-xl shadow-2xl p-3 space-y-2.5 text-right">
-          <div className="flex items-center justify-between"><b className="text-sm text-slate-900">أحجام الشاشة</b><button type="button" onClick={() => setOpen(false)} className="text-slate-500 cursor-pointer">✕</button></div>
-          {row('حجم الجدول والخط', <input type="range" min={0.5} max={3} step={0.05} value={tblScale} onChange={(e) => setTblScale(Number(e.target.value))} className="flex-1" />, Math.round(tblScale * 100) + '%')}
-          {row('ارتفاع الصفوف', <input type="range" min={0} max={30} step={1} value={s.rowPad} onChange={(e) => posSizes.set({ rowPad: Number(e.target.value) })} className="flex-1" />, s.rowPad + 'px')}
-          {row('حجم الشريط السفلي', <input type="range" min={0.5} max={3} step={0.05} value={s.footZoom} onChange={(e) => posSizes.set({ footZoom: Number(e.target.value) })} className="flex-1" />, Math.round(s.footZoom * 100) + '%')}
-          {row('ارتفاع الشريط', <input type="range" min={0} max={600} step={5} value={s.footH} onChange={(e) => posSizes.set({ footH: Number(e.target.value) })} className="flex-1" />, s.footH ? s.footH + 'px' : 'تلقائي')}
-          <label className="flex items-center gap-2 text-[12px] font-bold text-slate-700 cursor-pointer">
-            <input type="checkbox" checked={s.dock} onChange={(e) => posSizes.set({ dock: e.target.checked })} /> تثبيت الشريط السفلي أسفل الشاشة (لا يغطي القائمة)
-          </label>
-          <button type="button" onClick={() => { posSizes.reset(); setTblScale(1); }} className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">استعادة الافتراضي</button>
-        </div>
-      )}
+      <button type="button" data-testid="pos-sizes-reset" onClick={() => { posSizes.reset(); setTblScale(1); try { Object.keys(localStorage).filter((k) => k.startsWith('mufakir_cols_')).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ } location.reload(); }}
+        title="إرجاع أحجام الأعمدة والصفوف والشريط للأصل"
+        className="px-2 h-7 rounded-lg border bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-bold cursor-pointer">أحجام افتراضية</button>
     </span>
   );
 };

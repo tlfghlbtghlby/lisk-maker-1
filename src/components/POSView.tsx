@@ -1,6 +1,6 @@
 import { copyList, openPasteList } from './ListCopyHost';
 import ReturnItemsModal from './ReturnItemsModal';
-import { PosSizesButton } from './PosSizesButton';
+import { PosSizesButton, FootGrip } from './PosSizesButton';
 import { matchAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
 import { isOverlayOpen } from '../utils/modalKeyGuard';
@@ -2261,7 +2261,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               </>
             )}
           </div>
-          <table className="w-full text-right border-collapse bg-white border border-slate-800" style={{ fontSize: (entry ? 14 : 11) * tblScale }} dir="rtl">
+          <table data-resizable="poslist" className="w-full text-right border-collapse bg-white border border-slate-800" style={{ fontSize: (entry ? 14 : 11) * tblScale }} dir="rtl">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-800 text-slate-900 font-black">
                 <th className="py-1 px-1 border-l border-slate-800 text-center w-6">ت</th>
@@ -3844,6 +3844,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               </div>
 
               <div className="p-2 sm:p-2.5 bg-slate-50 border-t border-slate-200 flex flex-col gap-1.5 shrink-0 text-right desk-cart-foot">
+                <FootGrip />
                 {promoResult.notes.length > 0 && settings.showPromoNotes !== false && (
                   <div className="rounded-lg border border-fuchsia-300 bg-fuchsia-50 px-2 py-1 text-[11px] text-fuchsia-900 space-y-0.5">
                     <div className="font-black">🏷️ عروض وخصومات مطبقة</div>
