@@ -29,14 +29,17 @@ export function createCloud({ keyStore, pendingFile, base = MAIN }) {
     if (!keyStore.set(k)) return { ok: false, text: 'تعذّر حفظ المفتاح بأمان على هذا الجهاز' };
     return { ok: true };
   }
-  const clear = () => { keyStore.clear(); savePending([]); };
+  let lastAt = '';
+  const clear = () => { keyStore.clear(); savePending([]); lastAt = ''; };
 
   /** قائمة الموظفين من الحساب، أو null إن تعذّر أو كانت فارغة (لا تُمسح القائمة المحلية بسبب فشل). */
   async function employees() {
     const k = keyStore.get(); if (!k) return null;
-    const r = await call(k, { op: 'employees' });
+    const r = await call(k, { op: 'employees', since: lastAt });
     if (r.error === 'denied') { clear(); return null; } // المفتاح أُوقف من صاحب المحل
-    return r.ok && Array.isArray(r.list) && r.list.length ? r.list : null;
+    if (!r.ok || r.same || !Array.isArray(r.list) || !r.list.length) return null; // لم تتغير القائمة (رد صغير) أو تعذّر
+    lastAt = String(r.at || '');
+    return r.list;
   }
 
   const enqueue = (p) => { if (linked()) { const l = loadPending(); l.push(p); savePending(l); } };

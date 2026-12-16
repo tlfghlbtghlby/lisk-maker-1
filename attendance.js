@@ -41,6 +41,7 @@ c.addEventListener('keydown',function(e){if(e.key==='Enter')go()});
 function show(ok,t){m.className=ok?'g':'r';m.textContent=t;clearTimeout(show.t);show.t=setTimeout(function(){m.className='';m.textContent=''},6000)}
 async function cam(){try{if(!stream)stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=stream;await v.play();await new Promise(function(r){setTimeout(r,500)});
 var k=document.createElement('canvas');k.width=480;k.height=Math.round(480*(v.videoHeight||360)/(v.videoWidth||480));k.getContext('2d').drawImage(v,0,0,k.width,k.height);return k.toDataURL('image/jpeg',0.7)}catch(e){return ''}}
+window.addEventListener('focus',function(){fetch('/api/sync',{method:'POST'}).catch(function(){})});
 var fm=false,fapi=null,fb=document.getElementById('fb');
 function lj(src){return new Promise(function(a,b){var t=document.createElement('script');t.src=src;t.onload=a;t.onerror=b;document.head.appendChild(t)})}
 function faceOff(){fm=false;v.className='';fb.textContent='🙂 تسجيل بالوجه'}
@@ -148,7 +149,12 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
   }
 
   // قائمة الموظفين من الحساب (رموز مجزّأة جاهزة): تحل محل المحلية
-  async function syncEmployees() {
+  // لا استطلاع دوري متكرر: تُحدَّث القائمة عند التشغيل، وعند رمز غير معروف، وعند عودة النافذة للواجهة، وكل ساعة كحد أدنى (حد أدنى 30 ثانية بين طلبين)
+  let lastSyncTry = 0;
+  async function syncEmployees(force = false) {
+    const now = Date.now();
+    if (!cloud.linked() || now - lastSyncTry < (force ? 30_000 : 0)) return false;
+    lastSyncTry = now;
     const l = await cloud.employees();
     if (!l) return false;
     const clean = l.filter((e) => e && e.id && e.salt && e.hash).map((e) => ({ id: String(e.id), name: safe(e.name), ref: Number(e.ref) || 0, salt: String(e.salt), hash: String(e.hash), alg: e.alg === 'p50k' ? 'p50k' : undefined, shiftStart: /^\d{1,2}:\d{2}$/.test(e.shiftStart || '') ? e.shiftStart : '', graceMin: Number(e.graceMin) || 0 }));
@@ -184,7 +190,7 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     const c = String(code || '').trim();
     if (blocked('punch')) return { ok: false, text: 'محاولات كثيرة، انتظر 10 دقائق' };
     const e = c ? loadEmployees().find((x) => x.salt && x.hash && sameStr(verifyHash(x, c), x.hash)) : null;
-    if (!e) { fail('punch'); return { ok: false, text: 'رمز غير صحيح' }; }
+    if (!e) { fail('punch'); if (cloud.linked()) void syncEmployees(true); return { ok: false, text: 'رمز غير صحيح' }; }
     tries.delete('punch');
     return record(e, photoDataUrl);
   }
@@ -282,6 +288,7 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     if (req.method === 'GET' && (url === '/attendance' || url === '/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(PUNCH_PAGE); return; }
     if (req.method === 'GET' && url === '/admin') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(ADMIN_PAGE); return; }
     if (req.method === 'POST' && okOrigin && jsonReq(req)) {
+      if (url === '/api/sync') { void syncEmployees(true); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}'); return; }
       if (url === '/api/face') { readJson(req, res, (j) => { try { return punchFace(j.desc, j.photo); } catch { return { ok: false }; } }); return; }
       if (url === '/api/punch') { readJson(req, res, (j) => { try { return punch(j.code, j.photo); } catch { return { ok: false, text: 'تعذّر التسجيل' }; } }); return; }
       if (url === '/api/setup') { readJson(req, res, async (j) => { const r = await cloud.setKey(j.key); if (r.ok) await syncEmployees(); return r; }, 2000); return; }
@@ -336,7 +343,7 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
     await applyShare();
     if (cloud.linked() && !timers.length) {
       void syncEmployees().then(() => cloud.flush());
-      timers = [setInterval(() => void syncEmployees(), 60_000), setInterval(() => void cloud.flush(), 60_000)];
+      timers = [setInterval(() => void syncEmployees(), 60 * 60_000), setInterval(() => { if (cloud.pending()) void cloud.flush(); }, 60_000)];
       timers.forEach((t) => t.unref && t.unref());
     }
     return localPort;
