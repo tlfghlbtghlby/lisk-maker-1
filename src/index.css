@@ -1284,3 +1284,9 @@ body.premium-btn :is(button,a)[class~="bg-gradient-to-b"]:not(:disabled):not(.no
 
 /* حقول التاريخ والوقت: اتجاه يسار-يمين حتى لا تنعكس نصوص (يوم/شهر/سنة) */
 input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"]{direction:ltr;text-align:right}
+
+/* أحجام شاشة البيع التي يضبطها المستخدم (لوحة «أحجام الشاشة»): الشريط السفلي والصفوف */
+html[data-pos-sz] .desk-cart-foot{zoom:var(--pos-foot-z,1);min-height:var(--pos-foot-h,0)}
+html[data-pos-sz] [data-testid="cart-row"] > td{padding-block:var(--pos-row-pad,2px)}
+html[data-pos-sz] .desk-cart-list [data-testid="cart-row"]{padding-block:var(--pos-row-pad,2px) !important}
+html[data-pos-dock] .desk-cart-foot{position:sticky;bottom:0;z-index:30}
