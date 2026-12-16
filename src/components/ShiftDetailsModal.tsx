@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { getPaper } from '../utils/printPaper';
 import { soldPieces } from '../utils/soldPieces';
 import { 
   X, 
@@ -140,13 +141,15 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
     return `${minutes} دقيقة`;
   };
 
+  const paper = getPaper(settings);
+  // الحراري: ملخص مضغوط (الإجماليات والقاصة) بدون جداول المواد الطويلة
   const handlePrint = () => {
-    window.print();
+    if (paper.thermal) { setActiveTab('stats'); setTimeout(() => window.print(), 200); } else window.print();
   };
 
   return createPortal(
     <div className="print-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs animate-in fade-in duration-200">
-      <style>{`@media print{@page{size:A4 portrait;margin:8mm}body>#root{display:none !important}.shift-print-card button,.shift-print-card input{display:none !important}.shift-print-card .bg-gradient-to-r{background:#fff !important;color:#000 !important;border-bottom:2px solid #000 !important}.shift-print-card .bg-gradient-to-r *{color:#000 !important;animation:none !important}.shift-print-card{max-height:none !important;overflow:visible !important;box-shadow:none !important;border:0 !important}.shift-print-card .overflow-y-auto{overflow:visible !important;max-height:none !important}.shift-print-card .shrink-0{flex-shrink:1}}`}</style>
+      <style>{`@media print{${paper.page}${paper.thermal ? `.shift-print-card{width:${paper.mm}mm !important;font-size:10px !important}.shift-print-card table,.shift-print-card [role=tablist]{display:none !important}.shift-print-card .grid{grid-template-columns:1fr !important}.shift-print-card .p-4,.shift-print-card .sm\\:p-6{padding:2mm !important}` : ''}body>#root{display:none !important}.shift-print-card button,.shift-print-card input{display:none !important}.shift-print-card .bg-gradient-to-r{background:#fff !important;color:#000 !important;border-bottom:2px solid #000 !important}.shift-print-card .bg-gradient-to-r *{color:#000 !important;animation:none !important}.shift-print-card{max-height:none !important;overflow:visible !important;box-shadow:none !important;border:0 !important}.shift-print-card .overflow-y-auto{overflow:visible !important;max-height:none !important}.shift-print-card .shrink-0{flex-shrink:1}}`}</style>
       <div 
         className="print-modal-card shift-print-card bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col border border-slate-200 overflow-hidden text-right"
         dir="rtl"
