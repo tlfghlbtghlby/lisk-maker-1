@@ -1080,6 +1080,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const cartonKey = (settings.cartonHotkey || 'c').toLowerCase();
   // وضع القائمة (ثالث الأوضاع) يُطفئ الكلاسيكي والعكس
   const listMode = (settings.posListMode === true || (deskUi && isCashMode())) && settings.deviceMode !== 'mobile'; // «تجهيز قوائم» يعرض دائماً شاشة القائمة
+  const cashUi = deskUi && isCashMode();
   const classicMode = (settings.posClassicCart === true || deskUi) && !listMode && settings.deviceMode !== 'mobile';
   const helperOn = settings.posDiscountGiftHelper === true && (listMode || classicMode);
 
@@ -2264,8 +2265,8 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
           <table data-resizable="poslist" className="w-full text-right border-collapse bg-white border border-slate-800" style={{ fontSize: (entry ? 14 : 11) * tblScale }} dir="rtl">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-800 text-slate-900 font-black">
-                <th className="py-1 px-1 border-l border-slate-800 text-center w-6">ت</th>
-                <th className="py-1 px-1.5 border-l border-slate-800">اسم المادة</th>
+                <th className="py-1 px-1 border-l border-slate-800 text-center w-6">{cashUi ? 'ن' : 'ت'}</th>
+                <th className="py-1 px-1.5 border-l border-slate-800">{cashUi ? 'المادة' : 'اسم المادة'}</th>
                 {cartonColsOn ? (
                   <>
                     <th className="py-1 px-1 border-l border-slate-800 text-center w-14">كراتين</th>
@@ -2275,12 +2276,12 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 ) : (
                   <th className="py-1 px-1 border-l border-slate-800 text-center w-14">العدد</th>
                 )}
-                <th className="py-1 px-1 border-l border-slate-800 text-center w-16">السعر</th>
+                <th className="py-1 px-1 border-l border-slate-800 text-center w-16">{cashUi ? 'سعر البيع' : 'السعر'}</th>
                 {piecePriceColOn && <th className="py-1 px-1 border-l border-slate-800 text-center w-14">سعر القطعة</th>}
                 {helperOn && <th data-testid="disc-th" className="py-1 px-1 border-l border-slate-800 text-center w-14 text-rose-700">خصم</th>}
                 {helperOn && <th data-testid="gift-th" className="py-1 px-1 border-l border-slate-800 text-center w-14 text-pink-700">هدية</th>}
                 {entry && canViewCost && showCostCol && <th data-testid="list-cost-th" className="py-1 px-1 border-l border-slate-800 text-center w-16 text-amber-800 bg-amber-50 print:hidden">التكلفة</th>}
-                <th className="py-1 px-1 border-l border-slate-800 text-center w-16">المبلغ</th>
+                <th className="py-1 px-1 border-l border-slate-800 text-center w-16">{cashUi ? 'المجموع' : 'المبلغ'}</th>
                 <th className="w-6"></th>
               </tr>
             </thead>
@@ -4185,6 +4186,27 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                   </button>
                 )}
               </div>
+              {listMode && deskUi && isCashMode() && (
+                <>
+                  <div data-testid="ck-bottombar" className="ck-bottombar">
+                    <label><span>الواصل</span><input type="number" min="0" value={saleType === 'direct' ? finalTotal : (paidAmount || '')} readOnly={saleType === 'direct'} placeholder="0" onChange={(e) => setPaidAmount(Math.max(0, parseFloat(e.target.value) || 0))} /></label>
+                    <label><span>الباقي</span><input readOnly value={formatMoney(remainingDebt)} /></label>
+                    <button type="button" onClick={handleAddNewDraft}><Plus className="w-4 h-4" /><span>جديد</span></button>
+                    <button type="button" disabled={cartItems.length === 0 || (saleType === 'credit' && !selectedCustomerId)} onClick={() => handleSaveInvoice(false)}><Save className="w-4 h-4" /><span>حفظ</span></button>
+                    <button type="button" disabled={cartItems.length === 0} onClick={clearCart}><X className="w-4 h-4" /><span>إلغاء</span></button>
+                    <button type="button" className="ck-blue" disabled={cartItems.length === 0 || (saleType === 'credit' && !selectedCustomerId)} onClick={() => handleSaveInvoice(true)}><Printer className="w-4 h-4" /><span>حفظ وطباعة</span></button>
+                  </div>
+                  <div data-testid="ck-iconstrip" className="ck-iconstrip">
+                    <button type="button" title="قائمة جديدة" onClick={handleAddNewDraft}><Plus className="w-5 h-5" /></button>
+                    <button type="button" title="حاسبة الباقي" onClick={openChangeCalc}><DollarSign className="w-5 h-5" /></button>
+                    <button type="button" title="حفظ وطباعة" disabled={cartItems.length === 0} onClick={() => handleSaveInvoice(true)}><Printer className="w-5 h-5" /></button>
+                    <button type="button" title="حفظ فقط" disabled={cartItems.length === 0} onClick={() => handleSaveInvoice(false)}><Save className="w-5 h-5" /></button>
+                    <button type="button" title="لصق قائمة منسوخة" onClick={() => openPasteList()}><List className="w-5 h-5" /></button>
+                    <button type="button" title="شاشة الزبون" onClick={() => { if (!openCustomerDisplay()) { setCartErrorNotice('⚠️ اسمح بالنوافذ المنبثقة لفتح شاشة الزبون'); setTimeout(() => setCartErrorNotice(null), 4000); } else { setTimeout(() => cdSendRef.current(), 600); } }}><Receipt className="w-5 h-5" /></button>
+                    <button type="button" title="تفريغ القائمة" disabled={cartItems.length === 0} onClick={clearCart}><Trash2 className="w-5 h-5" /></button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
