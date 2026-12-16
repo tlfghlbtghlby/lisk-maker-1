@@ -500,7 +500,7 @@ const MainContent: React.FC = () => {
         <Navigation activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
       )}
       {/* الوضع الكامل: بدون شريط التبويبات؛ شريط رفيع لاختيار القسم والرجوع لشاشة البيع */}
-      {!isStandaloneWindow && !isAndroidNative && !modern && !desk && isFullComputerMode && (
+      {!isStandaloneWindow && !isAndroidNative && !modern && isFullComputerMode && (
         <FullModeBar activeTab={activeTab} onSelectTab={(tab) => setActiveTab(tab)} />
       )}
       {/* وضع سطح المكتب: قائمة جانبية بدل التبويبات العلوية؛ خارجه يكون الغلاف شفافاً (display: contents) فلا يتغير أي تخطيط */}
