@@ -83,7 +83,11 @@ Deno.serve(async (req) => {
     if (op === 'ping') return json({ ok: true });
     const { data: ed } = await cl.from('documents').select('data').eq('collection', 'r_staff').eq('id', 'employees').maybeSingle();
     const list: any[] = (ed as any)?.data?.list || [];
-    if (op === 'employees') return json({ ok: true, list, at: (ed as any)?.data?.updatedAt || '' });
+    if (op === 'employees') {
+      const at = String((ed as any)?.data?.updatedAt || '');
+      if (at && String(body.since || '') === at) return json({ ok: true, same: true }); // لم تتغير القائمة: رد صغير
+      return json({ ok: true, list, at });
+    }
 
     if (op === 'punch') {
       const empId = String(body.empId || '').slice(0, 80);
