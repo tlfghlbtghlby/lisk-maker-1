@@ -9,7 +9,7 @@ interface Item { id: number; name: string; phone: string; text: string }
 export const WhatsAppAutoPrompt: React.FC = () => {
   const { customers, settings, invoices, payments } = useApp() as any;
   const [items, setItems] = useState<Item[]>([]);
-  const [a4, setA4] = useState<{ invoice: any; text: string } | null>(null);
+  const [a4, setA4] = useState<{ invoice: any; text: string; hidden?: boolean } | null>(null);
 
   useEffect(() => {
     const onEv = (e: Event) => {
@@ -20,13 +20,17 @@ export const WhatsAppAutoPrompt: React.FC = () => {
       if (!normalizeWaPhone(phone)) return;
       const text = buildDebtMessage(c, ev, settings.storeName || '', settings.currency || 'د.ع');
       const opts = { target: settings.waTarget as 'app' | 'web' | undefined, autoPaste: settings.waAutoPaste !== false };
-      if (settings.waAutoOpen !== false) {
+      (async () => {
+        // رقم المحل مربوط داخل البرنامج: إرسال تلقائي في الخلفية دون أن يظهر شيء، وبنفس شكل القائمة المختار في الإعدادات
+        const eApi = (window as any).electronAPI;
+        const linked = !!eApi?.waStatus && (await eApi.waStatus().catch(() => null))?.status === 'connected';
+        if (!linked && settings.waAutoOpen === false) { setItems((p) => [...p, { id: Date.now() + Math.random(), name: c.name, phone, text }].slice(-3)); return; }
         if (settings.waAttachPdf !== false && settings.waInvoiceFormat === 'a4' && ev.kind === 'invoice' && ev.invoice) {
-          setA4({ invoice: { ...ev.invoice, customerPhone: phone }, text });
+          setA4({ invoice: { ...ev.invoice, customerPhone: phone }, text, hidden: linked });
           return;
         }
-        // يفتح محادثة الزبون مباشرة بالرسالة جاهزة (وكشف الحساب PDF إن فُعّل)
-        (async () => {
+        // يفتح محادثة الزبون مباشرة بالرسالة جاهزة (وكشف الحساب PDF إن فُعّل)، أو يرسلها في الخلفية إن كان الرقم مربوطاً
+        {
           try {
             let pdf;
             if (settings.waAttachPdf !== false) {
@@ -39,16 +43,14 @@ export const WhatsAppAutoPrompt: React.FC = () => {
             }
             await sendViaWhatsApp(phone, text, pdf, opts);
           } catch { /* ignore */ }
-        })();
-        return;
-      }
-      setItems((p) => [...p, { id: Date.now() + Math.random(), name: c.name, phone, text }].slice(-3));
+        }
+      })();
     };
     window.addEventListener('wa-debt', onEv);
     return () => window.removeEventListener('wa-debt', onEv);
   }, [customers, settings.storeName, settings.currency, settings.waTarget, settings.waAutoOpen, settings.waAutoPaste, settings.waAttachPdf, settings.waInvoiceFormat, (settings as any).customerDebtEntries, invoices, payments]);
 
-  const a4Modal = a4 ? <InvoicePrintModal invoice={a4.invoice} autoWhatsApp whatsappText={a4.text} onClose={() => setA4(null)} /> : null;
+  const a4Modal = a4 ? <InvoicePrintModal invoice={a4.invoice} autoWhatsApp hiddenSend={a4.hidden} whatsappText={a4.text} onClose={() => setA4(null)} /> : null;
   if (items.length === 0) return a4Modal;
   const drop = (id: number) => setItems((p) => p.filter((i) => i.id !== id));
   return (

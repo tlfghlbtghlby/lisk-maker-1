@@ -32,6 +32,8 @@ interface InvoicePrintModalProps {
   /** يشغّل إرسال واتساب (PDF) تلقائياً عند الفتح بنص مخصص */
   autoWhatsApp?: boolean;
   whatsappText?: string;
+  /** إرسال تلقائي في الخلفية (رقم المحل مربوط): لا تظهر النافذة إلا إذا فشل الإرسال المباشر */
+  hiddenSend?: boolean;
   /** وضع «تحرير شكل القائمة»: كل قسم يُسحب ويُنسَّق، والنصوص تُعدَّل مباشرة */
   editor?: { design: any; setDesign: (d: any) => void; selected: string | null; setSelected: (id: string | null) => void };
 }
@@ -45,7 +47,8 @@ const StarburstSeal: React.FC<{ text: string }> = ({ text }) => (
   </div>
 );
 
-export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText, editor }) => {
+export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, onClose, reservationMode, autoWhatsApp, whatsappText, hiddenSend, editor }) => {
+  const [reveal, setReveal] = useState(false);
   const { settings, hasPermission, featureOn, updateSettings, openInvoiceEditor, invoices: allInvoices, requestApproval, clearApprovalGrant, shifts } = useApp();
   const modernAllowed = featureOn('enableModernDesign');
   // قديماً كانت القيمة 'cashier' تُحفظ كقالب؛ الآن «ورقة الكاشير» خيار مستقل للورق الحراري فقط، وA4/A5 تبقيان كما كانتا
@@ -360,7 +363,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
     // ويندوز (Electron): نفس محرّك الطباعة → PDF حقيقي بنفس شكل الطباعة وتقسيم الصفحات
     const eApiPdf = (window as any).electronAPI;
-    if (!isThermal && eApiPdf?.printToPdf) {
+    if (!isThermal && !hiddenSend && eApiPdf?.printToPdf) { // الإرسال الخفي يستعمل الالتقاط الصوري لأن الطباعة تحتاج النافذة ظاهرة
       try {
         const r = await eApiPdf.printToPdf({ pageSize: isA5 ? 'A5' : 'A4' });
         if (r?.success && r.base64) {
@@ -611,9 +614,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
         const st = await eWa.waStatus().catch(() => null);
         if (st?.status === 'connected') {
           const r = await sendViaWhatsApp(targetPhone, shortText, { base64: pdfData.base64, fileName: pdfData.fileName });
-          if (r.ok) { setPdfNotice(r.note); setTimeout(() => setPdfNotice(null), 6000); return; }
+          if (r.ok) { setPdfNotice(r.note); setTimeout(() => setPdfNotice(null), 6000); if (hiddenSend) onClose(); return; }
         }
       }
+      if (hiddenSend) setReveal(true); // تعذّر الإرسال المباشر: نُظهر النافذة ونكمل بالطريقة العادية
 
       // 2.5) برنامج ويندوز: نسخ ملف PDF للحافظة وفتح واتساب، فيكفي الضغط على Ctrl+V ثم إرسال
       const eApi = (window as any).electronAPI;
@@ -654,6 +658,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
       console.error(err);
       setPdfNotice('تعذر تجهيز ملف PDF، حاول مرة أخرى');
       setTimeout(() => setPdfNotice(null), 4000);
+      if (hiddenSend) setReveal(true);
     } finally {
       setIsGeneratingPDF(false);
     }
@@ -1103,7 +1108,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
     </div>
   );
-  return portalTarget ? createPortal(ui, portalTarget) : ui;
+  // الإرسال الخفي: تُرسم القائمة خارج الشاشة (بدون أن يراها أحد) ثم يُلتقط منها ملف PDF
+  const shown = hiddenSend && !reveal ? <div aria-hidden style={{ position: 'fixed', left: 0, top: 0, width: 1000, height: 1400, transform: 'translateX(-300vw)', pointerEvents: 'none' }}>{ui}</div> : ui;
+  return portalTarget ? createPortal(shown, portalTarget) : shown;
 };
 
 export default InvoicePrintModal;
