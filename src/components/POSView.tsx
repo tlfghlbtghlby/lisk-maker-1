@@ -2284,6 +2284,25 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               </tr>
             </thead>
             <tbody>
+              {entry && (() => {
+                const total = 2 + (cartonColsOn ? 3 : 1) + 1 + (piecePriceColOn ? 1 : 0) + (helperOn ? 2 : 0) + (canViewCost && showCostCol ? 1 : 0) + 1 + 1;
+                return (
+                    <tr className="font-semibold border-b border-slate-400 bg-emerald-50/50" data-testid="list-entry-row">
+                      <td className="py-0.5 px-0.5 border-l border-slate-800 text-center font-mono text-[10px]">+</td>
+                      <td className="p-0 border-l border-slate-800">
+                        <ListEntryCell
+                          products={products}
+                          priceOf={(pr) => getPiecePrice(pr, globalPriceType)}
+                          priceLabel={globalPriceType === 'wholesale' ? 'جملة' : globalPriceType === 'superWholesale' ? 'جملة الجملة' : globalPriceType === 'special' ? 'خاص' : 'مفرد'}
+                          formatMoney={formatMoney}
+                          onPick={(pr) => classicAddAndFocus(pr, true)}
+                          onEmptyEnter={() => { if (settings.quickCreditButton === true && !kbMode) runQuickKeyRef.current('enter'); }}
+                        />
+                      </td>
+                      <td colSpan={total - 2} className="border-l border-slate-800 text-[10px] text-slate-400 px-2">اكتب اسم المادة أو الباركود ← ↓ للاختيار ← Enter</td>
+                    </tr>
+                );
+              })()}
               {cartItems.map((item, index) => {
                 const key = lineKeyOf(item);
                 const cap = Math.max(1, item.piecesPerCarton || 1);
@@ -2509,6 +2528,22 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         </div>
       )}
 
+      {lastPriceNotes.length > 0 && (
+        <div data-testid="last-price-notes" className="flex flex-col gap-1">
+          {lastPriceNotes.map((n) => (
+            <div key={n.key} className={`rounded-lg border px-3 py-1.5 text-xs font-bold flex items-center gap-2 flex-wrap ${Math.abs(n.last - n.current) > 0.0005 ? 'border-red-300 bg-red-50 text-red-700' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
+              <span>ملاحظة: آخر سعر بيع لـ«{selectedCustomer?.name}» لمادة «{n.name}» كان</span>
+              <span className="font-mono text-sm">{formatMoney(n.last)}</span>
+              <span className="font-normal">{Math.abs(n.last - n.current) > 0.0005 ? `(السعر الحالي ${formatMoney(n.current)})` : '(نفس السعر الحالي)'}</span>
+              {(n.invNo || n.invDate) && (
+                <span data-testid="last-price-inv" className="font-normal text-red-600">
+                  — قائمة {n.invNo ? <span className="font-mono">#{n.invNo}</span> : ''}{n.invDate ? <> بتاريخ <span className="font-mono">{(() => { const d = new Date(n.invDate); return isNaN(d.getTime()) ? String(n.invDate).slice(0, 10) : d.toLocaleDateString('en-GB'); })()}</span></> : ''}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <div
         ref={splitWrapRef}
         className={`ck-split ${isMobileMode ? 'flex flex-col gap-4' : (isLgScreen ? 'grid gap-0' : 'grid grid-cols-12 gap-3')}`}
@@ -2517,22 +2552,6 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         {(!isMobileMode || mobileTab === 'products') && (
           <div className={`${listMode ? 'hidden' : ''} ${isMobileMode ? 'w-full' : (isLgScreen ? '' : 'col-span-12')} flex flex-col gap-3 min-w-0`}>
             <div className={listMode ? 'hidden' : 'contents'}>
-            {lastPriceNotes.length > 0 && (
-              <div data-testid="last-price-notes" className="flex flex-col gap-1">
-                {lastPriceNotes.map((n) => (
-                  <div key={n.key} className={`rounded-lg border px-3 py-1.5 text-xs font-bold flex items-center gap-2 flex-wrap ${Math.abs(n.last - n.current) > 0.0005 ? 'border-red-300 bg-red-50 text-red-700' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
-                    <span>ملاحظة: آخر سعر بيع لـ«{selectedCustomer?.name}» لمادة «{n.name}» كان</span>
-                    <span className="font-mono text-sm">{formatMoney(n.last)}</span>
-                    <span className="font-normal">{Math.abs(n.last - n.current) > 0.0005 ? `(السعر الحالي ${formatMoney(n.current)})` : '(نفس السعر الحالي)'}</span>
-                    {(n.invNo || n.invDate) && (
-                      <span data-testid="last-price-inv" className="font-normal text-red-600">
-                        — قائمة {n.invNo ? <span className="font-mono">#{n.invNo}</span> : ''}{n.invDate ? <> بتاريخ <span className="font-mono">{(() => { const d = new Date(n.invDate); return isNaN(d.getTime()) ? String(n.invDate).slice(0, 10) : d.toLocaleDateString('en-GB'); })()}</span></> : ''}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
             <div className="bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-col gap-2.5">
               {tbEdit && (
                 <div data-testid="tb-edit-bar" className="flex items-center gap-2 flex-wrap rounded-lg bg-amber-50 border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-900">
