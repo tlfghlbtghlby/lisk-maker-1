@@ -2431,26 +2431,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               })}
               {entry && (() => {
                 const total = 2 + (cartonColsOn ? 3 : 1) + 1 + (piecePriceColOn ? 1 : 0) + (helperOn ? 2 : 0) + (canViewCost && showCostCol ? 1 : 0) + 1 + 1;
-                const fillers = Math.max(0, 14 - cartItems.length - 1);
+                const fillers = Math.max(0, 14 - cartItems.length);
                 return (
                   <>
-                    <tr className="font-semibold border-b border-slate-400 bg-emerald-50/50" data-testid="list-entry-row">
-                      <td className="py-0.5 px-0.5 border-l border-slate-800 text-center font-mono text-[10px]">{cartItems.length + 1}</td>
-                      <td className="p-0 border-l border-slate-800">
-                        <ListEntryCell
-                          products={products}
-                          priceOf={(pr) => getPiecePrice(pr, globalPriceType)}
-                          priceLabel={globalPriceType === 'wholesale' ? 'جملة' : globalPriceType === 'superWholesale' ? 'جملة الجملة' : globalPriceType === 'special' ? 'خاص' : 'مفرد'}
-                          formatMoney={formatMoney}
-                          onPick={(pr) => classicAddAndFocus(pr, true)}
-                          onEmptyEnter={() => { if (settings.quickCreditButton === true && !kbMode) runQuickKeyRef.current('enter'); }}
-                        />
-                      </td>
-                      <td colSpan={total - 2} className="border-l border-slate-800 text-[10px] text-slate-400 px-2">اكتب اسم المادة أو الباركود ← ↓ للاختيار ← Enter</td>
-                    </tr>
+                    
                     {Array.from({ length: fillers }).map((_, i) => (
                       <tr key={`fill_${i}`} className="border-b border-slate-300 h-6 cursor-text" onClick={() => (document.querySelector('[data-list-entry]') as HTMLInputElement | null)?.focus()}>
-                        <td className="border-l border-slate-300 text-center font-mono text-[10px] text-slate-300">{cartItems.length + 2 + i}</td>
+                        <td className="border-l border-slate-300 text-center font-mono text-[10px] text-slate-300">{cartItems.length + 1 + i}</td>
                         {Array.from({ length: total - 1 }).map((__, j) => <td key={j} className="border-l border-slate-300" />)}
                       </tr>
                     ))}
