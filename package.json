@@ -18,7 +18,7 @@
     "appId": "com.mufakir.staffattendance",
     "productName": "تسجيل الموظفين",
     "directories": { "output": "dist-electron", "buildResources": "build" },
-    "files": ["main.js", "attendance.js", "package.json"],
+    "files": ["main.js", "attendance.js", "cert.js", "package.json"],
     "win": { "target": "nsis", "icon": "build/icon.ico" },
     "nsis": {
       "oneClick": false,

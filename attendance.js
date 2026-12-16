@@ -1,11 +1,14 @@
 // تسجيل الموظفين: كل تسجيل = صورة على هذا الكمبيوتر، واسمها يحمل التفاصيل. لا تُرفع الصور إلى أي مكان.
 // الاسم: 2026-12-16 08-05-12 حضور أحمد (رمز 12) [تأخير 15].jpg  داخل مجلد الشهر.
-// المشاركة: عبر الشبكة المحلية فقط، بعنوان IP + رقم سري، ومطفأة حتى يشغّلها المدير.
+// المشاركة: عبر الشبكة المحلية فقط، مشفّرة (HTTPS) ومثبّتة ببصمة الشهادة، بمفتاح واحد (IP + رقم سري + بصمة)، ومطفأة حتى يشغّلها المدير.
+// رمز الموظف السري لا يُحفظ ولا يظهر في أي اسم ملف: يُحفظ ناتج تجزئته فقط، واسم الملف يحمل رقماً مرجعياً عاماً.
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import nodePath from 'node:path';
+import { loadOrCreateCert } from './cert.js';
 
 const KIND_IN = 'حضور';
 const KIND_OUT = 'انصراف';
@@ -14,6 +17,7 @@ const MONTH_RE = /^\d{4}-\d{2}$/;
 const pad = (n) => String(n).padStart(2, '0');
 const safe = (s) => String(s || '').replace(/[\u0000-\u001f/\\?%*:|"<>]/g, '').replace(/\s+/g, ' ').trim();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const scr = (code, salt) => crypto.scryptSync(String(code), salt, 32, { N: 4096 }).toString('hex');
 
 const CSS = `body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#1e1b4b;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center}
 .box{width:min(92vw,400px);text-align:center}h1{font-size:22px;margin:0 0 14px}
@@ -47,9 +51,10 @@ function loginForm(setup){app.innerHTML='<p>'+(setup?'اختر رمزاً للم
 document.getElementById('go').onclick=async function(){code=document.getElementById('a').value;var j=await api({action:setup?'setup':'state'});if(j.ok)render(j);else show(false,j.text||'تعذّر')}}
 function render(s){app.innerHTML='<div class="card">الموظفون المسجّلون: <b>'+s.employees+'</b></div>'+
 '<div class="card">مشاركة الصور على الشبكة: <b>'+(s.shareOn?'مفعّلة':'متوقفة')+'</b><br><button id="t">'+(s.shareOn?'إيقاف المشاركة':'تشغيل المشاركة')+'</button></div>'+
-(s.shareOn?'<div class="card">اكتب في برنامج المفكر المحاسبي:<br>عنوان IP: <b class="k">'+s.ips.map(function(i){return i+':'+s.sharePort}).join('</b> أو <b class="k">')+'</b><br>الرقم السري: <b class="k">'+s.pin+'</b><br><button id="n">رقم سري جديد</button></div>':'')+
+(s.shareOn?'<div class="card">انسخ مفتاح المشاركة وألصقه في برنامج المفكر المحاسبي:<br><b class="k" style="font-size:13px;letter-spacing:0;word-break:break-all">'+s.keys.join('</b><br><b class="k" style="font-size:13px;letter-spacing:0;word-break:break-all">')+'</b><br><button id="cp">📋 نسخ</button> <button id="n">مفتاح جديد</button></div>':'')+
 '<button id="f">📂 فتح مجلد الصور</button>';
 document.getElementById('t').onclick=async function(){var j=await api({action:'share',on:!s.shareOn});j.ok?render(j):show(false,j.text)};
+var cp=document.getElementById('cp');if(cp)cp.onclick=function(){navigator.clipboard.writeText(s.keys[0]).then(function(){show(true,'تم النسخ')},function(){show(false,'تعذّر النسخ، انسخه يدوياً')})};
 var n=document.getElementById('n');if(n)n.onclick=async function(){var j=await api({action:'regen'});j.ok?render(j):show(false,j.text)};
 document.getElementById('f').onclick=function(){api({action:'folder'})}}
 api({action:'state'}).then(function(j){if(j.setup)loginForm(true);else loginForm(false)});
@@ -71,14 +76,29 @@ export function createService({ userDataDir, documentsDir, openPath }) {
   const fail = (k) => { const t = tries.get(k) || { n: 0, until: 0 }; t.n++; if (t.n >= 10) { t.n = 0; t.until = Date.now() + 10 * 60 * 1000; } tries.set(k, t); };
   const sameStr = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
+  // الرمز السري لا يُخزَّن: salt + تجزئة scrypt. «ref» رقم عام ثابت لكل موظف يظهر في اسم الملف بدل الرمز.
+  const nextRef = (l) => Math.max(1000, ...l.map((e) => Number(e.ref) || 0)) + 1;
+  const writeEmployees = (l) => { ensure(baseDir()); fs.writeFileSync(empFile(), JSON.stringify(l, null, 1), 'utf-8'); };
+  function loadEmployees() {
+    let l; try { l = JSON.parse(fs.readFileSync(empFile(), 'utf-8')); } catch { return []; }
+    if (!Array.isArray(l)) return [];
+    if (!l.some((e) => e && e.code)) return l;
+    // ملف قديم فيه رموز صريحة: يُحوَّل مرة واحدة إلى تجزئة
+    let next = nextRef(l);
+    l = l.map((e) => { if (!e.code) return e; const { code, ...r } = e; const salt = crypto.randomBytes(8).toString('hex'); return { ...r, ref: r.ref || next++, salt, hash: scr(code, salt) }; });
+    writeEmployees(l);
+    return l;
+  }
   function saveEmployees(list) {
-    const slim = (Array.isArray(list) ? list : []).filter((e) => e && e.code && e.active !== false)
-      .map((e) => ({ id: String(e.id || e.code), name: safe(e.name), code: safe(e.code), shiftStart: /^\d{1,2}:\d{2}$/.test(e.shiftStart || '') ? e.shiftStart : '', graceMin: Number(e.graceMin) || 0 }));
-    ensure(baseDir());
-    fs.writeFileSync(empFile(), JSON.stringify(slim, null, 1), 'utf-8');
+    const old = loadEmployees();
+    let next = nextRef(old);
+    const slim = (Array.isArray(list) ? list : []).filter((e) => e && e.code && e.active !== false).map((e) => {
+      const id = String(e.id || e.code), prev = old.find((o) => o.id === id), salt = crypto.randomBytes(8).toString('hex');
+      return { id, name: safe(e.name), ref: prev ? prev.ref : next++, salt, hash: scr(safe(e.code), salt), shiftStart: /^\d{1,2}:\d{2}$/.test(e.shiftStart || '') ? e.shiftStart : '', graceMin: Number(e.graceMin) || 0 };
+    });
+    writeEmployees(slim);
     return slim.length;
   }
-  const loadEmployees = () => { try { return JSON.parse(fs.readFileSync(empFile(), 'utf-8')); } catch { return []; } };
 
   function listFiles() {
     const out = [];
@@ -92,12 +112,14 @@ export function createService({ userDataDir, documentsDir, openPath }) {
 
   function punch(code, photoDataUrl) {
     const c = String(code || '').trim();
-    const e = c ? loadEmployees().find((x) => x.code === c) : null;
-    if (!e) return { ok: false, text: 'رمز غير صحيح' };
+    if (blocked('punch')) return { ok: false, text: 'محاولات كثيرة، انتظر 10 دقائق' };
+    const e = c ? loadEmployees().find((x) => x.salt && x.hash && sameStr(scr(c, x.salt), x.hash)) : null;
+    if (!e) { fail('punch'); return { ok: false, text: 'رمز غير صحيح' }; }
+    tries.delete('punch');
     const d = new Date();
     const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const dir = ensure(nodePath.join(baseDir(), date.slice(0, 7)));
-    const mine = fs.readdirSync(dir).map((f) => NAME_RE.exec(f)).filter((x) => x && x[1] === date && x[7] === e.code);
+    const mine = fs.readdirSync(dir).map((f) => NAME_RE.exec(f)).filter((x) => x && x[1] === date && x[7] === String(e.ref));
     const hasIn = mine.some((x) => x[5] === KIND_IN), hasOut = mine.some((x) => x[5] === KIND_OUT);
     if (hasIn && hasOut) return { ok: false, text: `${e.name}: سجّلت الحضور والانصراف اليوم مسبقاً` };
     const kind = hasIn ? KIND_OUT : KIND_IN;
@@ -107,7 +129,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
       const [a, b] = e.shiftStart.split(':').map(Number);
       late = Math.max(0, d.getHours() * 60 + d.getMinutes() - (a * 60 + b) - (e.graceMin || 0));
     }
-    const base = `${date} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())} ${kind} ${safe(e.name)} (رمز ${safe(e.code)})${late > 0 ? ` تأخير ${late}` : ''}`;
+    const base = `${date} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())} ${kind} ${safe(e.name)} (رمز ${e.ref})${late > 0 ? ` تأخير ${late}` : ''}`;
     const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(photoDataUrl || ''));
     const buf = m ? Buffer.from(m[1], 'base64') : null;
     const isPhoto = !!buf && buf.length > 500 && buf.length < 3_000_000;
@@ -125,22 +147,30 @@ export function createService({ userDataDir, documentsDir, openPath }) {
   const readJson = (req, res, cb, max = 4_000_000) => {
     let body = '', big = false;
     req.on('data', (ch) => { body += ch; if (body.length > max) { big = true; req.destroy(); } });
-    req.on('end', () => {
+    req.on('end', async () => {
       if (big) return;
       let j; try { j = JSON.parse(body); } catch { j = null; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(j ? cb(j) : { ok: false, text: 'طلب غير صالح' }));
+      let out; try { out = j ? await cb(j) : { ok: false, text: 'طلب غير صالح' }; } catch { out = { ok: false, text: 'تعذّر' }; }
+      res.end(JSON.stringify(out));
     });
   };
   const jsonReq = (req) => String(req.headers['content-type'] || '').startsWith('application/json');
 
   function adminState() {
     const c = loadCfg();
-    return { ok: true, ips: lanIps(), sharePort, shareOn: !!c.shareOn, pin: c.shareOn ? c.sharePin : '', folder: baseDir(), employees: loadEmployees().length };
+    const fp = c.shareOn ? certInfo().fp : '';
+    return { ok: true, sharePort, shareOn: !!c.shareOn, keys: c.shareOn && sharePort ? lanIps().map((i) => `${i}:${sharePort}-${c.sharePin}-${fp}`) : [], folder: baseDir(), employees: loadEmployees().length };
   }
+  // شهادة ذاتية بلا ارتباط بعنوان IP (يتغير)، والمستلم يتحقق من بصمتها الموجودة في المفتاح
+  const certInfo = () => {
+    ensure(userDataDir());
+    const c = loadOrCreateCert(nodePath.join(userDataDir(), 'share-cert.json'), [], 3650);
+    return { cert: c.cert, key: c.key, fp: new crypto.X509Certificate(c.cert).fingerprint256.replace(/:/g, '').toLowerCase().slice(0, 32) };
+  };
   const newPin = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 
-  function admin(j) {
+  async function admin(j) {
     const c = loadCfg();
     if (!c.adminHash) {
       if (j.action === 'setup' && String(j.code || '').length >= 4) { c.salt = crypto.randomBytes(8).toString('hex'); c.adminHash = sha(c.salt + j.code); saveCfg(c); return adminState(); }
@@ -150,7 +180,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     if (!sameStr(sha(c.salt + String(j.code || '')), c.adminHash)) { fail('admin'); return { ok: false, text: 'رمز المدير غير صحيح' }; }
     if (j.action === 'share') {
       c.shareOn = !!j.on; if (c.shareOn && !c.sharePin) c.sharePin = newPin(); saveCfg(c);
-      void applyShare();
+      await applyShare();
     } else if (j.action === 'regen') { c.sharePin = newPin(); saveCfg(c); } else if (j.action === 'folder') { ensure(baseDir()); if (openPath) openPath(baseDir()); }
     return adminState();
   }
@@ -173,7 +203,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     const u = new URL(req.url || '/', 'http://x');
     const key = 'share:' + req.socket.remoteAddress;
     const c = loadCfg();
-    const pin = u.searchParams.get('pin') || req.headers['x-pin'] || '';
+    const pin = req.headers['x-pin'] || '';
     if (!c.shareOn || !c.sharePin || blocked(key)) { res.writeHead(blocked(key) ? 429 : 403); res.end(); return; }
     if (!sameStr(pin, c.sharePin)) { fail(key); res.writeHead(403); res.end(); return; }
     if (req.method === 'GET' && u.pathname === '/share/list') {
@@ -192,10 +222,10 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     res.writeHead(404); res.end();
   }
 
-  const listen = (handler, host, preferred) => new Promise((resolve) => {
+  const listen = (handler, host, preferred, mk = (h) => http.createServer(h)) => new Promise((resolve) => {
     let p = preferred;
     const attempt = () => {
-      const s = http.createServer(handler);
+      const s = mk(handler);
       s.once('error', () => { if (p < preferred + 10) { p++; attempt(); } else resolve(null); });
       s.listen(p, host, () => resolve({ s, p }));
     };
@@ -204,7 +234,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
 
   async function applyShare() {
     const on = !!loadCfg().shareOn;
-    if (on && !shareServer) { const r = await listen(shareHandler, '0.0.0.0', 7789); if (r) { shareServer = r.s; sharePort = r.p; } }
+    if (on && !shareServer) { const { cert, key } = certInfo(); const r = await listen(shareHandler, '0.0.0.0', 7789, (h) => https.createServer({ cert, key, minVersion: 'TLSv1.2' }, h)); if (r) { shareServer = r.s; sharePort = r.p; } }
     if (!on && shareServer) { shareServer.close(); shareServer = null; sharePort = 0; }
   }
 
