@@ -200,3 +200,5 @@ html.cash .desk-act-red{background:#fff;color:#c0391b}
 html.cash .desk-act-red .desk-act-ic{color:#c0391b}
 html.cash .desk-tile{background:var(--tl);border-color:var(--tl2)}
 html.cash:not(.dark) .desk-home{background:var(--mint);border-color:var(--mint)}
+/* وضع القائمة له عمود واحد: بدونه يبقى المحتوى في نصف الشاشة */
+html.cash .ck-split.ck-list{grid-template-columns:minmax(0,1fr) !important}

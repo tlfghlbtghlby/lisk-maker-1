@@ -2547,7 +2547,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       )}
       <div
         ref={splitWrapRef}
-        className={`ck-split ${isMobileMode ? 'flex flex-col gap-4' : (isLgScreen ? 'grid gap-0' : 'grid grid-cols-12 gap-3')}`}
+        className={`ck-split ${listMode ? 'ck-list' : ''} ${isMobileMode ? 'flex flex-col gap-4' : (isLgScreen ? 'grid gap-0' : 'grid grid-cols-12 gap-3')}`}
         style={!isMobileMode && isLgScreen ? (listMode ? { gridTemplateColumns: 'minmax(0,1fr)' } : { gridTemplateColumns: `minmax(0,1fr) 12px ${cartWidth ? cartWidth + 'px' : (viewMode === 'list' ? '41%' : '33%')}` }) : undefined}
       >
         {(!isMobileMode || mobileTab === 'products') && (
