@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import type { Employee } from '../types';
 import { monthStats, punch, todayStr } from '../utils/staff';
+import AttendancePhotosLog from './AttendancePhotosLog';
 import { avgDesc, describeFace, loadFace, matchFace, openCamera } from '../utils/face';
 
 const b64 = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -128,6 +129,7 @@ export default function StaffAttendanceView() {
           </div>)}
         {manage && <p className="text-[11px] text-slate-500 mt-2">البصمة تُخزَّن داخل الجهاز نفسه (مستشعر الهاتف/الحاسبة) ولا تغادره؛ يلزم تسجيلها على كل جهاز يُستخدم للحضور.</p>}
       </div>
+      <AttendancePhotosLog />
     </div>
   );
 }

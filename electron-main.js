@@ -5,6 +5,7 @@ import { loadOrCreateCert } from './electron-cert.js';
 import https from 'https';
 import { createDomainManager } from './electron-domain.js';
 import { createWhatsAppService } from './electron-whatsapp.js';
+import { createAttendanceReceiver } from './electron-attendance-recv.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -229,7 +230,7 @@ function createWindowsShortcut({ route, name, title }) {
       const lnkPath = path.join(desktopPath, fileName);
       let ok = false;
       try {
-        ok = shell.writeShortcutLink(lnkPath, 'replace', options);
+        ok = shell.writeShortcutLink(lnkPath, 'create', options);
       } catch (err) {
         console.error('writeShortcutLink failed for', fileName, err);
       }
@@ -463,6 +464,15 @@ ipcMain.handle('create-desktop-shortcut', async (event, payload) => {
   const name = payload?.name || payload?.title || 'القسم';
   return createWindowsShortcut({ route, name });
 });
+
+// صور الحضور المستلمة من برنامج «تسجيل الموظفين»: على هذا الكمبيوتر فقط
+const attRecv = createAttendanceReceiver({ getDir: () => path.join(app.getPath('documents'), 'المفكر المحاسبي', 'صور الحضور') });
+const attErr = (e) => ({ ok: false, error: String((e && e.message) || 'تعذّر الاتصال') });
+ipcMain.handle('attendance-pull', async (_e, o) => { try { return { ok: true, ...(await attRecv.pull(o || {})) }; } catch (e) { return attErr(e); } });
+ipcMain.handle('attendance-push-employees', async (_e, o) => { try { await attRecv.pushEmployees(o || {}); return { ok: true }; } catch (e) { return attErr(e); } });
+ipcMain.handle('attendance-read-all', () => { try { return attRecv.readAll(); } catch { return []; } });
+ipcMain.handle('attendance-photo', (_e, file) => attRecv.photo(file));
+ipcMain.handle('attendance-open-folder', () => { const d = path.join(app.getPath('documents'), 'المفكر المحاسبي', 'صور الحضور'); try { fs.mkdirSync(d, { recursive: true }); } catch { /* تجاهل */ } return shell.openPath(d); });
 
 ipcMain.handle('open-section-window', (event, { route, title, modern }) => {
   createSectionWindow(route || 'pos', title || '', typeof modern === 'boolean' ? modern : undefined);

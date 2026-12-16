@@ -55,6 +55,13 @@ const electronAPI = {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   printToPdf: (options) => ipcRenderer.invoke('print-to-pdf', options),
 
+  // صور حضور الموظفين المستلمة من برنامج «تسجيل الموظفين» (على هذا الكمبيوتر فقط)
+  attendancePull: (o) => ipcRenderer.invoke('attendance-pull', o),
+  attendancePushEmployees: (o) => ipcRenderer.invoke('attendance-push-employees', o),
+  attendanceReadAll: () => ipcRenderer.invoke('attendance-read-all'),
+  attendancePhoto: (file) => ipcRenderer.invoke('attendance-photo', file),
+  attendanceOpenFolder: () => ipcRenderer.invoke('attendance-open-folder'),
+
   // استعلام المسار الأولي الممرر عبر الوسائط (--open-route=...)
   getInitialRoute: () => ipcRenderer.invoke('get-initial-route'),
 
