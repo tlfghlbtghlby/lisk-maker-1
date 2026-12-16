@@ -1,0 +1,33 @@
+{
+  "name": "staff-attendance",
+  "version": "1.0.0",
+  "description": "تسجيل الموظفين",
+  "main": "main.js",
+  "type": "module",
+  "author": "Almufakir",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.mjs",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.mufakir.staffattendance",
+    "productName": "تسجيل الموظفين",
+    "directories": { "output": "dist-electron", "buildResources": "build" },
+    "files": ["main.js", "attendance.js", "package.json"],
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  }
+}

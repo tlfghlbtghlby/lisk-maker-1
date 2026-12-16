@@ -1,0 +1,220 @@
+// تسجيل الموظفين: كل تسجيل = صورة على هذا الكمبيوتر، واسمها يحمل التفاصيل. لا تُرفع الصور إلى أي مكان.
+// الاسم: 2026-12-16 08-05-12 حضور أحمد (رمز 12) [تأخير 15].jpg  داخل مجلد الشهر.
+// المشاركة: عبر الشبكة المحلية فقط، بعنوان IP + رقم سري، ومطفأة حتى يشغّلها المدير.
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import nodePath from 'node:path';
+
+const KIND_IN = 'حضور';
+const KIND_OUT = 'انصراف';
+export const NAME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2})-(\d{2})-(\d{2}) (حضور|انصراف) (.*) \(رمز (.+?)\)(?: تأخير (\d+))?\.(jpg|txt)$/;
+const MONTH_RE = /^\d{4}-\d{2}$/;
+const pad = (n) => String(n).padStart(2, '0');
+const safe = (s) => String(s || '').replace(/[\u0000-\u001f/\\?%*:|"<>]/g, '').replace(/\s+/g, ' ').trim();
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+
+const CSS = `body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#1e1b4b;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.box{width:min(92vw,400px);text-align:center}h1{font-size:22px;margin:0 0 14px}
+input{width:100%;box-sizing:border-box;font-size:22px;text-align:center;padding:12px;border-radius:16px;border:0;outline:0;margin:6px 0}
+button{font-size:16px;font-weight:700;padding:12px 16px;border:0;border-radius:14px;background:rgba(255,255,255,.2);color:#fff;cursor:pointer;margin:4px}
+button.ok{background:#34d399;color:#064e3b}#msg{border-radius:16px;padding:12px;font-weight:700;min-height:20px}.g{background:#d1fae5;color:#065f46}.r{background:#ffe4e6;color:#9f1239}
+a{color:#c7d2fe;font-size:12px}.card{background:rgba(255,255,255,.1);border-radius:16px;padding:12px;margin:8px 0;text-align:right;line-height:1.9}b.k{font-size:24px;letter-spacing:3px;direction:ltr;display:inline-block}`;
+
+const PUNCH_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تسجيل الموظفين</title><style>${CSS}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0;direction:ltr}.keys button{font-size:22px;padding:16px 0;margin:0}
+#code{font-size:28px;letter-spacing:6px}video{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}</style></head><body><div class="box"><h1>🕘 تسجيل الحضور والانصراف</h1>
+<input id="code" inputmode="numeric" autocomplete="off" placeholder="اكتب رمزك" autofocus>
+<div class="keys" id="keys"></div><div id="msg"></div><video id="v" playsinline muted></video><p><a href="/admin">إعدادات المدير</a></p></div>
+<script>
+var c=document.getElementById('code'),m=document.getElementById('msg'),v=document.getElementById('v'),stream=null,busy=false;
+var kb=document.getElementById('keys');['1','2','3','4','5','6','7','8','9','⌫','0','✓'].forEach(function(k){var b=document.createElement('button');b.textContent=k;if(k==='✓')b.className='ok';b.onclick=function(){if(k==='⌫')c.value=c.value.slice(0,-1);else if(k==='✓')go();else c.value+=k;c.focus()};kb.appendChild(b)});
+c.addEventListener('keydown',function(e){if(e.key==='Enter')go()});
+function show(ok,t){m.className=ok?'g':'r';m.textContent=t;clearTimeout(show.t);show.t=setTimeout(function(){m.className='';m.textContent=''},6000)}
+async function cam(){try{if(!stream)stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=stream;await v.play();await new Promise(function(r){setTimeout(r,500)});
+var k=document.createElement('canvas');k.width=480;k.height=Math.round(480*(v.videoHeight||360)/(v.videoWidth||480));k.getContext('2d').drawImage(v,0,0,k.width,k.height);return k.toDataURL('image/jpeg',0.7)}catch(e){return ''}}
+async function go(){if(busy)return;var code=c.value.trim();c.value='';if(!code)return;busy=true;
+try{var photo=await cam();var r=await fetch('/api/punch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,photo:photo})});var j=await r.json();show(!!j.ok,j.text||'تعذّر التسجيل')}catch(e){show(false,'تعذّر التسجيل')}busy=false;c.focus()}
+</script></body></html>`;
+
+const ADMIN_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إعدادات المدير</title><style>${CSS}</style></head><body><div class="box"><h1>⚙️ إعدادات المدير</h1><div id="app"></div><div id="msg"></div><p><a href="/attendance">رجوع لتسجيل الحضور</a></p></div>
+<script>
+var code='',app=document.getElementById('app'),m=document.getElementById('msg');
+function show(ok,t){m.className=ok?'g':'r';m.textContent=t}
+async function api(body){body.code=code;var r=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json()}
+function loginForm(setup){app.innerHTML='<p>'+(setup?'اختر رمزاً للمدير (4 أرقام أو أكثر). لن يستطيع غيرك فتح هذه الصفحة.':'اكتب رمز المدير')+'</p><input id="a" type="password" inputmode="numeric" autocomplete="off"><button class="ok" id="go">دخول</button>';
+document.getElementById('go').onclick=async function(){code=document.getElementById('a').value;var j=await api({action:setup?'setup':'state'});if(j.ok)render(j);else show(false,j.text||'تعذّر')}}
+function render(s){app.innerHTML='<div class="card">الموظفون المسجّلون: <b>'+s.employees+'</b></div>'+
+'<div class="card">مشاركة الصور على الشبكة: <b>'+(s.shareOn?'مفعّلة':'متوقفة')+'</b><br><button id="t">'+(s.shareOn?'إيقاف المشاركة':'تشغيل المشاركة')+'</button></div>'+
+(s.shareOn?'<div class="card">اكتب في برنامج المفكر المحاسبي:<br>عنوان IP: <b class="k">'+s.ips.map(function(i){return i+':'+s.sharePort}).join('</b> أو <b class="k">')+'</b><br>الرقم السري: <b class="k">'+s.pin+'</b><br><button id="n">رقم سري جديد</button></div>':'')+
+'<button id="f">📂 فتح مجلد الصور</button>';
+document.getElementById('t').onclick=async function(){var j=await api({action:'share',on:!s.shareOn});j.ok?render(j):show(false,j.text)};
+var n=document.getElementById('n');if(n)n.onclick=async function(){var j=await api({action:'regen'});j.ok?render(j):show(false,j.text)};
+document.getElementById('f').onclick=function(){api({action:'folder'})}}
+api({action:'state'}).then(function(j){if(j.setup)loginForm(true);else loginForm(false)});
+</script></body></html>`;
+
+export function createService({ userDataDir, documentsDir, openPath }) {
+  const baseDir = () => nodePath.join(documentsDir(), 'تسجيل الموظفين');
+  const empFile = () => nodePath.join(baseDir(), 'الموظفون.json');
+  const cfgFile = () => nodePath.join(userDataDir(), 'config.json');
+  const ensure = (d) => { fs.mkdirSync(d, { recursive: true }); return d; };
+  let localServer = null, localPort = 0, shareServer = null, sharePort = 0;
+
+  const loadCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf-8')); } catch { return {}; } };
+  const saveCfg = (c) => { ensure(userDataDir()); fs.writeFileSync(cfgFile(), JSON.stringify(c)); };
+
+  // قفل مؤقت بعد محاولات خاطئة كثيرة (رقم سري من 6 أرقام لا يُخمَّن)
+  const tries = new Map();
+  const blocked = (k) => { const t = tries.get(k); return !!t && t.until > Date.now(); };
+  const fail = (k) => { const t = tries.get(k) || { n: 0, until: 0 }; t.n++; if (t.n >= 10) { t.n = 0; t.until = Date.now() + 10 * 60 * 1000; } tries.set(k, t); };
+  const sameStr = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+  function saveEmployees(list) {
+    const slim = (Array.isArray(list) ? list : []).filter((e) => e && e.code && e.active !== false)
+      .map((e) => ({ id: String(e.id || e.code), name: safe(e.name), code: safe(e.code), shiftStart: /^\d{1,2}:\d{2}$/.test(e.shiftStart || '') ? e.shiftStart : '', graceMin: Number(e.graceMin) || 0 }));
+    ensure(baseDir());
+    fs.writeFileSync(empFile(), JSON.stringify(slim, null, 1), 'utf-8');
+    return slim.length;
+  }
+  const loadEmployees = () => { try { return JSON.parse(fs.readFileSync(empFile(), 'utf-8')); } catch { return []; } };
+
+  function listFiles() {
+    const out = [];
+    let months = [];
+    try { months = fs.readdirSync(baseDir(), { withFileTypes: true }).filter((d) => d.isDirectory() && MONTH_RE.test(d.name)).map((d) => d.name); } catch { return out; }
+    for (const mo of months) {
+      try { for (const f of fs.readdirSync(nodePath.join(baseDir(), mo))) if (NAME_RE.test(f)) out.push(`${mo}/${f}`); } catch { /* تجاهل */ }
+    }
+    return out;
+  }
+
+  function punch(code, photoDataUrl) {
+    const c = String(code || '').trim();
+    const e = c ? loadEmployees().find((x) => x.code === c) : null;
+    if (!e) return { ok: false, text: 'رمز غير صحيح' };
+    const d = new Date();
+    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const dir = ensure(nodePath.join(baseDir(), date.slice(0, 7)));
+    const mine = fs.readdirSync(dir).map((f) => NAME_RE.exec(f)).filter((x) => x && x[1] === date && x[7] === e.code);
+    const hasIn = mine.some((x) => x[5] === KIND_IN), hasOut = mine.some((x) => x[5] === KIND_OUT);
+    if (hasIn && hasOut) return { ok: false, text: `${e.name}: سجّلت الحضور والانصراف اليوم مسبقاً` };
+    const kind = hasIn ? KIND_OUT : KIND_IN;
+    const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    let late = 0;
+    if (kind === KIND_IN && e.shiftStart) {
+      const [a, b] = e.shiftStart.split(':').map(Number);
+      late = Math.max(0, d.getHours() * 60 + d.getMinutes() - (a * 60 + b) - (e.graceMin || 0));
+    }
+    const base = `${date} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())} ${kind} ${safe(e.name)} (رمز ${safe(e.code)})${late > 0 ? ` تأخير ${late}` : ''}`;
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(photoDataUrl || ''));
+    const buf = m ? Buffer.from(m[1], 'base64') : null;
+    const isPhoto = !!buf && buf.length > 500 && buf.length < 3_000_000;
+    // بلا كاميرا: ملف نصي فارغ بنفس الاسم حتى لا يضيع التسجيل
+    fs.writeFileSync(nodePath.join(dir, base + (isPhoto ? '.jpg' : '.txt')), isPhoto ? buf : '');
+    return { ok: true, kind, text: kind === KIND_IN ? `أهلاً ${e.name} — تم تسجيل الحضور ${hm}${late ? ` (تأخير ${late} د)` : ''}` : `إلى اللقاء ${e.name} — تم تسجيل الانصراف ${hm}` };
+  }
+
+  const lanIps = () => {
+    const out = [];
+    for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === 'IPv4' && !i.internal) out.push(i.address);
+    return out.sort((a, b) => (b.startsWith('192.168.') ? 1 : 0) - (a.startsWith('192.168.') ? 1 : 0));
+  };
+
+  const readJson = (req, res, cb, max = 4_000_000) => {
+    let body = '', big = false;
+    req.on('data', (ch) => { body += ch; if (body.length > max) { big = true; req.destroy(); } });
+    req.on('end', () => {
+      if (big) return;
+      let j; try { j = JSON.parse(body); } catch { j = null; }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(j ? cb(j) : { ok: false, text: 'طلب غير صالح' }));
+    });
+  };
+  const jsonReq = (req) => String(req.headers['content-type'] || '').startsWith('application/json');
+
+  function adminState() {
+    const c = loadCfg();
+    return { ok: true, ips: lanIps(), sharePort, shareOn: !!c.shareOn, pin: c.shareOn ? c.sharePin : '', folder: baseDir(), employees: loadEmployees().length };
+  }
+  const newPin = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+
+  function admin(j) {
+    const c = loadCfg();
+    if (!c.adminHash) {
+      if (j.action === 'setup' && String(j.code || '').length >= 4) { c.salt = crypto.randomBytes(8).toString('hex'); c.adminHash = sha(c.salt + j.code); saveCfg(c); return adminState(); }
+      return { ok: false, setup: true, text: j.action === 'setup' ? 'اكتب 4 أرقام على الأقل' : '' };
+    }
+    if (blocked('admin')) return { ok: false, text: 'محاولات كثيرة، انتظر 10 دقائق' };
+    if (!sameStr(sha(c.salt + String(j.code || '')), c.adminHash)) { fail('admin'); return { ok: false, text: 'رمز المدير غير صحيح' }; }
+    if (j.action === 'share') {
+      c.shareOn = !!j.on; if (c.shareOn && !c.sharePin) c.sharePin = newPin(); saveCfg(c);
+      void applyShare();
+    } else if (j.action === 'regen') { c.sharePin = newPin(); saveCfg(c); } else if (j.action === 'folder') { ensure(baseDir()); if (openPath) openPath(baseDir()); }
+    return adminState();
+  }
+
+  function localHandler(req, res) {
+    const url = String(req.url || '').split('?')[0];
+    const origin = req.headers.origin;
+    const okOrigin = !origin || origin === `http://127.0.0.1:${localPort}` || origin === `http://localhost:${localPort}`;
+    if (req.method === 'GET' && (url === '/attendance' || url === '/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(PUNCH_PAGE); return; }
+    if (req.method === 'GET' && url === '/admin') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(ADMIN_PAGE); return; }
+    if (req.method === 'POST' && okOrigin && jsonReq(req)) {
+      if (url === '/api/punch') { readJson(req, res, (j) => { try { return punch(j.code, j.photo); } catch { return { ok: false, text: 'تعذّر التسجيل' }; } }); return; }
+      if (url === '/api/admin') { readJson(req, res, (j) => admin(j), 10_000); return; }
+    }
+    res.writeHead(404); res.end();
+  }
+
+  // واجهة المشاركة على الشبكة: لا تعمل إلا بالرقم السري، وبعد تشغيلها من المدير
+  function shareHandler(req, res) {
+    const u = new URL(req.url || '/', 'http://x');
+    const key = 'share:' + req.socket.remoteAddress;
+    const c = loadCfg();
+    const pin = u.searchParams.get('pin') || req.headers['x-pin'] || '';
+    if (!c.shareOn || !c.sharePin || blocked(key)) { res.writeHead(blocked(key) ? 429 : 403); res.end(); return; }
+    if (!sameStr(pin, c.sharePin)) { fail(key); res.writeHead(403); res.end(); return; }
+    if (req.method === 'GET' && u.pathname === '/share/list') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(listFiles())); return;
+    }
+    if (req.method === 'GET' && u.pathname === '/share/file') {
+      const name = u.searchParams.get('name') || '';
+      const [mo, f, extra] = name.split('/');
+      if (extra !== undefined || !MONTH_RE.test(mo || '') || !NAME_RE.test(f || '')) { res.writeHead(400); res.end(); return; }
+      try { const data = fs.readFileSync(nodePath.join(baseDir(), mo, f)); res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': data.length }); res.end(data); } catch { res.writeHead(404); res.end(); }
+      return;
+    }
+    if (req.method === 'POST' && u.pathname === '/share/employees' && jsonReq(req)) {
+      readJson(req, res, (j) => ({ ok: true, count: saveEmployees(j.employees) })); return;
+    }
+    res.writeHead(404); res.end();
+  }
+
+  const listen = (handler, host, preferred) => new Promise((resolve) => {
+    let p = preferred;
+    const attempt = () => {
+      const s = http.createServer(handler);
+      s.once('error', () => { if (p < preferred + 10) { p++; attempt(); } else resolve(null); });
+      s.listen(p, host, () => resolve({ s, p }));
+    };
+    attempt();
+  });
+
+  async function applyShare() {
+    const on = !!loadCfg().shareOn;
+    if (on && !shareServer) { const r = await listen(shareHandler, '0.0.0.0', 7789); if (r) { shareServer = r.s; sharePort = r.p; } }
+    if (!on && shareServer) { shareServer.close(); shareServer = null; sharePort = 0; }
+  }
+
+  // الصفحة المحلية: 127.0.0.1 فقط (لا يصل إليها أي جهاز آخر)
+  async function start() {
+    if (!localServer) { const r = await listen(localHandler, '127.0.0.1', 7788); if (r) { localServer = r.s; localPort = r.p; } }
+    await applyShare();
+    return localPort;
+  }
+  const stop = () => { try { localServer && localServer.close(); shareServer && shareServer.close(); } catch { /* تجاهل */ } };
+
+  return { start, stop, punch, saveEmployees, listFiles, baseDir, url: () => (localPort ? `http://127.0.0.1:${localPort}/attendance` : ''), ports: () => ({ localPort, sharePort }) };
+}
