@@ -433,9 +433,10 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     const pid = ev.pointerId;
     try { target.setPointerCapture(pid); } catch {}
     const startX = ev.clientX, startY = ev.clientY;
-    const startW = panel.getBoundingClientRect().width;
-    const startH = (inner || panel).getBoundingClientRect().height;
-    const maxW = Math.max(300, wrap.getBoundingClientRect().width - 360);
+    const zm = (panel.offsetWidth ? panel.getBoundingClientRect().width / panel.offsetWidth : 1) || 1; // zoom الصفحة
+    const startW = panel.getBoundingClientRect().width / zm;
+    const startH = (inner || panel).getBoundingClientRect().height / zm;
+    const maxW = Math.max(300, wrap.getBoundingClientRect().width / zm - 360);
     let w = startW, h = startH, raf = 0, done = false;
     const apply = () => {
       raf = 0;
@@ -445,8 +446,8 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     const move = (e: PointerEvent) => {
       if (e.pointerId !== pid) return;
       if (e.pointerType === 'mouse' && e.buttons === 0) { end(); return; }
-      if (mode !== 'h') w = Math.max(300, Math.min(Math.round(startW + (e.clientX - startX)), maxW));
-      if (mode !== 'w') h = Math.max(300, Math.min(Math.round(startH + (e.clientY - startY)), 2400));
+      if (mode !== 'h') w = Math.max(300, Math.min(Math.round(startW + (e.clientX - startX) / zm), maxW));
+      if (mode !== 'w') h = Math.max(300, Math.min(Math.round(startH + (e.clientY - startY) / zm), 2400));
       if (!raf) raf = requestAnimationFrame(apply);
     };
     const end = () => {
