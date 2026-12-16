@@ -1,0 +1,32 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#111;overflow:hidden}video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}</style></head>
+<body><video id="v" playsinline muted autoplay></video>
+<script src="/assets/face/face-api.js"></script>
+<script>
+// التعرف على الوجه بالمكتبة نفسها المستخدمة في برنامج ويندوز (البصمات متوافقة): الصفحة تكتشف الوجه وترسل البصمة والصورة للتطبيق، والمطابقة في التطبيق.
+(async function () {
+  var v = document.getElementById('v'), busy = false, fa = window.faceapi;
+  function st(s) { try { Android.status(s); } catch (e) { } }
+  async function tick() {
+    var wait = 800;
+    if (!busy) {
+      busy = true;
+      try {
+        var r = await fa.detectSingleFace(v, new fa.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 })).withFaceLandmarks(true).withFaceDescriptor();
+        if (r) {
+          var k = document.createElement('canvas'); k.width = 480; k.height = Math.round(480 * (v.videoHeight || 360) / (v.videoWidth || 480));
+          k.getContext('2d').drawImage(v, 0, 0, k.width, k.height);
+          wait = parseInt(Android.onFace(JSON.stringify(Array.from(r.descriptor)), k.toDataURL('image/jpeg', 0.7)), 10) || 800;
+        }
+      } catch (e) { }
+      busy = false;
+    }
+    setTimeout(tick, wait);
+  }
+  try {
+    await Promise.all([fa.nets.tinyFaceDetector.loadFromUri('/assets/face/'), fa.nets.faceLandmark68TinyNet.loadFromUri('/assets/face/'), fa.nets.faceRecognitionNet.loadFromUri('/assets/face/')]);
+    v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+    await v.play(); st('ready'); tick();
+  } catch (e) { st('fail'); }
+})();
+</script></body></html>

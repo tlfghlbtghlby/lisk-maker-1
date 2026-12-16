@@ -1,6 +1,11 @@
 package com.mufakir.staff
 
+import android.Manifest
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -65,154 +70,20 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** حالة التطبيق والمنطق: ربط المفتاح، مزامنة الموظفين بالأحداث (لا استطلاع دقيقي)، التسجيل بالرمز، وطابور الإرسال. */
-class Model(val store: Store) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    var linked by mutableStateOf(store.linked())
-    var busy by mutableStateOf(false)
-    var msg by mutableStateOf<String?>(null)
-    var msgOk by mutableStateOf(true)
-    var token by mutableStateOf(0)
-    var empCount by mutableStateOf(store.emps().size)
-    var pendingCount by mutableStateOf(store.pending().length())
-    private var lastSync = 0L
-    private var fails = 0
-    private var lockUntil = 0L
-    private var pinFails = 0
-    private var pinLock = 0L
-    private val flushLock = Mutex()
-
-    fun say(t: String, ok: Boolean) { msg = t; msgOk = ok; token++ }
-
-    private fun unlinkNow(why: String) {
-        store.unlink(); linked = false; empCount = 0; pendingCount = 0; say(why, false)
-    }
-
-    /** يربط الجهاز بالمفتاح؛ يعيد نص الخطأ أو null عند النجاح. */
-    suspend fun link(raw: String, pin: String): String? {
-        val k = Api.parse(raw) ?: return "المفتاح غير صحيح، انسخه كاملاً"
-        if (pin.length < 4) return "رمز المدير 4 أرقام على الأقل"
-        val r = Api.call(k, "ping")
-        if (!r.optBoolean("ok")) return when (r.optString("error")) {
-            "offline" -> "تأكد من اتصال الإنترنت ثم أعد المحاولة"
-            "denied" -> "المفتاح غير صالح أو أُوقف"
-            "no_gateway" -> "حسابك غير جاهز لهذه الميزة بعد، تواصل مع الدعم"
-            else -> "تعذّر الربط، حاول لاحقاً"
-        }
-        if (!store.saveKey(raw.trim())) return "تعذّر حفظ المفتاح بأمان على هذا الجهاز"
-        store.setPin(pin)
-        linked = true
-        sync(true)
-        return null
-    }
-
-    /** يحدّث قائمة الموظفين؛ بلا force لا يتكرر قبل 30 ثانية. الرد «لم تتغير» صغير جداً. */
-    suspend fun sync(force: Boolean) {
-        val k = store.loadKey() ?: return
-        val now = System.currentTimeMillis()
-        if (!force && now - lastSync < 30000) return
-        lastSync = now
-        val r = Api.call(k, "employees", JSONObject().put("since", store.empAt()))
-        if (r.optString("error") == "denied") { unlinkNow("أُوقف ربط هذا الجهاز، اطلب مفتاحاً جديداً من صاحب المحل"); return }
-        if (!r.optBoolean("ok") || r.optBoolean("same")) return
-        val l = r.optJSONArray("list") ?: return
-        if (l.length() == 0) return // لا نمسح القائمة المحلية بسبب رد فارغ
-        store.saveEmps(l, r.optString("at"))
-        empCount = store.emps().size
-    }
-
-    suspend fun flush() {
-        flushLock.withLock {
-            val k = store.loadKey() ?: return@withLock
-            val src = store.pending()
-            val keep = JSONArray()
-            var stop = false
-            for (i in 0 until src.length()) {
-                val p = src.getJSONObject(i)
-                if (stop) { keep.put(p); continue }
-                val r = Api.call(k, "punch", p)
-                val e = r.optString("error")
-                if (r.optBoolean("ok") || e == "bad_request") continue // نجحت، أو رُفضت نهائياً (موظف محذوف أو تاريخ قديم جداً)
-                if (e == "denied") { unlinkNow("أُوقف ربط هذا الجهاز، اطلب مفتاحاً جديداً من صاحب المحل"); return@withLock }
-                keep.put(p)
-                if (e == "offline") stop = true
-            }
-            store.savePending(keep)
-            pendingCount = keep.length()
-        }
-    }
-
-    fun resumed() { if (linked) scope.launch { sync(false); if (pendingCount > 0) flush() } }
-
-    suspend fun punch(code: String) {
-        val now = System.currentTimeMillis()
-        if (now < lockUntil) { say("محاولات خاطئة كثيرة، انتظر قليلاً", false); return }
-        if (code.isEmpty() || busy) return
-        busy = true
-        try {
-            val hit = coroutineScope {
-                store.emps().map { e -> async(Dispatchers.Default) { if (e.hash.isNotEmpty() && runCatching { Api.pbkdf2(code, e.salt) }.getOrNull() == e.hash) e else null } }
-                    .awaitAll().firstOrNull { it != null }
-            }
-            if (hit == null) {
-                fails++
-                if (fails >= 5) { lockUntil = now + 60000; fails = 0 }
-                say("رمز غير صحيح", false)
-                if (linked) sync(false) // رمز لموظف جديد؟ تُحدَّث القائمة (لا أكثر من مرة كل 30 ثانية)
-                return
-            }
-            fails = 0
-            val cal = Calendar.getInstance().apply { timeInMillis = now }
-            val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
-            val hm = SimpleDateFormat("HH:mm", Locale.US).format(Date(now))
-            val t = store.today(date)
-            val map = t.getJSONObject("map")
-            val rec = map.optJSONObject(hit.id) ?: JSONObject()
-            if (now - rec.optLong("last", 0) < 60000) { say("${hit.name}: سُجّل مسبقاً قبل قليل", true); return }
-            val hasIn = rec.optString("in").isNotEmpty()
-            if (hasIn && rec.optString("out").isNotEmpty()) { say("${hit.name}: سجّلت الحضور والانصراف اليوم مسبقاً", false); return }
-            val kind = if (hasIn) "out" else "in"
-            var late = 0
-            val sp = hit.shiftStart.split(":")
-            if (kind == "in" && sp.size == 2) {
-                val a = sp[0].toIntOrNull(); val b = sp[1].toIntOrNull()
-                if (a != null && b != null) late = maxOf(0, cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE) - (a * 60 + b) - hit.graceMin)
-            }
-            rec.put(if (kind == "in") "in" else "out", hm).put("last", now)
-            map.put(hit.id, rec)
-            store.saveToday(t)
-            val q = store.pending()
-            q.put(JSONObject().put("empId", hit.id).put("date", date).put("time", hm).put("kind", kind).put("late", late))
-            store.savePending(q)
-            pendingCount = q.length()
-            say(if (kind == "in") "أهلاً ${hit.name} — تم تسجيل الحضور $hm" + (if (late > 0) " (تأخير $late د)" else "") else "إلى اللقاء ${hit.name} — تم تسجيل الانصراف $hm", true)
-            scope.launch { flush() }
-        } finally { busy = false }
-    }
-
-    /** رمز المدير: يعيد true إن صحّ، مع إيقاف مؤقت بعد 5 محاولات خاطئة. */
-    fun checkPin(pin: String): Boolean {
-        val now = System.currentTimeMillis()
-        if (now < pinLock) return false
-        val ok = store.checkPin(pin)
-        if (ok) pinFails = 0 else if (++pinFails >= 5) { pinLock = now + 60000; pinFails = 0 }
-        return ok
-    }
-    fun unlink() { unlinkNow("تم فك ربط هذا الجهاز") }
-}
-
 class MainActivity : ComponentActivity() {
     private lateinit var model: Model
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        model = Model(Store(applicationContext))
+        model = Model(applicationContext, Store(applicationContext))
+        model.applyShare()
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme { Surface(Modifier.fillMaxSize()) { if (model.linked) PunchScreen(model) else SetupScreen(model) } }
+                MaterialTheme { Surface(Modifier.fillMaxSize()) { if (model.active) PunchScreen(model) else SetupScreen(model) } }
             }
         }
     }
     override fun onResume() { super.onResume(); if (::model.isInitialized) model.resumed() }
+    override fun onDestroy() { if (::model.isInitialized) model.close(); super.onDestroy() }
 }
 
 @Composable
@@ -243,72 +114,137 @@ fun SetupScreen(m: Model) {
             busy = true; err = null
             scope.launch { err = m.link(key, pin); busy = false }
         }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(if (busy) "جارٍ الربط…" else "ربط الجهاز", fontSize = 18.sp) }
+        OutlinedButton(enabled = !busy, onClick = { err = m.useLocal(pin) }, modifier = Modifier.fillMaxWidth()) { Text("استخدام التطبيق بدون ربط") }
+        Text("بدون ربط: تُحفظ صور الحضور على هذا الجهاز فقط، ويرسل لك برنامج المفكر المحاسبي الموظفين عبر مشاركة الشبكة (من شاشة المدير).", fontSize = 12.sp)
     }
 }
 
 @Composable
 fun PunchScreen(m: Model) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
-    var dlg by remember { mutableStateOf(0) } // 0 لا شيء، 1 رمز المدير، 2 قائمة المدير
+    var dlg by remember { mutableStateOf(false) }
+    var admin by remember { mutableStateOf(false) }
+    var face by remember { mutableStateOf(false) }
+    var faceReady by remember { mutableStateOf(false) }
+    var granted by remember { mutableStateOf(hasCameraPermission(ctx)) }
     var pin by remember { mutableStateOf("") }
-    var pinErr by remember { mutableStateOf(false) }
+    var pinErr by remember { mutableStateOf<String?>(null) }
+    val askCam = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; if (!it) face = false }
+    LaunchedEffect(Unit) { if (!granted) askCam.launch(Manifest.permission.CAMERA) }
+    val cam = rememberPhotoCam(granted && !face && !admin)
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
-    LaunchedEffect(Unit) {
-        launch { while (true) { delay(3_600_000); m.sync(true) } }   // تحديث القائمة كل ساعة
-        while (true) { delay(60_000); if (m.pendingCount > 0) m.flush() } // إعادة إرسال المعلّق فقط عند وجوده
+    LaunchedEffect(m.linked) {
+        if (m.linked) {
+            launch { while (true) { delay(3_600_000); m.sync(true) } }   // تحديث القائمة كل ساعة
+            while (true) { delay(60_000); if (m.pendingCount > 0) m.flush() } // إعادة إرسال المعلّق فقط عند وجوده
+        }
     }
     LaunchedEffect(m.token) { if (m.msg != null) { delay(4000); m.msg = null } }
+
+    if (admin) { AdminScreen(m) { admin = false }; return }
 
     Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("تسجيل الموظفين", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { pin = ""; pinErr = false; dlg = 1 }) { Text("⚙ المدير") }
+            TextButton(onClick = {
+                if (face) { face = false; faceReady = false }
+                else if (!granted) { m.say("يلزم السماح بالكاميرا للتسجيل بالوجه", false); askCam.launch(Manifest.permission.CAMERA) }
+                else if (m.faceCount == 0) m.say("لا توجد بصمات وجوه بعد، أضفها من البرنامج الرئيسي", false)
+                else { faceReady = false; face = true }
+            }) { Text(if (face) "⏹ إيقاف الوجه" else "🙂 بالوجه") }
+            TextButton(onClick = { pin = ""; pinErr = null; dlg = true }) { Text("⚙ المدير") }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(if (code.isEmpty()) "أدخل رمزك" else "•".repeat(code.length), fontSize = 36.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
             val t = m.msg
             if (t != null) Text(t, color = if (m.msgOk) Color(0xFF0B7A4B) else Color(0xFFB00020), fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             else if (m.busy) Text("جارٍ التحقق…", fontSize = 16.sp)
+            else if (face && !faceReady) Text("جارٍ تجهيز التعرف على الوجه…", fontSize = 16.sp)
+            else if (face) Text("انظر إلى الكاميرا", fontSize = 16.sp)
         }
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "✓"))
-            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (r in rows) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (k in r) Button(onClick = {
-                        when (k) {
-                            "⌫" -> code = code.dropLast(1)
-                            "✓" -> { val c = code; code = ""; scope.launch { m.punch(c) } }
-                            else -> if (code.length < 12) code += k
-                        }
-                    }, modifier = Modifier.weight(1f).fillMaxSize()) { Text(k, fontSize = 28.sp) }
+        if (face) {
+            FaceView(m, Modifier.fillMaxWidth().weight(1f)) { s -> if (s == "ready") faceReady = true else { face = false; m.say("تعذّر تشغيل الوجه", false) } }
+        } else {
+            Text(if (code.isEmpty()) "أدخل رمزك" else "•".repeat(code.length), fontSize = 36.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "✓"))
+                Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (r in rows) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (k in r) Button(onClick = {
+                            when (k) {
+                                "⌫" -> code = code.dropLast(1)
+                                "✓" -> { val c = code; code = ""; scope.launch { m.punch(c, cam) } }
+                                else -> if (code.length < 12) code += k
+                            }
+                        }, modifier = Modifier.weight(1f).fillMaxSize()) { Text(k, fontSize = 28.sp) }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("عدد الموظفين: ${m.empCount}" + (if (m.pendingCount > 0) " — بانتظار الإرسال: ${m.pendingCount}" else ""), fontSize = 12.sp)
+        Text("عدد الموظفين: ${m.empCount}" + (if (m.pendingCount > 0) " — بانتظار الإرسال: ${m.pendingCount}" else "") + (if (m.local && m.empCount == 0) " — أرسل الموظفين من البرنامج الرئيسي عبر المشاركة" else ""), fontSize = 12.sp)
     }
 
-    if (dlg == 1) AlertDialog(
-        onDismissRequest = { dlg = 0 },
+    if (dlg) AlertDialog(
+        onDismissRequest = { dlg = false },
         title = { Text("رمز المدير") },
         text = {
             Column {
-                OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8); pinErr = false }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8); pinErr = null }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                if (pinErr) Text("الرمز غير صحيح", color = Color(0xFFB00020), fontSize = 13.sp)
+                if (pinErr != null) Text(pinErr!!, color = Color(0xFFB00020), fontSize = 13.sp)
             }
         },
-        confirmButton = { TextButton(onClick = { if (m.checkPin(pin)) dlg = 2 else pinErr = true }) { Text("دخول") } },
-        dismissButton = { TextButton(onClick = { dlg = 0 }) { Text("إلغاء") } },
+        confirmButton = { TextButton(onClick = { if (m.checkPin(pin)) { dlg = false; face = false; admin = true } else pinErr = if (m.pinLocked()) "محاولات كثيرة، انتظر 10 دقائق" else "الرمز غير صحيح" }) { Text("دخول") } },
+        dismissButton = { TextButton(onClick = { dlg = false }) { Text("إلغاء") } },
     )
-    if (dlg == 2) AlertDialog(
-        onDismissRequest = { dlg = 0 },
-        title = { Text("إعدادات المدير") },
-        text = { Text("الموظفون: ${m.empCount}\nبانتظار الإرسال: ${m.pendingCount}") },
-        confirmButton = { TextButton(onClick = { dlg = 0; scope.launch { m.sync(true); m.flush() } }) { Text("مزامنة الآن") } },
-        dismissButton = { TextButton(onClick = { dlg = 0; m.unlink() }) { Text("فك ربط الجهاز", color = Color(0xFFB00020)) } },
+}
+
+@Composable
+fun AdminScreen(m: Model, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    var confirmUnlink by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { m.refreshPhotoCount() }
+    m.sharePinTick // قراءة لإعادة الرسم عند تغيير الرقم السري
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("إعدادات المدير", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("رجوع") }
+        }
+        Text("الموظفون: ${m.empCount}" + (if (m.faceCount > 0) " (بصمة وجه لـ ${m.faceCount})" else ""), fontSize = 16.sp)
+        Text(if (m.linked) "الربط بحسابك: مربوط" + (if (m.pendingCount > 0) " — بانتظار الإرسال: ${m.pendingCount}" else "") else "الربط بحسابك: غير مربوط (التسجيلات صور على هذا الجهاز فقط)", fontSize = 16.sp)
+        if (m.linked) {
+            Button(onClick = { scope.launch { m.sync(true); m.flush(); m.say("تمت المزامنة", true) } }, modifier = Modifier.fillMaxWidth()) { Text("مزامنة الآن") }
+            OutlinedButton(onClick = { confirmUnlink = true }, modifier = Modifier.fillMaxWidth()) { Text("فك ربط الجهاز", color = Color(0xFFB00020)) }
+        } else OutlinedButton(onClick = { m.leaveLocal() }, modifier = Modifier.fillMaxWidth()) { Text("ربط الجهاز بحسابك الآن") }
+        m.msg?.let { Text(it, color = if (m.msgOk) Color(0xFF0B7A4B) else Color(0xFFB00020), fontSize = 14.sp) }
+
+        Text("مشاركة الصور على الشبكة: " + (if (m.shareOn) "مفعّلة" else "متوقفة"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Button(onClick = { m.setShare(!m.shareOn) }, modifier = Modifier.fillMaxWidth()) { Text(if (m.shareOn) "إيقاف المشاركة" else "تشغيل المشاركة") }
+        if (m.shareOn) {
+            val keys = m.shareKeys()
+            if (keys.isEmpty()) Text(if (m.sharePort == 0) "جارٍ تشغيل المشاركة… (تأكد أن الجهاز متصل بشبكة الواي فاي)" else "لا يوجد عنوان شبكة متاح، اتصل بالواي فاي", fontSize = 13.sp)
+            else {
+                Text("انسخ مفتاح المشاركة وألصقه في برنامج المفكر المحاسبي (على الشبكة نفسها). تعمل المشاركة ما دام هذا التطبيق مفتوحاً.", fontSize = 13.sp)
+                for (k in keys) Text(k, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { clip.setText(AnnotatedString(keys[0])); copied = true }) { Text(if (copied) "تم النسخ" else "نسخ المفتاح") }
+                    OutlinedButton(onClick = { m.regenPin(); copied = false }) { Text("رقم سري جديد") }
+                }
+            }
+        }
+        Text("الصور المحفوظة على هذا الجهاز: ${m.photoCount}", fontSize = 14.sp)
+        Text("مكانها: ${m.photosPath()}", fontSize = 11.sp)
+    }
+    if (confirmUnlink) AlertDialog(
+        onDismissRequest = { confirmUnlink = false },
+        title = { Text("فك الربط؟") },
+        text = { Text("لن يرسل هذا الجهاز الحضور إلى حسابك حتى تربطه من جديد، وستُمسح قائمة الموظفين والتسجيلات التي لم تُرسل بعد من هذا الجهاز.") },
+        confirmButton = { TextButton(onClick = { confirmUnlink = false; m.unlink() }) { Text("فك الربط", color = Color(0xFFB00020)) } },
+        dismissButton = { TextButton(onClick = { confirmUnlink = false }) { Text("إلغاء") } },
     )
 }
