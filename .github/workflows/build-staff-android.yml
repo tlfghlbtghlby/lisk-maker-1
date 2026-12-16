@@ -1,0 +1,51 @@
+name: Build Staff Attendance (Android APK)
+
+# يبني تطبيق «تسجيل الموظفين» للأندرويد (Kotlin + Compose) من المجلد android عند الرفع إلى هذا الفرع.
+on:
+  push:
+    branches: [ staff-attendance ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-staff-android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: staff-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Accept Android SDK Licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        working-directory: android
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          for i in 1 2; do gradle assembleDebug --stacktrace && break; echo "retry $i"; sleep 20; done
+          ls app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Staff-Attendance-Android-APK
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
