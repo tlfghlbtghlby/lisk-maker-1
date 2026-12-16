@@ -3846,6 +3846,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
               <div className="p-2 sm:p-2.5 bg-slate-50 border-t border-slate-200 flex flex-col gap-1.5 shrink-0 text-right desk-cart-foot">
                 <FootGrip />
+                {cashUi && (
+                  <div data-testid="ck-count" className="ck-sumbox">
+                    <div><span>عدد المواد</span><b>{cartItems.length}</b></div>
+                    <div><span>مجموع القائمة</span><b>{formatMoney(subtotal)}</b></div>
+                    <div><span>بعد الخصم</span><b>{formatMoney(finalTotal)}</b></div>
+                  </div>
+                )}
                 {promoResult.notes.length > 0 && settings.showPromoNotes !== false && (
                   <div className="rounded-lg border border-fuchsia-300 bg-fuchsia-50 px-2 py-1 text-[11px] text-fuchsia-900 space-y-0.5">
                     <div className="font-black">🏷️ عروض وخصومات مطبقة</div>
@@ -4098,7 +4105,6 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     >
                       {(settings as any).cashSaleAction === 'save' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Printer className="w-4 h-4 shrink-0" />}
                       <span>💵 نقد</span>
-                      {quickKeyHint('cash') && <span className="hidden sm:inline-block px-1 text-[9px] bg-black/15 rounded font-mono font-bold">{quickKeyHint('cash')}</span>}
                     </button>
                     <button
                       type="button"
@@ -4109,7 +4115,6 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                       title="اختر زبوناً وتُحفظ القائمة عليه ديناً آجلاً"
                     >
                       <span>🧾 دين آجل</span>
-                      {quickKeyHint('credit') && <span className="hidden sm:inline-block px-1 text-[9px] bg-black/15 rounded font-mono font-bold">{quickKeyHint('credit')}</span>}
                     </button>
                     {settings.ePayEnabled && (settings.ePayMethods ?? DEFAULT_EPAY).length > 0 && (
                       <button
@@ -4151,11 +4156,6 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                   >
                     <Printer className="w-3.5 h-3.5 shrink-0" />
                     <span>حفظ وطباعة القائمة</span>
-                    {!(kbMode && !settings.invertEnterShortcuts) && (
-                      <span className="hidden sm:inline-block px-1 py-0.2 text-[9px] bg-black/20 rounded font-mono font-bold">
-                        {settings.invertEnterShortcuts ? 'Ctrl+Enter' : 'Enter ↵'}
-                      </span>
-                    )}
                   </button>
 
                   <button
@@ -4167,11 +4167,6 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>حفظ فقط</span>
-                    {!(kbMode && settings.invertEnterShortcuts) && (
-                      <span className="hidden sm:inline-block px-1 py-0.2 text-[9px] bg-white/20 text-slate-200 rounded font-mono font-bold">
-                        {settings.invertEnterShortcuts ? 'Enter ↵' : 'Ctrl+Enter'}
-                      </span>
-                    )}
                   </button>
                 </div>
                 )}
