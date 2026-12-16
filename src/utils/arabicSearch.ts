@@ -32,3 +32,17 @@ export const matchAr = (text: unknown, query: string): boolean => {
   const t = normAr(text);
   return q.split(' ').every((w) => t.includes(w));
 };
+
+/** ترتيب النتائج (الأقل أفضل): مطابق تماماً ثم يبدأ بالكلمة ثم كلمة كاملة ثم بداية كلمة ثم أي جزء من كلمة («بيض» قبل «ابيض»). */
+export const rankAr = (text: unknown, query: string): number => {
+  const q = normAr(query);
+  const t = normAr(text);
+  if (!q) return 9;
+  if (t === q) return 0;
+  if (t.startsWith(q + ' ')) return 1;
+  const words = t.split(' ');
+  const qw = q.split(' ');
+  if (qw.every((w) => words.includes(w))) return 2;
+  if (qw.every((w) => words.some((x) => x.startsWith(w)))) return 3;
+  return 4;
+};
