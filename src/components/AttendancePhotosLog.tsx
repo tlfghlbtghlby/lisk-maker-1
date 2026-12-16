@@ -40,7 +40,7 @@ export default function AttendancePhotosLog() {
     try { const t = await fn(); setMsg({ ok: true, text: t }); } catch { setMsg({ ok: false, text: 'تعذّر الاتصال بحسابك، حاول بعد قليل' }); }
     setBusy(false); loadAcct();
   };
-  const makeKey = () => acct(async () => { const k = await createStaffKey(); setKeyText(k); setQr(await QRCode.toDataURL(k, { errorCorrectionLevel: 'L', margin: 2, width: 380 })); return 'تم إنشاء المفتاح. انسخه أو اعرض رمز QR على جهاز التسجيل'; });
+  const makeKey = () => acct(async () => { const k = await createStaffKey(); setKeyText(k); setQr(await QRCode.toDataURL(k, { errorCorrectionLevel: 'L', margin: 2, width: 560 })); return 'تم إنشاء المفتاح. انسخه أو اعرض رمز QR على جهاز التسجيل'; });
   const stopKeys = () => acct(async () => { await revokeStaffKeys(); setKeyText(''); setQr(''); return 'أُوقفت كل المفاتيح. لن يتصل أي جهاز تسجيل بها بعد الآن'; });
   const sendAcctEmps = () => acct(async () => `تم نشر ${await publishStaffEmployees(emps)} موظف لبرنامج التسجيل`);
   const canRecv = !!api()?.attendancePull;
@@ -116,7 +116,7 @@ export default function AttendancePhotosLog() {
           {!canRecv && msg && <div className={`rounded-lg px-3 py-2 text-xs font-bold ${msg.ok ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'}`}>{msg.text}</div>}
           {keyText && (
             <div className="flex flex-wrap gap-3 items-start">
-              {qr && <img src={qr} alt="" className="w-40 h-40 rounded bg-white p-1" />}
+              {qr && <img src={qr} alt="" className="w-72 h-72 max-w-full rounded bg-white p-1" />}
               <div className="flex-1 min-w-[200px] space-y-1">
                 <textarea readOnly dir="ltr" value={keyText} rows={4} onFocus={e => e.currentTarget.select()} className={inp + ' w-full text-xs break-all'} />
                 <button onClick={() => navigator.clipboard?.writeText(keyText).then(() => setMsg({ ok: true, text: 'تم النسخ' }), () => setMsg({ ok: false, text: 'تعذّر النسخ، انسخه يدوياً' }))} className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-600 text-xs font-bold">📋 نسخ المفتاح</button>

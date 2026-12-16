@@ -1,6 +1,6 @@
 // ربط برنامج «تسجيل الموظفين» بحساب المحل: مفتاح خاص بالبرنامج (يفتح الحضور فقط)، وقائمة الموظفين برموز مجزّأة، وقراءة سجل الحضور.
 // كله يُحفظ في سحابة المحل نفسه (مجموعتا r_staff و r_attendance). الصور تبقى على جهاز التسجيل.
-import { shopClientFor } from './shopCloud';
+import { shopClientFor, getShopCloudCfg } from './shopCloud';
 import type { Employee } from '../types';
 
 const uid = (): string => { try { return JSON.parse(localStorage.getItem('active_client_session') || 'null')?.uid || ''; } catch { return ''; } };
@@ -30,15 +30,17 @@ async function putDoc(collection: string, id: string, data: any) {
 
 export async function staffKeyCount(): Promise<number> { return ((await getDoc('r_staff', 'keys'))?.keys || []).length; }
 
-/** ينشئ مفتاحاً جديداً (يبقى آخر 4 مفاتيح فعّالة) ويرجع نصه الكامل ليُنسخ أو يُمسح. المخزّن في السحابة تجزئته فقط. */
+/** ينشئ مفتاحاً جديداً (يبقى آخر 4 مفاتيح فعّالة) ويرجع نصه الكامل ليُنسخ أو يُمسح. المخزّن في السحابة تجزئته فقط.
+ *  صيغة المفتاح MFK2: عنوان سحابة المحل + مفتاحها العام + السرّ؛ برنامج التسجيل يكلّم سحابة المحل مباشرة بلا وسيط. */
 export async function createStaffKey(): Promise<string> {
   const u = uid(); if (!u) throw new Error('no user');
+  const c = getShopCloudCfg(u); if (!c) throw new Error('no cloud');
   const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
   const keys = (((await getDoc('r_staff', 'keys'))?.keys || []) as any[]).slice(-3);
   keys.push({ hash: await sha256(secret), at: new Date().toISOString() });
   await putDoc('r_staff', 'keys', { keys });
-  const b = btoa(unescape(encodeURIComponent(JSON.stringify({ u, s: secret })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return 'MFK1-' + b;
+  const b = btoa(unescape(encodeURIComponent(JSON.stringify({ r: c.url, k: c.anonKey, s: secret })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return 'MFK2-' + b;
 }
 export async function revokeStaffKeys() { await putDoc('r_staff', 'keys', { keys: [] }); }
 
