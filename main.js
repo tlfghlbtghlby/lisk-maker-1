@@ -1,4 +1,5 @@
-import { app, BrowserWindow, session, shell, dialog } from 'electron';
+import { app, BrowserWindow, session, shell, dialog, safeStorage } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createService } from './attendance.js';
@@ -6,7 +7,16 @@ import { createService } from './attendance.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 app.setAppUserModelId('com.mufakir.staffattendance');
 
+// المفتاح يُحفظ مشفّراً بحماية حساب ويندوز (DPAPI)؛ إن لم يتوفر التشفير لا يُحفظ أبداً
+const keyFile = () => path.join(app.getPath('userData'), 'cloud.key');
+const keyStore = {
+  get: () => { try { return safeStorage.decryptString(fs.readFileSync(keyFile())); } catch { return ''; } },
+  set: (k) => { try { if (!safeStorage.isEncryptionAvailable()) return false; fs.writeFileSync(keyFile(), safeStorage.encryptString(k)); return true; } catch { return false; } },
+  clear: () => { try { fs.rmSync(keyFile(), { force: true }); } catch { /* تجاهل */ } },
+};
+
 const svc = createService({
+  keyStore,
   userDataDir: () => app.getPath('userData'),
   documentsDir: () => app.getPath('documents'),
   openPath: (p) => shell.openPath(p),

@@ -8,7 +8,9 @@ import https from 'node:https';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import nodePath from 'node:path';
+import { createRequire } from 'node:module';
 import { loadOrCreateCert } from './cert.js';
+import { createCloud } from './cloud.js';
 
 const KIND_IN = 'حضور';
 const KIND_OUT = 'انصراف';
@@ -18,6 +20,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const safe = (s) => String(s || '').replace(/[\u0000-\u001f/\\?%*:|"<>]/g, '').replace(/\s+/g, ' ').trim();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const scr = (code, salt) => crypto.scryptSync(String(code), salt, 32, { N: 4096 }).toString('hex');
+const verifyHash = (e, c) => (e.alg === 'p50k' ? crypto.pbkdf2Sync(String(c), e.salt, 50000, 32, 'sha256').toString('hex') : scr(c, e.salt));
 
 const CSS = `body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#1e1b4b;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center}
 .box{width:min(92vw,400px);text-align:center}h1{font-size:22px;margin:0 0 14px}
@@ -42,6 +45,23 @@ async function go(){if(busy)return;var code=c.value.trim();c.value='';if(!code)r
 try{var photo=await cam();var r=await fetch('/api/punch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,photo:photo})});var j=await r.json();show(!!j.ok,j.text||'تعذّر التسجيل')}catch(e){show(false,'تعذّر التسجيل')}busy=false;c.focus()}
 </script></body></html>`;
 
+const SETUP_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ربط البرنامج</title><style>${CSS}
+textarea{width:100%;box-sizing:border-box;font-size:13px;padding:10px;border-radius:14px;border:0;outline:0;direction:ltr;min-height:90px}video{width:100%;border-radius:16px;margin-top:8px;display:none}</style></head><body><div class="box"><h1>🔗 ربط البرنامج بحسابك</h1>
+<p>افتح برنامج المفكر المحاسبي ← الحضور ← «إنشاء مفتاح»، ثم الصق المفتاح هنا أو امسح رمز QR بكاميرا هذا الجهاز. تفعل هذا مرة واحدة فقط.</p>
+<textarea id="k" placeholder="الصق المفتاح هنا"></textarea>
+<div><button class="ok" id="go">ربط</button><button id="scan">📷 مسح رمز QR</button></div>
+<video id="v" playsinline muted></video><canvas id="c" style="display:none"></canvas><div id="msg"></div>
+<p><a href="/attendance?local=1">استخدام البرنامج بدون ربط</a></p></div>
+<script src="/jsqr.js"></script>
+<script>
+var k=document.getElementById('k'),m=document.getElementById('msg'),v=document.getElementById('v'),cv=document.getElementById('c'),stream=null,busy=false;
+function show(ok,t){m.className=ok?'g':'r';m.textContent=t}
+async function send(key){if(busy)return;busy=true;try{var r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:key})});var j=await r.json();if(j.ok){if(stream)stream.getTracks().forEach(function(t){t.stop()});show(true,'تم الربط. اختر الآن رمز المدير...');setTimeout(function(){location.href='/admin'},1200);return}show(false,j.text||'تعذّر الربط')}catch(e){show(false,'تعذّر الربط')}busy=false}
+document.getElementById('go').onclick=function(){send(k.value)};
+function tick(){if(!stream)return;if(v.videoWidth&&!busy){cv.width=v.videoWidth;cv.height=v.videoHeight;var x=cv.getContext('2d');x.drawImage(v,0,0);var d=x.getImageData(0,0,cv.width,cv.height);var r=jsQR(d.data,cv.width,cv.height);if(r&&/^MFK1-/.test(r.data)){k.value=r.data;send(r.data)}}setTimeout(tick,250)}
+document.getElementById('scan').onclick=async function(){try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=stream;v.style.display='block';await v.play();show(true,'وجّه الرمز نحو الكاميرا');tick()}catch(e){show(false,'تعذّر تشغيل الكاميرا')}};
+</script></body></html>`;
+
 const ADMIN_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إعدادات المدير</title><style>${CSS}</style></head><body><div class="box"><h1>⚙️ إعدادات المدير</h1><div id="app"></div><div id="msg"></div><p><a href="/attendance">رجوع لتسجيل الحضور</a></p></div>
 <script>
 var code='',app=document.getElementById('app'),m=document.getElementById('msg');
@@ -52,20 +72,25 @@ document.getElementById('go').onclick=async function(){code=document.getElementB
 function render(s){app.innerHTML='<div class="card">الموظفون المسجّلون: <b>'+s.employees+'</b></div>'+
 '<div class="card">مشاركة الصور على الشبكة: <b>'+(s.shareOn?'مفعّلة':'متوقفة')+'</b><br><button id="t">'+(s.shareOn?'إيقاف المشاركة':'تشغيل المشاركة')+'</button></div>'+
 (s.shareOn?'<div class="card">انسخ مفتاح المشاركة وألصقه في برنامج المفكر المحاسبي:<br><b class="k" style="font-size:13px;letter-spacing:0;word-break:break-all">'+s.keys.join('</b><br><b class="k" style="font-size:13px;letter-spacing:0;word-break:break-all">')+'</b><br><button id="cp">📋 نسخ</button> <button id="n">مفتاح جديد</button></div>':'')+
+'<div class="card">الربط بحسابك: <b>'+(s.cloud.on?'مربوط':'غير مربوط')+'</b>'+(s.cloud.on?' (بانتظار الإرسال: '+s.cloud.pending+')<br><button id="u">فصل الربط</button>':'<br><a href="/setup">ربط الآن</a>')+'</div>'+
 '<button id="f">📂 فتح مجلد الصور</button>';
 document.getElementById('t').onclick=async function(){var j=await api({action:'share',on:!s.shareOn});j.ok?render(j):show(false,j.text)};
 var cp=document.getElementById('cp');if(cp)cp.onclick=function(){navigator.clipboard.writeText(s.keys[0]).then(function(){show(true,'تم النسخ')},function(){show(false,'تعذّر النسخ، انسخه يدوياً')})};
 var n=document.getElementById('n');if(n)n.onclick=async function(){var j=await api({action:'regen'});j.ok?render(j):show(false,j.text)};
+var u=document.getElementById('u');if(u)u.onclick=async function(){if(!confirm('فصل الربط؟ لن يرسل البرنامج الحضور إلى حسابك حتى تربطه من جديد.'))return;var j=await api({action:'unlink'});j.ok?render(j):show(false,j.text)};
 document.getElementById('f').onclick=function(){api({action:'folder'})}}
 api({action:'state'}).then(function(j){if(j.setup)loginForm(true);else loginForm(false)});
 </script></body></html>`;
 
-export function createService({ userDataDir, documentsDir, openPath }) {
+export function createService({ userDataDir, documentsDir, openPath, keyStore, cloudBase }) {
   const baseDir = () => nodePath.join(documentsDir(), 'تسجيل الموظفين');
   const empFile = () => nodePath.join(baseDir(), 'الموظفون.json');
   const cfgFile = () => nodePath.join(userDataDir(), 'config.json');
   const ensure = (d) => { fs.mkdirSync(d, { recursive: true }); return d; };
-  let localServer = null, localPort = 0, shareServer = null, sharePort = 0;
+  let localServer = null, localPort = 0, shareServer = null, sharePort = 0, timers = [];
+  let mem = ''; // بديل للاختبار فقط حين لا يوجد keyStore مشفّر
+  const ks = keyStore || { get: () => mem, set: (k) => { mem = k; return true; }, clear: () => { mem = ''; } };
+  const cloud = createCloud({ keyStore: ks, pendingFile: () => nodePath.join(userDataDir(), 'pending.json'), base: cloudBase });
 
   const loadCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf-8')); } catch { return {}; } };
   const saveCfg = (c) => { ensure(userDataDir()); fs.writeFileSync(cfgFile(), JSON.stringify(c)); };
@@ -88,6 +113,15 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     l = l.map((e) => { if (!e.code) return e; const { code, ...r } = e; const salt = crypto.randomBytes(8).toString('hex'); return { ...r, ref: r.ref || next++, salt, hash: scr(code, salt) }; });
     writeEmployees(l);
     return l;
+  }
+  // قائمة الموظفين من الحساب (رموز مجزّأة جاهزة): تحل محل المحلية
+  async function syncEmployees() {
+    const l = await cloud.employees();
+    if (!l) return false;
+    const clean = l.filter((e) => e && e.id && e.salt && e.hash).map((e) => ({ id: String(e.id), name: safe(e.name), ref: Number(e.ref) || 0, salt: String(e.salt), hash: String(e.hash), alg: e.alg === 'p50k' ? 'p50k' : undefined, shiftStart: /^\d{1,2}:\d{2}$/.test(e.shiftStart || '') ? e.shiftStart : '', graceMin: Number(e.graceMin) || 0 }));
+    if (!clean.length) return false;
+    writeEmployees(clean);
+    return true;
   }
   function saveEmployees(list) {
     const old = loadEmployees();
@@ -113,7 +147,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
   function punch(code, photoDataUrl) {
     const c = String(code || '').trim();
     if (blocked('punch')) return { ok: false, text: 'محاولات كثيرة، انتظر 10 دقائق' };
-    const e = c ? loadEmployees().find((x) => x.salt && x.hash && sameStr(scr(c, x.salt), x.hash)) : null;
+    const e = c ? loadEmployees().find((x) => x.salt && x.hash && sameStr(verifyHash(x, c), x.hash)) : null;
     if (!e) { fail('punch'); return { ok: false, text: 'رمز غير صحيح' }; }
     tries.delete('punch');
     const d = new Date();
@@ -135,6 +169,8 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     const isPhoto = !!buf && buf.length > 500 && buf.length < 3_000_000;
     // بلا كاميرا: ملف نصي فارغ بنفس الاسم حتى لا يضيع التسجيل
     fs.writeFileSync(nodePath.join(dir, base + (isPhoto ? '.jpg' : '.txt')), isPhoto ? buf : '');
+    cloud.enqueue({ empId: e.id, date, time: hm, kind: kind === KIND_IN ? 'in' : 'out', late });
+    void cloud.flush();
     return { ok: true, kind, text: kind === KIND_IN ? `أهلاً ${e.name} — تم تسجيل الحضور ${hm}${late ? ` (تأخير ${late} د)` : ''}` : `إلى اللقاء ${e.name} — تم تسجيل الانصراف ${hm}` };
   }
 
@@ -160,7 +196,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
   function adminState() {
     const c = loadCfg();
     const fp = c.shareOn ? certInfo().fp : '';
-    return { ok: true, sharePort, shareOn: !!c.shareOn, keys: c.shareOn && sharePort ? lanIps().map((i) => `${i}:${sharePort}-${c.sharePin}-${fp}`) : [], folder: baseDir(), employees: loadEmployees().length };
+    return { ok: true, sharePort, shareOn: !!c.shareOn, keys: c.shareOn && sharePort ? lanIps().map((i) => `${i}:${sharePort}-${c.sharePin}-${fp}`) : [], folder: baseDir(), employees: loadEmployees().length, cloud: { on: cloud.linked(), pending: cloud.pending() } };
   }
   // شهادة ذاتية بلا ارتباط بعنوان IP (يتغير)، والمستلم يتحقق من بصمتها الموجودة في المفتاح
   const certInfo = () => {
@@ -181,7 +217,7 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     if (j.action === 'share') {
       c.shareOn = !!j.on; if (c.shareOn && !c.sharePin) c.sharePin = newPin(); saveCfg(c);
       await applyShare();
-    } else if (j.action === 'regen') { c.sharePin = newPin(); saveCfg(c); } else if (j.action === 'folder') { ensure(baseDir()); if (openPath) openPath(baseDir()); }
+    } else if (j.action === 'regen') { c.sharePin = newPin(); saveCfg(c); } else if (j.action === 'folder') { ensure(baseDir()); if (openPath) openPath(baseDir()); } else if (j.action === 'unlink') cloud.clear();
     return adminState();
   }
 
@@ -189,10 +225,17 @@ export function createService({ userDataDir, documentsDir, openPath }) {
     const url = String(req.url || '').split('?')[0];
     const origin = req.headers.origin;
     const okOrigin = !origin || origin === `http://127.0.0.1:${localPort}` || origin === `http://localhost:${localPort}`;
+    if (req.method === 'GET' && url === '/jsqr.js') {
+      try { const b = fs.readFileSync(createRequire(import.meta.url).resolve('jsqr/dist/jsQR.js')); res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }); res.end(b); } catch { res.writeHead(404); res.end(); }
+      return;
+    }
+    if (req.method === 'GET' && url === '/setup') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(SETUP_PAGE); return; }
+    if (req.method === 'GET' && (url === '/attendance' || url === '/') && !cloud.linked() && !loadEmployees().length && !String(req.url).includes('local=1')) { res.writeHead(302, { Location: '/setup' }); res.end(); return; }
     if (req.method === 'GET' && (url === '/attendance' || url === '/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(PUNCH_PAGE); return; }
     if (req.method === 'GET' && url === '/admin') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(ADMIN_PAGE); return; }
     if (req.method === 'POST' && okOrigin && jsonReq(req)) {
       if (url === '/api/punch') { readJson(req, res, (j) => { try { return punch(j.code, j.photo); } catch { return { ok: false, text: 'تعذّر التسجيل' }; } }); return; }
+      if (url === '/api/setup') { readJson(req, res, async (j) => { const r = await cloud.setKey(j.key); if (r.ok) await syncEmployees(); return r; }, 2000); return; }
       if (url === '/api/admin') { readJson(req, res, (j) => admin(j), 10_000); return; }
     }
     res.writeHead(404); res.end();
@@ -242,9 +285,14 @@ export function createService({ userDataDir, documentsDir, openPath }) {
   async function start() {
     if (!localServer) { const r = await listen(localHandler, '127.0.0.1', 7788); if (r) { localServer = r.s; localPort = r.p; } }
     await applyShare();
+    if (cloud.linked() && !timers.length) {
+      void syncEmployees().then(() => cloud.flush());
+      timers = [setInterval(() => void syncEmployees(), 10 * 60_000), setInterval(() => void cloud.flush(), 60_000)];
+      timers.forEach((t) => t.unref && t.unref());
+    }
     return localPort;
   }
-  const stop = () => { try { localServer && localServer.close(); shareServer && shareServer.close(); } catch { /* تجاهل */ } };
+  const stop = () => { timers.forEach(clearInterval); timers = []; try { localServer && localServer.close(); shareServer && shareServer.close(); } catch { /* تجاهل */ } };
 
-  return { start, stop, punch, saveEmployees, listFiles, baseDir, url: () => (localPort ? `http://127.0.0.1:${localPort}/attendance` : ''), ports: () => ({ localPort, sharePort }) };
+  return { start, stop, punch, saveEmployees, syncEmployees, cloud, listFiles, baseDir, url: () => (localPort ? `http://127.0.0.1:${localPort}/attendance` : ''), ports: () => ({ localPort, sharePort }) };
 }

@@ -7,7 +7,7 @@
   "author": "Almufakir",
   "scripts": {
     "start": "electron .",
-    "test": "node test.mjs",
+    "test": "node test.mjs && node test-cloud.mjs",
     "dist": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
@@ -17,9 +17,20 @@
   "build": {
     "appId": "com.mufakir.staffattendance",
     "productName": "تسجيل الموظفين",
-    "directories": { "output": "dist-electron", "buildResources": "build" },
-    "files": ["main.js", "attendance.js", "cert.js", "package.json"],
-    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "directories": {
+      "output": "dist-electron",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "attendance.js",
+      "cert.js",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
@@ -29,5 +40,8 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     }
+  },
+  "dependencies": {
+    "jsqr": "1.4.0"
   }
 }
