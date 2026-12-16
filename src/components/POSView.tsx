@@ -737,7 +737,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     for (const c of [...(cartItems || [])].reverse() as any[]) {
       const k = keyOf(c);
       const l = last.get(k);
-      if (l !== undefined && Math.abs(l - (Number(c.unitPrice) || 0)) > 0.0005 && !out.some((o) => o.key === k)) {
+      if (l !== undefined && !out.some((o) => o.key === k)) {
         out.push({ key: k, name: c.name || c.productName, last: l, current: Number(c.unitPrice) || 0, invNo: lastInv.get(k)?.no, invDate: lastInv.get(k)?.date });
       }
     }
@@ -2520,10 +2520,10 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
             {lastPriceNotes.length > 0 && (
               <div data-testid="last-price-notes" className="flex flex-col gap-1">
                 {lastPriceNotes.map((n) => (
-                  <div key={n.key} className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 flex items-center gap-2 flex-wrap">
+                  <div key={n.key} className={`rounded-lg border px-3 py-1.5 text-xs font-bold flex items-center gap-2 flex-wrap ${Math.abs(n.last - n.current) > 0.0005 ? 'border-red-300 bg-red-50 text-red-700' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
                     <span>ملاحظة: آخر سعر بيع لـ«{selectedCustomer?.name}» لمادة «{n.name}» كان</span>
                     <span className="font-mono text-sm">{formatMoney(n.last)}</span>
-                    <span className="font-normal">(السعر الحالي {formatMoney(n.current)})</span>
+                    <span className="font-normal">{Math.abs(n.last - n.current) > 0.0005 ? `(السعر الحالي ${formatMoney(n.current)})` : '(نفس السعر الحالي)'}</span>
                     {(n.invNo || n.invDate) && (
                       <span data-testid="last-price-inv" className="font-normal text-red-600">
                         — قائمة {n.invNo ? <span className="font-mono">#{n.invNo}</span> : ''}{n.invDate ? <> بتاريخ <span className="font-mono">{(() => { const d = new Date(n.invDate); return isNaN(d.getTime()) ? String(n.invDate).slice(0, 10) : d.toLocaleDateString('en-GB'); })()}</span></> : ''}

@@ -16,6 +16,7 @@ import { installPremiumButtons } from './utils/premiumButtons';
 import { installDeskMode } from './utils/uiMode';
 import { installCloudUsage } from './utils/cloudUsage';
 import './desk.css';
+import './cash.css';
 import { installModalScroll, installPopupClamp } from './utils/modalScroll';
 import './modern.css';
 

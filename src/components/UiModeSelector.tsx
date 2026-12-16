@@ -6,6 +6,7 @@ const OPTS: { id: UiMode; title: string; desc: string }[] = [
   { id: 'classic', title: 'اعتيادي', desc: 'الشكل المعتاد للبرنامج.' },
   { id: 'modern', title: 'عصري', desc: 'بطاقات ناعمة وألوان دافئة وحركة سلسة.' },
   { id: 'desk', title: 'سطح المكتب', desc: 'قائمة جانبية وشاشة رئيسية بمربعات داكنة وجداول بترويسة صفراء وأزرار سفلية، كبرامج المحاسبة المكتبية.' },
+  { id: 'cash', title: 'الكاشير', desc: 'شكل كاشير مرتب: قائمة جانبية زرقاء، أوراق بلون الكريم، لوحة مجاميع داكنة، وخط يبقى واضحاً حتى مع التكبير.' },
 ];
 
 export default function UiModeSelector() {
@@ -23,8 +24,8 @@ export default function UiModeSelector() {
       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 mb-3">
         يغيّر شكل كل الواجهات فوراً دون أن يمسّ بياناتك. يُحفظ لهذا الجهاز، ويمكنك الرجوع لأي وضع في أي وقت.
       </p>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {OPTS.filter((o) => o.id !== 'desk' || deskModeSupported).map((o) => (
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        {OPTS.filter((o) => (o.id !== 'desk' && o.id !== 'cash') || deskModeSupported).map((o) => (
           <button
             key={o.id}
             type="button"

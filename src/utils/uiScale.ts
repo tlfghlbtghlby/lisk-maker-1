@@ -49,4 +49,15 @@ export const uiScale = {
   reset() { this.set({ ...DEFAULT_SCALE }); },
 };
 export const useUiScale = () => useSyncExternalStore((l) => { ls.add(l); return () => { ls.delete(l); }; }, () => state, () => state);
-export function installUiScale() { applyUiScale(state); }
+export function installUiScale() {
+  applyUiScale(state);
+  // تحكم سريع كالمتصفح: Ctrl + عجلة الفأرة، أو Ctrl + / Ctrl - / Ctrl 0
+  const step = (d: number) => uiScale.set({ pct: Math.max(MIN_PCT, Math.min(MAX_PCT, Math.round((state.pct + d) / 5) * 5)) });
+  window.addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); step(e.deltaY < 0 ? 5 : -5); } }, { passive: false });
+  window.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || e.altKey) return;
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); step(10); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); step(-10); }
+    else if (e.key === '0') { e.preventDefault(); uiScale.reset(); }
+  });
+}

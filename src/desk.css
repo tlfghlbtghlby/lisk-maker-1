@@ -20,7 +20,7 @@ html.desk .desk-col > main{max-width:none !important;width:100%}
 html.desk .desk-sidebar{
   flex:0 0 228px;width:228px;background:linear-gradient(180deg,var(--dk-navy) 0%,var(--dk-ink) 100%);
   padding:10px 8px 16px;display:flex;flex-direction:column;gap:3px;
-  position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow-y:auto;
+  position:sticky;top:0;align-self:flex-start;max-height:calc(100vh / var(--uiz,1));overflow-y:auto;
   border-left:1px solid #070d1f;box-shadow:-2px 0 10px #0004;
 }
 html.desk .desk-sidebar > *{width:100%}
@@ -38,7 +38,7 @@ html.desk .desk-nav-lb{flex:1;line-height:1.3}
 html.desk .desk-nav-bd{font-size:10px;font-weight:800;background:#ffffff1c;color:#ffe08a;padding:1px 7px;border-radius:99px;white-space:nowrap}
 
 /* ---------- الشاشة الرئيسية (مربعات داكنة) ---------- */
-html.desk .desk-home{background:#fff;border:1px solid var(--dk-line);border-radius:14px;padding:30px 24px;min-height:62vh;box-shadow:0 1px 3px #0001}
+html.desk .desk-home{background:#fff;border:1px solid var(--dk-line);border-radius:14px;padding:30px 24px;min-height:calc(62vh / var(--uiz,1));box-shadow:0 1px 3px #0001}
 html.desk.dark .desk-home{background:#0e1730;border-color:#26365c}
 html.desk .desk-home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;max-width:980px;margin:0 auto}
 html.desk .desk-tile{
@@ -191,3 +191,19 @@ html.desk:not(.dark) .desk-cart-foot .grid.grid-cols-2 > button:first-child svg{
 html.desk:not(.dark) .desk-cart-foot .grid.grid-cols-2 > button:last-child svg{color:#1d4ed8}
 html.desk:not(.dark) .desk-cart-foot .grid.grid-cols-2 > button:hover:not(:disabled){filter:brightness(1.05)}
 html.desk:not(.dark) .desk-cart-foot .grid.grid-cols-2 > button:disabled{opacity:.55}
+
+/* ---------- وضوح الخط والقياسات ----------
+   خط النظام (كبقية برامج ويندوز) مع تنعيم ClearType بدل الرمادي، فلا يضبب الخط الصغير؛
+   وحدّ أدنى للأحجام الصغيرة، وخطوط أخف في الترويسات (الأوزان 800-900 تلطّخ الأحرف الصغيرة). */
+html.desk body{
+  font-family:'Segoe UI',Tahoma,'Tajawal',Arial,sans-serif;
+  -webkit-font-smoothing:auto;-moz-osx-font-smoothing:auto;text-rendering:optimizeLegibility;
+}
+html.desk .text-\[9px\],html.desk .text-\[10px\],html.desk .text-\[11px\]{font-size:12px !important}
+html.desk .text-xs{font-size:13px}
+html.desk .desk-nav-item{font-weight:600}
+html.desk:not(.dark) .desk-col > main table thead th,
+html.desk:not(.dark) .desk-col > main table thead td{font-weight:700}
+html.desk .desk-tile-lb{font-weight:700}
+/* الصفحة تملأ عرض الشاشة كله مهما كان حجم التكبير */
+html.desk .desk-col > main,html.desk .desk-col > main > *{max-width:none !important}

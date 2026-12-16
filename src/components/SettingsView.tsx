@@ -2176,7 +2176,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700 cursor-pointer">
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">إظهار آخر سعر بيع للزبون</span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">عند اختيار زبون مسجل (نقدي أو آجل) وإضافة مادة بيعت له سابقاً بسعر مختلف، تظهر ملاحظة فوق شريط البحث بآخر سعر بيعت به هذه المادة لنفس الزبون.</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">عند اختيار زبون مسجل (نقدي أو آجل) وإضافة مادة بيعت له سابقاً (بنفس السعر أو بسعر مختلف)، تظهر ملاحظة فوق شريط البحث بآخر سعر بيعت به هذه المادة لنفس الزبون.</span>
               </div>
               <input
                 type="checkbox"

@@ -1,0 +1,100 @@
+/* =====================================================================
+   وضع «الكاشير» (الوضع الرابع): يُفعَّل بالصنف html.cash مع html.desk (يشاركه الهيكل: قائمة جانبية يمين وجداول).
+   الشكل: خلفية كحلية، أوراق بلون الكريم، جداول بترويسة كريمية وصفوف خضراء فاتحة، لوحة مجاميع زرقاء داكنة،
+   أزرار رمادية مدورة. الخط خط النظام بأوزان معتدلة فيبقى واضحاً مهما كبر. لا يمس المنطق ولا البيانات.
+   ===================================================================== */
+html.cash{
+  --dk-navy:#1f3a73; --dk-navy2:#2a4a8f; --dk-navy3:#355ba8; --dk-ink:#0f1f45;
+  --dk-tile:#274786; --dk-line:#d9cfa3; --dk-bg:#14274f; --dk-yellow:#efe3ae; --dk-yellow2:#e6d68c;
+  --dk-orange:#f59e0b; --dk-amber:#e0a82e;
+  --ck-paper:#fbf5dc; --ck-paper2:#f4ecc6; --ck-mint:#e9f1e5; --ck-mint2:#f2f7ef; --ck-btn:#d6d6d6; --ck-blue:#2f5fb0;
+}
+html.cash body{
+  font-family:'Segoe UI',Tahoma,Arial,sans-serif;
+  -webkit-font-smoothing:auto;text-rendering:optimizeLegibility;
+}
+/* خلفية التطبيق */
+html.cash:not(.dark) body, html.cash:not(.dark) .app-root{background:linear-gradient(180deg,#1b3163,#0f1f45) !important}
+html.cash .app-root > header{background:linear-gradient(180deg,#14264f,#0c1938) !important;border-bottom:1px solid #3b5ea8 !important}
+
+/* ---------- القائمة الجانبية ---------- */
+html.cash .desk-sidebar{background:linear-gradient(180deg,#1f3a73 0%,#122451 100%);border-left:1px solid #0b1635;box-shadow:-3px 0 12px #0006}
+html.cash .desk-nav-item{
+  border-radius:6px;border-right:4px solid #c0392b;padding:9px 10px;font-weight:600;font-size:14px;color:#e8eefc;
+  border-bottom:1px solid #ffffff12;
+}
+html.cash .desk-nav-item:nth-child(even){border-right-color:#27ae60}
+html.cash .desk-nav-item.is-active{background:#ffffff1f;color:#fff}
+html.cash .desk-nav-ic{display:inline-flex;width:30px;height:30px;align-items:center;justify-content:center;border-radius:8px;background:#ffffff18}
+
+/* ---------- ورقة العمل (المحتوى) ---------- */
+html.cash:not(.dark) .desk-col > main{
+  background:var(--ck-paper);border:1px solid #c9bb86;border-radius:10px;margin:10px;width:auto;
+  padding:10px;box-shadow:0 4px 18px #0006;
+}
+html.cash:not(.dark) .desk-col > main .bg-white,
+html.cash:not(.dark) .desk-col > main .bg-slate-50{background-color:var(--ck-paper) !important}
+html.cash:not(.dark) .desk-col > main .border-slate-200,
+html.cash:not(.dark) .desk-col > main .border-slate-100{border-color:var(--dk-line) !important}
+html.cash:not(.dark) .desk-col > main .shadow-xs,
+html.cash:not(.dark) .desk-col > main .shadow-sm{box-shadow:none !important}
+html.cash .desk-col > main .rounded-3xl,
+html.cash .desk-col > main .rounded-2xl,
+html.cash .desk-col > main .rounded-xl{border-radius:6px !important}
+
+/* ---------- حقول ---------- */
+html.cash:not(.dark) .desk-col > main input:not([type=checkbox]):not([type=radio]):not([type=range]),
+html.cash:not(.dark) .desk-col > main select,
+html.cash:not(.dark) .desk-col > main textarea{
+  background:#fffdf3;border:1px solid #b9ab76 !important;border-radius:4px !important;color:#1f2937;
+}
+html.cash:not(.dark) .desk-col > main input:focus,
+html.cash:not(.dark) .desk-col > main select:focus{outline:2px solid #3b82f666;border-color:var(--ck-blue) !important}
+
+/* ---------- الجداول: ترويسة كريمية، صفوف خضراء فاتحة ---------- */
+html.cash:not(.dark) .desk-col > main table{border:1px solid #c9bb86}
+html.cash:not(.dark) .desk-col > main table thead th,
+html.cash:not(.dark) .desk-col > main table thead td,
+html.cash:not(.dark) .desk-col > main table thead tr{background:var(--dk-yellow) !important;color:#222 !important;border-color:#cdbd80 !important;font-weight:700}
+html.cash:not(.dark) .desk-col > main table tbody tr > td{background-color:var(--ck-mint)}
+html.cash:not(.dark) .desk-col > main table tbody tr:nth-child(even) > td{background-color:var(--ck-mint2)}
+html.cash:not(.dark) .desk-col > main table tbody tr:hover > td{background-color:#fff6c2}
+html.cash:not(.dark) .desk-page table tfoot td{background:#1f3a73 !important;color:#fff !important;font-weight:700}
+html.cash:not(.dark) .desk-page input:not([type=checkbox]):not([type=radio]),
+html.cash:not(.dark) .desk-page select{border-radius:4px !important;background:#fffdf3 !important;box-shadow:none}
+
+/* ---------- نقطة البيع: سلة بصفوف خضراء ولوحة مجاميع زرقاء داكنة ---------- */
+html.cash:not(.dark) .desk-cart-list{background:var(--ck-mint);border:1px solid #c9bb86}
+html.cash:not(.dark) .desk-cart-list::before{background:var(--dk-yellow);color:#222;font-weight:700;border-bottom:1px solid #cdbd80}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]{background:var(--ck-mint) !important;border-color:#cfd9c8 !important}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]:nth-child(odd){background:var(--ck-mint2) !important}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]:hover{background:#fff6c2 !important}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"] span.w-5.h-5{background:#1f3a73 !important;color:#fff !important}
+
+html.cash:not(.dark) .desk-cart-foot{background:linear-gradient(180deg,#1f3a73,#14264f) !important;border-top:2px solid #3b5ea8 !important;color:#fff;border-radius:6px}
+html.cash:not(.dark) .desk-cart-foot .desk-total-row{background:#2f5fb0;border:1px solid #1b3d7a;border-radius:6px;box-shadow:none;color:#fff}
+html.cash:not(.dark) .desk-cart-foot .desk-total-row > span:first-child{color:#e8eefc;font-size:13px}
+html.cash:not(.dark) .desk-cart-foot .desk-total-row > span:last-child{color:#fff;text-shadow:none;font-size:24px}
+html.cash:not(.dark) .desk-cart-foot .grid.grid-cols-2 > button,
+html.cash:not(.dark) .desk-cart-foot button[data-testid="quick-cash"],
+html.cash:not(.dark) .desk-cart-foot button[data-testid="quick-credit"]{
+  background:linear-gradient(180deg,#e9e9e9,var(--ck-btn)) !important;color:#1f2937 !important;border:1px solid #9a9a9a !important;
+  border-radius:8px !important;font-weight:700 !important;box-shadow:inset 0 1px 0 #fff !important;
+}
+
+/* ---------- شريط الأزرار السفلي ---------- */
+html.cash .desk-actionbar{background:linear-gradient(180deg,#f7f0d0,#e9dfb0);border-top:2px solid #c9bb86;box-shadow:0 -4px 14px #0004}
+html.cash .desk-act{background:linear-gradient(180deg,#fafafa,var(--ck-btn));border:1px solid #9a9a9a;font-weight:700;font-size:13px;box-shadow:inset 0 1px 0 #fff,0 1px 0 #0004}
+html.cash .desk-act-blue{background:linear-gradient(180deg,#4a7bd0,var(--ck-blue));color:#fff;border-color:#1b3d7a}
+html.cash .desk-act-blue .desk-act-ic{color:#fff}
+
+/* ---------- الشاشة الرئيسية ---------- */
+html.cash:not(.dark) .desk-home{background:var(--ck-paper);border-color:#c9bb86}
+html.cash .desk-tile{background:linear-gradient(180deg,#2d4f98,#1f3a73);border-color:#3b5ea8}
+html.cash .desk-tile-lb{font-weight:600}
+
+/* ---------- وضوح مع الخط الكبير: لا قصّ ولا تداخل ---------- */
+html.cash .desk-col > main,html.cash .desk-col > main > *{max-width:none !important;min-width:0}
+html.cash .desk-col > main td,html.cash .desk-col > main th{overflow-wrap:anywhere;line-height:1.5}
+html.cash .text-\[9px\],html.cash .text-\[10px\],html.cash .text-\[11px\]{font-size:13px !important}
+html.cash .text-xs{font-size:14px}
