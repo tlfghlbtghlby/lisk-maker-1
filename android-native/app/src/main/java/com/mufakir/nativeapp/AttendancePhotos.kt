@@ -57,9 +57,16 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import android.annotation.SuppressLint
 
 /**
- * صور الحضور المستلمة من برنامج «تسجيل الموظفين» على الكمبيوتر عبر الشبكة المحلية (عنوان IP + رقم سري).
+ * صور الحضور المستلمة من برنامج «تسجيل الموظفين» على الكمبيوتر عبر الشبكة المحلية بمفتاح مشاركة واحد، والاتصال مشفّر ومثبّت ببصمة الشهادة.
  * تُحفظ على هذا الهاتف فقط ولا تُرفع إلى أي مكان، وتبقى بعد فصل الاتصال.
  */
 object AttendancePhotos {
@@ -97,34 +104,54 @@ object AttendancePhotos {
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })
     }
 
-    // طلب HTTP بسيط عبر مقبس مباشر (بدون السماح بالاتصال غير المشفّر لكل التطبيق)
-    private fun get(host: String, port: Int, path: String): Pair<Int, ByteArray> {
-        return Socket().use { s ->
-            s.connect(InetSocketAddress(host, port), 5000)
-            s.soTimeout = 30000
-            s.getOutputStream().apply { write("GET $path HTTP/1.1\r\nHost: $host:$port\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII)); flush() }
-            val all = s.getInputStream().readBytes()
-            var i = 0
-            while (i + 3 < all.size && !(all[i] == 13.toByte() && all[i + 1] == 10.toByte() && all[i + 2] == 13.toByte() && all[i + 3] == 10.toByte())) i++
-            if (i + 3 >= all.size) throw IOException("bad")
-            val head = String(all, 0, i, Charsets.ISO_8859_1)
-            if (head.contains("transfer-encoding: chunked", ignoreCase = true)) throw IOException("chunked")
+    private val KEY_RE = Regex("^(\\d{1,3}(?:\\.\\d{1,3}){3}):(\\d{1,5})-(\\d{6})-([0-9a-f]{32})$")
+    private class Key(val host: String, val port: Int, val pin: String, val fp: String)
+
+    // اتصال TLS لا يُرسَل عليه أي شيء قبل مطابقة بصمة الشهادة مع المفتاح (الشهادة ذاتية لذلك لا تُفحص بالطريقة المعتادة)
+    @SuppressLint("TrustAllX509TrustManager", "CustomX509TrustManager")
+    private fun get(k: Key, path: String): Pair<Int, ByteArray> {
+        val tm = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(tm), null) }
+        val raw = Socket()
+        raw.connect(InetSocketAddress(k.host, k.port), 5000)
+        raw.soTimeout = 30000
+        return (ssl.socketFactory.createSocket(raw, k.host, k.port, true) as SSLSocket).use { s ->
+            s.startHandshake()
+            val got = MessageDigest.getInstance("SHA-256").digest(s.session.peerCertificates[0].encoded).joinToString("") { "%02x".format(it) }.take(32)
+            if (got != k.fp) throw IOException("fp")
+            s.outputStream.apply { write("GET $path HTTP/1.1\r\nHost: ${k.host}:${k.port}\r\nX-Pin: ${k.pin}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII)); flush() }
+            val inp = s.inputStream.buffered()
+            val hb = java.io.ByteArrayOutputStream()
+            var last = 0
+            while (last != 0x0D0A0D0A) {
+                val c = inp.read()
+                if (c < 0 || hb.size() > 16384) throw IOException("bad")
+                hb.write(c); last = (last shl 8) or c
+            }
+            val head = String(hb.toByteArray(), Charsets.ISO_8859_1)
             val status = head.substringBefore("\r\n").split(" ").getOrNull(1)?.toIntOrNull() ?: 0
-            status to all.copyOfRange(i + 4, all.size)
+            val len = Regex("(?i)content-length: *(\\d+)").find(head)?.groupValues?.get(1)?.toIntOrNull() ?: if (status == 200) throw IOException("len") else 0
+            if (len > 30_000_000) throw IOException("big")
+            val body = ByteArray(len)
+            var off = 0
+            while (off < len) { val r = inp.read(body, off, len - off); if (r < 0) throw IOException("short"); off += r }
+            status to body
         }
     }
 
     /** يرجع (إجمالي الصور عند الكمبيوتر، الجديد المستلم الآن). */
-    suspend fun pull(ctx: Context, hostRaw: String, pin: String): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val h = hostRaw.trim()
-        val host = h.substringBefore(":")
-        val port = h.substringAfter(":", "7789").toIntOrNull() ?: 7789
-        if (!PRIVATE_IP.matches(host)) throw CloudException("اكتب عنوان IP الظاهر في برنامج تسجيل الموظفين (يبدأ غالباً بـ 192.168).")
-        if (pin.isBlank()) throw CloudException("اكتب الرقم السري.")
-        val q = "pin=" + enc(pin.trim())
+    suspend fun pull(ctx: Context, keyRaw: String): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val m = KEY_RE.matchEntire(keyRaw.trim().lowercase()) ?: throw CloudException("مفتاح المشاركة غير صحيح. انسخه كاملاً من برنامج تسجيل الموظفين.")
+        val port = m.groupValues[2].toIntOrNull() ?: 0
+        if (!PRIVATE_IP.matches(m.groupValues[1]) || port !in 1..65535) throw CloudException("مفتاح المشاركة غير صحيح. انسخه كاملاً من برنامج تسجيل الموظفين.")
+        val k = Key(m.groupValues[1], port, m.groupValues[3], m.groupValues[4])
         try {
-            val (st, body) = get(host, port, "/share/list?$q")
-            if (st == 403) throw CloudException("الرقم السري غير صحيح أو المشاركة متوقفة.")
+            val (st, body) = get(k, "/share/list")
+            if (st == 403) throw CloudException("المفتاح غير صحيح أو المشاركة متوقفة.")
             if (st == 429) throw CloudException("محاولات كثيرة، انتظر قليلاً.")
             if (st != 200) throw CloudException("تعذّر الاتصال.")
             val arr = JSONArray(String(body, Charsets.UTF_8))
@@ -135,12 +162,12 @@ object AttendancePhotos {
                 if (p.size != 2 || !MONTH_RE.matches(p[0]) || !NAME_RE.matches(p[1])) continue
                 val dest = File(File(dir(ctx), p[0]).apply { mkdirs() }, p[1])
                 if (dest.exists()) continue
-                val (fs, data) = get(host, port, "/share/file?$q&name=" + enc(n))
+                val (fs, data) = get(k, "/share/file?name=" + enc(n))
                 if (fs == 200) { dest.writeBytes(data); added++ }
             }
             arr.length() to added
         } catch (e: IOException) {
-            throw CloudException("تعذّر الاتصال: تأكد أن الهاتف على نفس الشبكة وأن المشاركة تعمل في برنامج تسجيل الموظفين.")
+            throw CloudException("تعذّر الاتصال: تأكد أن الهاتف على نفس الشبكة وأن المشاركة تعمل، وأن المفتاح حديث.")
         }
     }
 }
@@ -164,8 +191,7 @@ fun AttendancePhotosScreen(sm: StoreSummary?, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("att_photos", Context.MODE_PRIVATE) }
-    var host by remember { mutableStateOf(prefs.getString("host", "") ?: "") }
-    var pin by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf(prefs.getString("key", "") ?: "") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var tick by remember { mutableStateOf(0) }
@@ -208,16 +234,15 @@ fun AttendancePhotosScreen(sm: StoreSummary?, onBack: () -> Unit) {
             Text("سجل الحضور بالصور", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("لاستلام الصور: شغّل المشاركة في برنامج «تسجيل الموظفين» على الكمبيوتر (إعدادات المدير) ثم اكتب العنوان والرقم السري الظاهرَين هناك. الهاتف والكمبيوتر على نفس الشبكة. تبقى الصور على هذا الهاتف فقط.", fontSize = 11.sp, color = cs.onSurfaceVariant)
-            OutlinedTextField(host, { host = it }, label = { Text("عنوان IP مثل 192.168.1.5:7789") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(pin, { pin = it }, label = { Text("الرقم السري") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+            Text("لاستلام الصور: شغّل المشاركة في برنامج «تسجيل الموظفين» على الكمبيوتر (إعدادات المدير) ثم انسخ مفتاح المشاركة الظاهر هناك وألصقه هنا. الاتصال مشفّر. الهاتف والكمبيوتر على نفس الشبكة. تبقى الصور على هذا الهاتف فقط.", fontSize = 11.sp, color = cs.onSurfaceVariant)
+            OutlinedTextField(key, { key = it }, label = { Text("مفتاح المشاركة") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
             Button(enabled = !busy, onClick = {
-                val h = host; val p = pin
+                val h = key
                 busy = true; msg = null
                 scope.launch {
                     msg = try {
-                        val r = AttendancePhotos.pull(ctx, h, p)
-                        prefs.edit().putString("host", h.trim()).apply()
+                        val r = AttendancePhotos.pull(ctx, h)
+                        prefs.edit().putString("key", h.trim()).apply()
                         tick++
                         true to (if (r.second > 0) "تم استلام ${r.second} صورة جديدة" else "لا توجد صور جديدة")
                     } catch (x: Exception) { false to x.msg }
