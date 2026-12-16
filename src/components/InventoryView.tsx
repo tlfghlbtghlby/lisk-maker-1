@@ -109,9 +109,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const id = th.dataset.col, sx = e.clientX, w0 = base[id];
     let last = base;
     // سحب مباشر: العمود يأخذ العرض الذي تسحب إليه بالضبط
-    const mv = (m: PointerEvent) => { last = { ...base, [id]: Math.max(16, Math.round(w0 + sx - m.clientX)) }; setColW(last); };
-    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem('mufakir_inv_colw', JSON.stringify(last)); } catch { /* ignore */ } };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    const mv = (m: PointerEvent) => { if (m.pointerType === 'mouse' && m.buttons === 0) { up(); return; } last = { ...base, [id]: Math.max(16, Math.round(w0 + sx - m.clientX)) }; setColW(last); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); try { localStorage.setItem('mufakir_inv_colw', JSON.stringify(last)); } catch { /* ignore */ } };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   };
   const resetCols = () => { setColW({}); setColHide([]); try { localStorage.removeItem('mufakir_inv_colw'); localStorage.removeItem('mufakir_inv_colhide'); } catch { /* ignore */ } };
   const invCss = !inlineEdit ? '' : (() => {

@@ -45,6 +45,7 @@ export function installTableResize() {
   if (typeof document === 'undefined') return;
   document.addEventListener('mousemove', (e) => {
     if (drag) {
+      if (e.buttons === 0) { endDrag(); return; } // الزر لم يعد مضغوطاً (أُفلت خارج النافذة مثلاً): ننهي السحب فلا يبقى العمود يتبع المؤشر
       if (drag.kind === 'col') {
         // الحدّ يتبع المؤشر تماماً: العمود A على يمين الحدّ في الجدول العربي، تحريكه يساراً يكبّره
         const w = ths(drag.table).map((el) => el.getBoundingClientRect().width);
@@ -71,13 +72,15 @@ export function installTableResize() {
       drag = { kind: 'col', a, wa: a.getBoundingClientRect().width, table: h.table, key: keyOf(h.table), x: e.clientX };
     } else drag = { kind: 'row', y: e.clientY, pad: posSizes.get().rowPad };
   });
-  document.addEventListener('mouseup', () => {
+  const endDrag = () => {
     const d = drag;
     if (d && d.kind === 'col') {
       try { localStorage.setItem(d.key, JSON.stringify({ v: 2, w: ths(d.table).map((el) => Math.round(el.getBoundingClientRect().width)) })); } catch { /* ignore */ }
     }
     drag = null;
-  });
+  };
+  document.addEventListener('mouseup', endDrag);
+  window.addEventListener('blur', endDrag);
   // جداول تُنشأ لاحقاً: نعيد تطبيق الأعمدة المحفوظة مرة واحدة لكل جدول
   let q = 0;
   new MutationObserver(() => {
