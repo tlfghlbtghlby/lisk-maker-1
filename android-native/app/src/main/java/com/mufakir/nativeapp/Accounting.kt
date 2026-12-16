@@ -328,7 +328,7 @@ fun AccountingScreen(session: Session, onBack: () -> Unit, onChanged: () -> Unit
     var cTo by remember { mutableStateOf("") }
     LaunchedEffect(reload) { err = null; try { data = BackupRepo.export(session) } catch (e: Exception) { err = e.msg } }
     val today = todayStr()
-    val (from, to) = when (period) { "month" -> today.take(7) + "-01" to today; "year" -> today.take(4) + "-01-01" to today; "custom" -> cFrom to cTo; else -> "" to "" }
+    val (from, to) = when (period) { "month" -> today.take(7) + "-01" to today; "year" -> today.take(4) + "-01-01" to today; "custom" -> cFrom.take(10) to cTo.take(10); else -> "" to "" }
 
     val d = data
     val calc = remember(d) {

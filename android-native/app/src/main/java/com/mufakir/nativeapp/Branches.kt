@@ -68,11 +68,11 @@ object BranchApi {
             "week" -> { c.add(Calendar.DAY_OF_YEAR, -6); c.timeInMillis }
             "month" -> { c.set(Calendar.DAY_OF_MONTH, 1); c.timeInMillis }
             "year" -> { c.set(Calendar.DAY_OF_YEAR, 1); c.timeInMillis }
-            else -> if (p.startsWith("c:")) dayStartMs(p.split(":").getOrElse(1) { "" }) else null
+            else -> if (p.startsWith("c|")) dayStartMs(p.split("|").getOrElse(1) { "" }) else null
         }
     }
 
-    private fun periodEnd(p: String): Long? = if (p.startsWith("c:")) dayStartMs(p.split(":").getOrElse(2) { "" }) + 86_400_000L else null
+    private fun periodEnd(p: String): Long? = if (p.startsWith("c|")) dayStartMs(p.split("|").getOrElse(2) { "" }) + 60_000L else null
 
     /** يقرأ قوائم الفرع من سحابته بمفتاح مؤقت يصدره الخادم (قراءة فقط) ويجمع الفترة. */
     suspend fun summary(s: Session, b: Br, period: String): BrSum {
@@ -274,9 +274,9 @@ fun BranchesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PERIODS.forEach { (k, l) -> FilterChip(selected = (periods[b.uid] ?: "today") == k, onClick = {
                             periods[b.uid] = k; ctx.getSharedPreferences("mufakir_branch_period", 0).edit().putString(b.uid, k).apply(); sums.remove(b.uid); loadSum(b) }, label = { Text(l, fontSize = 11.sp) }) }
-                        val cp = (periods[b.uid] ?: "today").split(":")
+                        val cp = (periods[b.uid] ?: "today").split("|")
                         CustomRangeChip(cp.getOrElse(1) { "" }, cp.getOrElse(2) { "" }, cp[0] == "c") { f, t ->
-                            val k = "c:$f:$t"; periods[b.uid] = k; ctx.getSharedPreferences("mufakir_branch_period", 0).edit().putString(b.uid, k).apply(); sums.remove(b.uid); loadSum(b) }
+                            val k = "c|$f|$t"; periods[b.uid] = k; ctx.getSharedPreferences("mufakir_branch_period", 0).edit().putString(b.uid, k).apply(); sums.remove(b.uid); loadSum(b) }
                     }
                     val sm2 = sums[b.uid]
                     if (sm2 != null) {

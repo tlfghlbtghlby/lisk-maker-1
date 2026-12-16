@@ -54,7 +54,7 @@ private fun range(p: String, cf: String = "", ct: String = ""): Pair<Long, Long>
         "today" -> today to today + day
         "yesterday" -> today - day to today
         "week" -> today - 6 * day to today + day
-        "custom" -> dayStartMs(cf) to dayStartMs(ct) + day
+        "custom" -> dayStartMs(cf) to dayStartMs(ct) + 60_000L
         "month" -> { c.set(Calendar.DAY_OF_MONTH, 1); c.timeInMillis to today + day }
         "lastmonth" -> { c.set(Calendar.DAY_OF_MONTH, 1); val end = c.timeInMillis; c.add(Calendar.MONTH, -1); c.timeInMillis to end }
         else -> 0L to Long.MAX_VALUE

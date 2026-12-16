@@ -170,7 +170,7 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
     var newestFirst by remember { mutableStateOf(true) }
     var cFrom by remember { mutableStateOf("") }
     var cTo by remember { mutableStateOf("") }
-    val stRange = if (cFrom.isEmpty()) stRows else stRows.filter { it.date.isNotEmpty() && it.date.take(10) >= cFrom && it.date.take(10) <= cTo }
+    val stRange = if (cFrom.isEmpty()) stRows else stRows.filter { it.date.isNotEmpty() && it.date.take(16) >= cFrom && it.date.take(16) <= cTo }
     val stShown = if (newestFirst) stRange.asReversed() else stRange
     val stText = "كشف حساب: ${c.name}" + (if (cFrom.isEmpty()) "" else "\nمن $cFrom إلى $cTo") + "\n" + stRange.joinToString("\n") { statementLine(it) } + "\nالرصيد الحالي: " + m(c.debt) + " د.ع"
 

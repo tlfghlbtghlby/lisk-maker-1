@@ -101,7 +101,7 @@ fun ExpensesScreen(session: Session, sm: StoreSummary?, activeShiftId: String?, 
     var adding by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     val today = todayStr()
-    val inP = { d: String -> when (period) { "today" -> d == today; "month" -> d.take(7) == today.take(7); "year" -> d.take(4) == today.take(4); "custom" -> d.take(10) >= cFrom && d.take(10) <= cTo; else -> true } }
+    val inP = { d: String -> when (period) { "today" -> d == today; "month" -> d.take(7) == today.take(7); "year" -> d.take(4) == today.take(4); "custom" -> d.take(10) >= cFrom.take(10) && d.take(10) <= cTo.take(10); else -> true } }
     val exps = (sm?.expenses ?: emptyList()).filter { inP(it.date) }.sortedByDescending { it.date }
     val incs = (sm?.incomes ?: emptyList()).filter { inP(it.date) }.sortedByDescending { it.date }
     val shift = sm?.shiftsList?.firstOrNull { it.id == activeShiftId && it.active }
