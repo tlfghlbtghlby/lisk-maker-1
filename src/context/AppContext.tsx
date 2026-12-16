@@ -53,6 +53,7 @@ import {
 } from '../utils/telegram';
 import { generateStoreSecret, getStoreCode, computeInvoiceSeal } from '../utils/invoiceSeal';
 import { netUnitPrice } from '../utils/promotions';
+import { isAndroidPhone } from '../utils/platform';
 import { reconcileBatches, addBatch } from '../utils/expiry';
 import { applyThemeCustom } from '../utils/themeCustom';
 import { setAutoContrast } from '../utils/autoContrast';
@@ -4528,7 +4529,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // وضع الهاتف / الحاسبة خاص بهذا الجهاز أيضاً
   const [localDm, setLocalDm] = useState<'mobile' | 'desktop' | null>(() => { try { const v = localStorage.getItem('mufakir_devmode_local'); return v === 'mobile' || v === 'desktop' ? v : null; } catch { return null; } });
   const exposedSettings = useMemo<StoreSettings>(
-    () => (localWs === null && localDl === null && localDm === null ? settings : { ...settings, ...(localDm !== null ? { deviceMode: localDm } : {}), ...(localWs !== null ? { enableWholesale: localWs } : {}), ...(localDl !== null ? { desktopLayout: localDl } : {}) }),
+    () => { const b = (localWs === null && localDl === null && localDm === null ? settings : { ...settings, ...(localDm !== null ? { deviceMode: localDm } : {}), ...(localWs !== null ? { enableWholesale: localWs } : {}), ...(localDl !== null ? { desktopLayout: localDl } : {}) }); return isAndroidPhone ? { ...b, deviceMode: 'mobile' } : b; },
     [settings, localWs, localDl, localDm]
   );
 
