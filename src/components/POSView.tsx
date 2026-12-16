@@ -1,5 +1,6 @@
 import { copyList, openPasteList } from './ListCopyHost';
 import ReturnItemsModal from './ReturnItemsModal';
+import { PosSizesButton } from './PosSizesButton';
 import { matchAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
 import { isOverlayOpen } from '../utils/modalKeyGuard';
@@ -392,12 +393,12 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   // تغيير عرض الجهات بالسحب (سطح المكتب)
   const splitWrapRef = useRef<HTMLDivElement>(null);
   // حجم جداول القائمة (خط الجدول وعرض الورقة): يُحفظ على الجهاز
-  const [tblScale, setTblScaleRaw] = useState<number>(() => { try { const v = parseFloat(localStorage.getItem('pos_tbl_scale') || ''); return v >= 0.7 && v <= 2 ? v : 1; } catch { return 1; } });
+  const [tblScale, setTblScaleRaw] = useState<number>(() => { try { const v = parseFloat(localStorage.getItem('pos_tbl_scale') || ''); return v >= 0.5 && v <= 3 ? v : 1; } catch { return 1; } });
   const [paperW, setPaperWRaw] = useState<number>(() => { try { const v = parseInt(localStorage.getItem('pos_paper_w') || '', 10); return v >= 700 && v <= 1800 ? v : 1180; } catch { return 1180; } });
   // عمود التكلفة في وضع القائمة: للعرض في واجهة البيع فقط ولا يُطبع في الوصل
   const [showCostCol, setShowCostColRaw] = useState<boolean>(() => { try { return localStorage.getItem('pos_list_cost') === '1'; } catch { return false; } });
   const setShowCostCol = (v: boolean) => { setShowCostColRaw(v); try { localStorage.setItem('pos_list_cost', v ? '1' : '0'); } catch {} };
-  const setTblScale = (v: number) => { const n = Math.max(0.7, Math.min(2, Math.round(v * 20) / 20)); setTblScaleRaw(n); try { localStorage.setItem('pos_tbl_scale', String(n)); } catch {} };
+  const setTblScale = (v: number) => { const n = Math.max(0.5, Math.min(3, Math.round(v * 20) / 20)); setTblScaleRaw(n); try { localStorage.setItem('pos_tbl_scale', String(n)); } catch {} };
   const setPaperW = (v: number) => { const n = Math.max(700, Math.min(1800, Math.round(v / 20) * 20)); setPaperWRaw(n); try { localStorage.setItem('pos_paper_w', String(n)); } catch {} };
   const [cartWidth, setCartWidth] = useState<number | null>(() => {
     try { const v = parseInt(localStorage.getItem('pos_cart_width') || '', 10); return v > 0 ? v : null; } catch { return null; }
@@ -3385,6 +3386,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
 
+                    <PosSizesButton tblScale={tblScale} setTblScale={setTblScale} />
                     <button
                       type="button"
                       onClick={handleAddNewDraft}
