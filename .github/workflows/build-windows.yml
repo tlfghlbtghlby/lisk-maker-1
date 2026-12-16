@@ -2,7 +2,7 @@ name: Build Windows Installer
 
 on:
   push:
-    branches: [ security-update ]
+    branches: [ security-update, attendance-secure ]
   workflow_dispatch:
 
 jobs:

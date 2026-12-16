@@ -1,47 +1,71 @@
-// استلام صور الحضور من برنامج «تسجيل الموظفين» عبر الشبكة المحلية (IP + رقم سري).
-// الصور تُحفظ على هذا الكمبيوتر فقط ولا تُرفع إلى السحابة، وتبقى بعد فصل الاتصال.
+// استلام صور الحضور من برنامج «تسجيل الموظفين» عبر الشبكة المحلية بمفتاح مشاركة واحد (IP + رقم سري + بصمة الشهادة).
+// الاتصال مشفّر (TLS) ولا يُرسَل أي شيء قبل مطابقة بصمة الشهادة مع المفتاح. الصور تُحفظ على هذا الكمبيوتر فقط.
 import fs from 'node:fs';
 import nodePath from 'node:path';
+import https from 'node:https';
+import tls from 'node:tls';
 
 const NAME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2})-(\d{2})-(\d{2}) (حضور|انصراف) (.*) \(رمز (.+?)\)(?: تأخير (\d+))?\.(jpg|txt)$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
-const HOST_RE = /^[0-9A-Za-z.-]{1,80}(:\d{1,5})?$/;
+const KEY_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})-(\d{6})-([0-9a-f]{32})$/;
+
+export function parseShareKey(k) {
+  const m = KEY_RE.exec(String(k || '').trim().toLowerCase());
+  if (!m || Number(m[2]) > 65535) throw new Error('مفتاح المشاركة غير صحيح');
+  return { host: m[1], port: Number(m[2]), pin: m[3], fp: m[4] };
+}
+
+// اتصال TLS يتحقق من البصمة أولاً، وبعدها فقط يمرَّر لطلب HTTP
+const connectPinned = ({ host, port, fp }) => new Promise((resolve, reject) => {
+  const s = tls.connect({ host, port, rejectUnauthorized: false, minVersion: 'TLSv1.2' });
+  s.setTimeout(15000, () => s.destroy(new Error('timeout')));
+  s.once('error', reject);
+  s.once('secureConnect', () => {
+    const got = String(s.getPeerCertificate().fingerprint256 || '').replace(/:/g, '').toLowerCase().slice(0, 32);
+    if (got !== fp) { s.destroy(); reject(new Error('fp')); return; }
+    s.setTimeout(0); s.removeListener('error', reject); resolve(s);
+  });
+});
+
+async function call(key, { method = 'GET', path, body }) {
+  const sock = await connectPinned(key).catch(() => { throw new Error('تعذّر الاتصال، تأكد من المفتاح وأن البرنامج الآخر يعمل على نفس الشبكة'); });
+  const agent = new https.Agent(); agent.createConnection = () => sock;
+  return new Promise((resolve, reject) => {
+    const r = https.request({ agent, host: key.host, port: key.port, path, method, timeout: 60000, headers: { 'x-pin': key.pin, 'Content-Type': 'application/json' } }, (res) => {
+      const ch = []; res.on('data', (d) => ch.push(d)); res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(ch) }));
+    });
+    r.on('timeout', () => r.destroy(new Error('timeout')));
+    r.on('error', () => reject(new Error('تعذّر الاتصال')));
+    r.end(body);
+  });
+}
+const check = (r) => { if (r.status === 200) return; throw new Error(r.status === 403 ? 'المفتاح غير صحيح أو المشاركة متوقفة' : r.status === 429 ? 'محاولات كثيرة، انتظر قليلاً' : 'تعذّر الاتصال'); };
 
 export function createAttendanceReceiver({ getDir }) {
-  const base = (host) => {
-    const h = String(host || '').trim();
-    if (!HOST_RE.test(h)) throw new Error('عنوان IP غير صحيح');
-    return `http://${h.includes(':') ? h : h + ':7789'}`;
-  };
-  const q = (pin) => `pin=${encodeURIComponent(String(pin || '').trim())}`;
-  const fail = (r) => { throw new Error(r.status === 403 ? 'الرقم السري غير صحيح أو المشاركة متوقفة' : r.status === 429 ? 'محاولات كثيرة، انتظر قليلاً' : 'تعذّر الاتصال'); };
-
-  async function pull({ host, pin }) {
-    const b = base(host);
-    const r = await fetch(`${b}/share/list?${q(pin)}`, { signal: AbortSignal.timeout(15000) });
-    if (!r.ok) fail(r);
-    const names = (await r.json()).filter((n) => typeof n === 'string');
+  async function pull({ key }) {
+    const k = parseShareKey(key);
+    const lr = await call(k, { path: '/share/list' }); check(lr);
+    const names = JSON.parse(lr.body.toString()).filter((n) => typeof n === 'string');
     let added = 0;
     for (const n of names) {
       const [mo, f, extra] = n.split('/');
       if (extra !== undefined || !MONTH_RE.test(mo || '') || !NAME_RE.test(f || '')) continue;
       const dest = nodePath.join(getDir(), mo, f);
       if (fs.existsSync(dest)) continue;
-      const fr = await fetch(`${b}/share/file?${q(pin)}&name=${encodeURIComponent(n)}`, { signal: AbortSignal.timeout(60000) });
-      if (!fr.ok) continue;
+      const fr = await call(k, { path: `/share/file?name=${encodeURIComponent(n)}` });
+      if (fr.status !== 200) continue;
       fs.mkdirSync(nodePath.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, Buffer.from(await fr.arrayBuffer()));
+      fs.writeFileSync(dest, fr.body);
       added++;
     }
     return { total: names.length, added };
   }
 
-  async function pushEmployees({ host, pin, employees }) {
+  async function pushEmployees({ key, employees }) {
     const list = (Array.isArray(employees) ? employees : []).filter((e) => e && e.code && e.active !== false)
       .map((e) => ({ id: e.id, name: e.name, code: e.code, shiftStart: e.shiftStart, graceMin: e.graceMin }));
-    const r = await fetch(`${base(host)}/share/employees?${q(pin)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ employees: list }), signal: AbortSignal.timeout(15000) });
-    if (!r.ok) fail(r);
-    return r.json();
+    const r = await call(parseShareKey(key), { method: 'POST', path: '/share/employees', body: JSON.stringify({ employees: list }) }); check(r);
+    return JSON.parse(r.body.toString());
   }
 
   function readAll() {

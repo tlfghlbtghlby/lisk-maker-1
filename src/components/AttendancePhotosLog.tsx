@@ -6,7 +6,7 @@ import { todayStr } from '../utils/staff';
 type FileRow = { file: string; date: string; time: string; kind: string; name: string; code: string; late: number; photo: boolean };
 type DayRow = { key: string; date: string; name: string; inAt?: string; outAt?: string; late: number; absent?: boolean; inFile?: string; outFile?: string };
 const api = (): any => (typeof window !== 'undefined' ? (window as any).electronAPI : undefined);
-const LS = 'mufakir_att_host';
+const LS = 'mufakir_att_key';
 const lsGet = () => { try { return localStorage.getItem(LS) || ''; } catch { return ''; } };
 
 function Thumb({ file, onZoom }: { file?: string; onZoom: (src: string) => void }) {
@@ -23,8 +23,7 @@ export default function AttendancePhotosLog() {
   const emps: Employee[] = acc.employees || [];
   const cloud: AttendanceRec[] = acc.attendance || [];
   const canRecv = !!api()?.attendancePull;
-  const [host, setHost] = useState(lsGet());
-  const [pin, setPin] = useState('');
+  const [key, setKey] = useState(lsGet());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [files, setFiles] = useState<FileRow[]>([]);
@@ -36,19 +35,19 @@ export default function AttendancePhotosLog() {
   useEffect(() => { reload(); }, [reload]);
 
   const pull = async () => {
-    if (!host.trim() || !pin.trim()) { setMsg({ ok: false, text: 'اكتب عنوان IP والرقم السري' }); return; }
+    if (!key.trim()) { setMsg({ ok: false, text: 'الصق مفتاح المشاركة أولاً' }); return; }
     setBusy(true); setMsg(null);
-    try { localStorage.setItem(LS, host.trim()); } catch { /* تجاهل */ }
-    const r = await api().attendancePull({ host: host.trim(), pin: pin.trim() });
+    try { localStorage.setItem(LS, key.trim()); } catch { /* تجاهل */ }
+    const r = await api().attendancePull({ key: key.trim() });
     setBusy(false);
     if (r?.ok) { setMsg({ ok: true, text: r.added ? `تم استلام ${r.added} صورة جديدة` : 'لا توجد صور جديدة' }); reload(); } else setMsg({ ok: false, text: r?.error || 'تعذّر الاتصال' });
   };
   const sendEmps = async () => {
-    if (!host.trim() || !pin.trim()) { setMsg({ ok: false, text: 'اكتب عنوان IP والرقم السري' }); return; }
+    if (!key.trim()) { setMsg({ ok: false, text: 'الصق مفتاح المشاركة أولاً' }); return; }
     setBusy(true); setMsg(null);
-    const r = await api().attendancePushEmployees({ host: host.trim(), pin: pin.trim(), employees: emps });
+    const r = await api().attendancePushEmployees({ key: key.trim(), employees: emps });
     setBusy(false);
-    setMsg(r?.ok ? { ok: true, text: 'تم إرسال قائمة الموظفين (الأسماء والرموز) إلى برنامج تسجيل الموظفين' } : { ok: false, text: r?.error || 'تعذّر الاتصال' });
+    setMsg(r?.ok ? { ok: true, text: 'تم إرسال قائمة الموظفين (الأسماء والرموز، تُحفظ هناك مشفّرة) إلى برنامج تسجيل الموظفين' } : { ok: false, text: r?.error || 'تعذّر الاتصال' });
   };
 
   const rows = useMemo(() => {
@@ -74,10 +73,9 @@ export default function AttendancePhotosLog() {
       <b className="text-sm">📷 سجل الحضور بالصور</b>
       {canRecv && (
         <div className="rounded-xl bg-slate-50 dark:bg-slate-700/40 p-2.5 space-y-2">
-          <p className="text-xs text-slate-500">لاستلام صور الحضور من برنامج «تسجيل الموظفين» على نفس الشبكة: شغّل المشاركة في البرنامج هناك (إعدادات المدير) ثم اكتب العنوان والرقم السري الظاهرَين لك. تبقى الصور على هذا الجهاز فقط حتى لو انقطع الاتصال.</p>
+          <p className="text-xs text-slate-500">لاستلام صور الحضور من برنامج «تسجيل الموظفين» على نفس الشبكة: شغّل المشاركة في البرنامج هناك (إعدادات المدير) ثم انسخ مفتاح المشاركة الظاهر هناك وألصقه هنا. الاتصال مشفّر. تبقى الصور على هذا الجهاز فقط حتى لو انقطع الاتصال.</p>
           <div className="flex flex-wrap gap-2 items-center">
-            <input dir="ltr" value={host} onChange={e => setHost(e.target.value)} placeholder="IP مثل 192.168.1.5:7789" className={inp + ' w-48'} />
-            <input dir="ltr" value={pin} onChange={e => setPin(e.target.value)} placeholder="الرقم السري" inputMode="numeric" className={inp + ' w-32'} />
+            <input dir="ltr" value={key} onChange={e => setKey(e.target.value)} placeholder="مفتاح المشاركة" className={inp + ' w-72'} />
             <button disabled={busy} onClick={pull} className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold disabled:opacity-50">{busy ? 'جارٍ...' : 'استلام الصور'}</button>
             <button disabled={busy} onClick={sendEmps} className="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-600 text-sm font-bold disabled:opacity-50">إرسال قائمة الموظفين</button>
             <button onClick={() => api().attendanceOpenFolder()} className="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-600 text-sm font-bold">📂 المجلد</button>
