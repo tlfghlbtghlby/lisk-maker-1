@@ -1,5 +1,5 @@
 /* =====================================================================
-   وضع «الكاشير» (الوضع الرابع): يُفعَّل بالصنف html.cash مع html.desk (يشاركه الهيكل: قائمة جانبية يمين وجداول).
+   وضع «تجهيز قوائم» (الوضع الرابع): يُفعَّل بالصنف html.cash مع html.desk (يشاركه الهيكل: قائمة جانبية يمين وجداول).
    الشكل: خلفية كحلية، أوراق بلون الكريم، جداول بترويسة كريمية وصفوف خضراء فاتحة، لوحة مجاميع زرقاء داكنة،
    أزرار رمادية مدورة. الخط خط النظام بأوزان معتدلة فيبقى واضحاً مهما كبر. لا يمس المنطق ولا البيانات.
    ===================================================================== */
@@ -152,3 +152,51 @@ html.cash .desk-actionbar{background:#fff;border-top:0;border-radius:0 0 8px 8px
 html.cash .desk-act{border-radius:0;border:0;border-inline-start:1px solid #d6d6d6;background:#fff;flex:1 1 0;box-shadow:none}
 html.cash .desk-act-red{background:#c0391b;color:#fff}
 html.cash .desk-act-red .desk-act-ic{color:#fff}
+
+/* =====================================================================
+   قشرة «تجهيز قوائم» (الوضع الرابع) على نمط الصورة المرجعية: شريط علوي وقائمة يمنى بلون أخضر مزرق،
+   ورقة العمل نعناعية، لوحة مجاميع كحلية بعناوين برتقالية، صفوف صفراء، وشريط سفلي أبيض بزر أزرق.
+   هذه الكتلة تأتي أخيراً فتغلب ألوان الكريم والكحلي السابقة.
+   ===================================================================== */
+html.cash{ --tl:#1f979b; --tl2:#17797d; --mint:#d5e9df; --navy:#1d2742; --navy2:#26325a; --row:#fbefb8; --row2:#f6e49a; --blue:#1f6fb8; }
+html.cash:not(.dark) body, html.cash:not(.dark) .app-root{background:#e7efe9 !important}
+html.cash .app-root > header{background:var(--tl) !important;border-bottom:0 !important;color:#fff}
+html.cash .desk-sidebar{background:var(--tl);border-left:0;box-shadow:none}
+html.cash .desk-nav-item{border-right:0;border-bottom:0;color:#fff;font-weight:600;border-radius:8px}
+html.cash .desk-nav-item.is-active{background:#ffffff2e}
+html.cash .desk-nav-ic{background:transparent;color:#fff}
+html.cash:not(.dark) .desk-col > main{background:var(--mint);border:0;border-radius:0;margin:0;padding:8px;box-shadow:none}
+html.cash:not(.dark) .desk-col > main:not(.desk-page){background:var(--mint);border:0}
+html.cash:not(.dark) .desk-col > main .bg-white,
+html.cash:not(.dark) .desk-col > main .bg-slate-50{background-color:#fff !important}
+html.cash:not(.dark) .desk-col > main input:not([type=checkbox]):not([type=radio]):not([type=range]),
+html.cash:not(.dark) .desk-col > main select,
+html.cash:not(.dark) .desk-col > main textarea,
+html.cash:not(.dark) .ck-split input:not([type=checkbox]):not([type=radio]):not([type=range]),
+html.cash:not(.dark) .ck-split select{background:#fff !important;border:1px solid #c4ccd0 !important;border-radius:3px !important;color:#222}
+html.cash:not(.dark) .desk-col > main table thead th,
+html.cash:not(.dark) .desk-col > main table thead td,
+html.cash:not(.dark) .desk-col > main table thead tr{background:#fff !important;color:#333 !important;border-color:#dfe5e3 !important;font-weight:600}
+html.cash:not(.dark) .desk-col > main table tbody tr > td,
+html.cash:not(.dark) .desk-col > main table tbody tr:nth-child(even) > td{background-color:var(--row)}
+html.cash:not(.dark) .desk-page table tfoot td{background:var(--navy) !important}
+/* قوائم 1..4 */
+html.cash [data-testid="draft-tabs"] > button{background:var(--tl2) !important;color:#fff !important;border-radius:6px 6px 0 0 !important}
+html.cash [data-testid="draft-tabs"] > button.bg-emerald-600{background:#fff !important;color:var(--tl2) !important}
+/* شبكة المواد والسلة */
+html.cash:not(.dark) .desk-col > main div:has(> [data-kb-index]){background:#fff;border:1px solid #c4ccd0}
+html.cash:not(.dark) .desk-col > main div:has(> [data-kb-index]) > [data-kb-index]{background:#fff;border:1px solid #dfe5e3 !important}
+html.cash:not(.dark) .desk-cart-list{background:var(--mint);border:0;border-radius:0}
+html.cash:not(.dark) .desk-cart-list::before{background:#fff;color:#333;border-bottom:1px solid #dfe5e3}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]{background:var(--row) !important;border-color:#e8dba0 !important}
+html.cash:not(.dark) .desk-cart-list [data-testid="cart-row"]:nth-child(odd){background:var(--row) !important}
+/* لوحة المجاميع */
+html.cash:not(.dark) .desk-cart-foot{background:var(--navy) !important;border:0 !important;border-radius:0}
+/* الشريط السفلي */
+html.cash .desk-actionbar{background:#fff;border-top:1px solid #dfe5e3;box-shadow:none}
+html.cash .desk-act{color:#333}
+html.cash .desk-act-blue{background:var(--blue);color:#fff;border-color:var(--blue)}
+html.cash .desk-act-red{background:#fff;color:#c0391b}
+html.cash .desk-act-red .desk-act-ic{color:#c0391b}
+html.cash .desk-tile{background:var(--tl);border-color:var(--tl2)}
+html.cash:not(.dark) .desk-home{background:var(--mint);border-color:var(--mint)}
