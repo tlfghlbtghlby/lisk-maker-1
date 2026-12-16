@@ -105,6 +105,18 @@ object Cloud {
         out
     }
 
+    /** تغييرات نظام r_* بعد المؤشر seq (الخادم يرقّمها بالتسلسل): كل صف (collection, id, data, seq) بصفحات من 1000. */
+    suspend fun getChangesSince(cfg: CloudCfg, cursor: Long): JSONArray = withContext(Dispatchers.IO) {
+        val out = JSONArray(); var cur = cursor
+        while (true) {
+            val arr = JSONArray(get(cfg, "documents?collection=in.(r_products,r_customers,r_invoices,r_payments,r_shifts)&seq=gt.$cur&select=collection,id,data,seq&order=seq.asc&limit=1000"))
+            for (i in 0 until arr.length()) out.put(arr.getJSONObject(i))
+            if (arr.length() < 1000) break
+            cur = arr.getJSONObject(arr.length() - 1).optLong("seq", cur)
+        }
+        out
+    }
+
     /** استدعاء دالة RPC في Supabase ويرجع نص الرد. */
     suspend fun rpc(cfg: CloudCfg, fn: String, body: JSONObject): String = withContext(Dispatchers.IO) {
         val c = URL(cfg.url + "/rest/v1/rpc/" + fn).openConnection() as HttpURLConnection
@@ -805,7 +817,7 @@ object StoreRepo {
     }
 
     /** قراءة بيانات المتجر الخام من السحابة. */
-    suspend fun fetchRaw(s: Session): JSONObject {
+    suspend fun fetchRaw(s: Session, prev: JSONObject? = null): JSONObject {
         val cfg = s.cloud ?: CloudCfg.MAIN
         var prods = JSONArray()
         var custs = JSONArray()
@@ -814,14 +826,32 @@ object StoreRepo {
         var paysArr = JSONArray()
         var shiftsArr = JSONArray()
         var settingsObj = JSONObject()
+        var seqCursor = 0L
+        var fullAt = System.currentTimeMillis()
         if (cfg.delta) {
-            prods = Cloud.getRows(cfg, "r_products")
-            custs = Cloud.getRows(cfg, "r_customers")
-            invs = Cloud.getRows(cfg, "r_invoices")
+            // تحميل تزايدي: نبدأ من النسخة المحفوظة على الجهاز ونطلب ما تغيّر بعد مؤشر seq فقط؛ ونعيد تحميلاً كاملاً كل 6 ساعات لإصلاح أي فرق.
+            val usePrev = prev != null && prev.optBoolean("fromRows", false) && prev.has("seqCursor") &&
+                System.currentTimeMillis() - prev.optLong("fullAt", 0L) < 6L * 3600_000L
+            val keys = mapOf("r_products" to "products", "r_customers" to "customers", "r_invoices" to "invoices", "r_payments" to "payments", "r_shifts" to "shifts")
+            val maps = keys.keys.associateWith { LinkedHashMap<String, JSONObject>() }
+            if (usePrev) {
+                fullAt = prev!!.optLong("fullAt", fullAt)
+                for ((coll, k) in keys) { val a = prev.optJSONArray(k) ?: continue; for (i in 0 until a.length()) a.optJSONObject(i)?.let { o -> maps[coll]!![o.optString("id")] = o } }
+            }
+            var cur = if (usePrev) prev!!.optLong("seqCursor", 0L) else 0L
+            val rows = Cloud.getChangesSince(cfg, cur)
+            for (i in 0 until rows.length()) {
+                val r = rows.getJSONObject(i)
+                val m = maps[r.optString("collection")] ?: continue
+                val d = r.optJSONObject("data"); val id = (d?.optString("id") ?: "").ifEmpty { r.optString("id") }
+                cur = Math.max(cur, r.optLong("seq", 0L))
+                if (d == null || d.optBoolean("_deleted", false)) m.remove(id) else m[id] = d
+            }
+            fun arr(c: String) = JSONArray().also { a -> maps[c]!!.values.forEach { a.put(it) } }
+            prods = arr("r_products"); custs = arr("r_customers"); invs = arr("r_invoices")
             fromRows = prods.length() + custs.length() + invs.length() > 0
             if (fromRows) {
-                paysArr = Cloud.getRows(cfg, "r_payments")
-                shiftsArr = Cloud.getRows(cfg, "r_shifts")
+                paysArr = arr("r_payments"); shiftsArr = arr("r_shifts"); seqCursor = cur
                 settingsObj = Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: JSONObject()
             }
         }
@@ -836,6 +866,7 @@ object StoreRepo {
         }
         return JSONObject().put("products", prods).put("customers", custs).put("invoices", invs).put("payments", paysArr)
             .put("shifts", shiftsArr).put("settings", settingsObj).put("cachedAt", isoNow())
+            .put("fromRows", fromRows).put("seqCursor", seqCursor).put("fullAt", fullAt)
     }
 
     /** يقرأ من السحابة ويحفظ نسخة على الجهاز؛ وعند انقطاع الإنترنت يستعمل آخر نسخة محفوظة. */
@@ -846,7 +877,7 @@ object StoreRepo {
     private suspend fun loadImpl(s: Session, cacheFile: java.io.File?, cachedOnly: Boolean): StoreSummary {
         var offline = false
         val raw: JSONObject = if (cachedOnly && cacheFile != null) JSONObject(cacheFile.readText()) else try {
-            fetchRaw(s).also { r -> if (cacheFile != null) try { cacheFile.writeText(r.toString()) } catch (e: Exception) { } }
+            fetchRaw(s, if (cacheFile != null && cacheFile.exists()) try { JSONObject(cacheFile.readText()) } catch (e: Exception) { null } else null).also { r -> if (cacheFile != null) try { cacheFile.writeText(r.toString()) } catch (e: Exception) { } }
         } catch (e: Exception) {
             if (cacheFile != null && cacheFile.exists()) { offline = true; JSONObject(cacheFile.readText()) } else throw e
         }
