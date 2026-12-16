@@ -3558,6 +3558,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       date: nowIso,
       notes: (notes || '').trim(),
       receiptNumber: `DBT-${Date.now()}`,
+      ...(activeShift?.openedBy?.name ? { employee: String(activeShift.openedBy.name).slice(0, 80) } : {}),
     };
     const updatedCustomers = customers.map(c =>
       c.id === customerId ? { ...c, updatedAt: nowIso, totalDebt: (Number(c.totalDebt) || 0) + amt } : c

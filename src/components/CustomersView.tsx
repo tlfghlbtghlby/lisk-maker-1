@@ -67,7 +67,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
     sendDebtReminder,
     featureOn,
   } = useApp();
-  const { updateSettings, activeShift, currentUser } = useApp() as any;
+  const { updateSettings, activeShift, currentUser, shifts: allShifts } = useApp() as any;
+  const empOfInvoice = (inv: any): string => { const sh = ((allShifts as any[]) || []).find((s) => s.id === inv.shiftId); return String(sh?.openedBy?.name || sh?.cashierName || ''); };
   const telegramOn = featureOn('enableTelegram');
 
   const [reminderState, setReminderState] = useState<Record<string, string>>({});
@@ -819,6 +820,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">{ret ? 'قائمة (مرتجعة)' : inv.type === 'direct' ? 'قائمة نقدية' : 'قائمة آجلة'}</span></td>
                       <td className="py-2 px-3 font-mono font-bold">{inv.invoiceNumber}</td>
                       <td className="py-2 px-3 text-slate-600">إجمالي {formatMoney(inv.total)} · مدفوع {formatMoney(inv.paidAmount)}<InvoicePayInfo invoiceId={inv.id} />{inv.specialNote && <div className="text-[10px] font-bold text-amber-800">📝 {inv.specialNote}</div>}</td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap" data-testid="tl-emp">{empOfInvoice(inv) || '—'}</td>
                       <td className={`py-2 px-3 font-black ${ret || !(Number(inv.remainingAmount) > 0) ? 'text-slate-400' : 'text-amber-700'}`}>{ret ? '—' : Number(inv.remainingAmount) > 0 ? '+ ' + formatMoney(inv.remainingAmount) : formatMoney(0)}</td>
                       <td className="py-2 px-3">{balCell(bmap.get('inv_' + inv.id))}</td>
                       <td className="py-2 px-3 whitespace-nowrap">
@@ -837,6 +839,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">دين مضاف</span></td>
                       <td className="py-2 px-3 font-mono font-bold text-rose-800">{d.receiptNumber}</td>
                       <td className="py-2 px-3 text-slate-600">{d.notes || '-'}</td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap" data-testid="tl-emp">{d.employee || '—'}</td>
                       <td className="py-2 px-3 font-black text-rose-700">+ {formatMoney(d.amount)}</td>
                       <td className="py-2 px-3">{balCell(bmap.get('debt_' + d.id))}</td>
                       <td className="py-2 px-3">
@@ -854,7 +857,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                       <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fmtDateTime(pay.date)}</td>
                       <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{pay.voided ? 'تسديد (ملغى)' : 'تسديد'}</span></td>
                       <td className="py-2 px-3 font-mono font-bold text-blue-800">{pay.receiptNumber}</td>
-                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}{pay.employee && <div className="text-[10px] font-bold text-slate-500">الموظف: {pay.employee}</div>}</td>
+                      <td className="py-2 px-3 text-slate-600">{pay.notes || '-'}</td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap" data-testid="tl-emp">{pay.employee || '—'}</td>
                       <td className="py-2 px-3 font-black text-emerald-700">− {formatMoney(pay.amount)}</td>
                       <td className="py-2 px-3">{pay.voided ? <span className="text-slate-400">-</span> : balCell(bmap.get('pay_' + pay.id))}</td>
                       <td className="py-2 px-3 no-underline">
@@ -890,7 +894,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                           <thead className="bg-slate-100 font-bold text-slate-700">
                             <tr>
                               <th className="py-2 px-3">التاريخ والوقت</th><th className="py-2 px-3">العملية</th><th className="py-2 px-3">الرقم</th>
-                              <th className="py-2 px-3">البيان</th><th className="py-2 px-3">المبلغ (+دين / −تسديد)</th><th className="py-2 px-3">الرصيد بعد العملية</th><th className="py-2 px-3 w-40"></th>
+                              <th className="py-2 px-3">البيان</th><th className="py-2 px-3">الموظف</th><th className="py-2 px-3">المبلغ (+دين / −تسديد)</th><th className="py-2 px-3">الرصيد بعد العملية</th><th className="py-2 px-3 w-40"></th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">{rowsTl.map((r) => r.node)}</tbody>

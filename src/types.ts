@@ -592,6 +592,8 @@ export interface CustomerDebtEntry {
   date: string;
   notes?: string;
   receiptNumber: string;
+  /** اسم الموظف الذي أضاف الدين */
+  employee?: string;
 }
 
 export interface PaymentRecord {
