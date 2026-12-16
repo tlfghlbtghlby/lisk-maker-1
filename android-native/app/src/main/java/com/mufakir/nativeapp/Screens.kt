@@ -205,7 +205,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            CompositionLocalProvider(LocalPerms provides perms) {
+            CompositionLocalProvider(LocalPerms provides perms, LocalRole provides role) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
                 1 -> PosScreen(session, summary, summary?.items ?: emptyList(), summary?.customersList ?: emptyList(), summary?.reps ?: emptyList(), activeShift, onOpenShifts = { tab = 4; sub = "shifts" }, onSold = { reload++ }, preload = preload, onPreloadUsed = { preload = null }, onAdded = { reload++ })

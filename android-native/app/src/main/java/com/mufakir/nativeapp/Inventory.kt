@@ -183,18 +183,20 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
         }
     }
 
-    sel?.let { p -> ProductDialog(session, p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }) }
+    sel?.let { p -> ProductDialog(session, p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }, onDeleted = { sel = null; onSaved() }) }
     if (adding || editing != null) {
         EditDialog(session, editing, serialsOn, onDone = { adding = false; editing = null; onSaved() }, onClose = { adding = false; editing = null })
     }
 }
 
 @Composable
-private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
+private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit, onDeleted: () -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val role = LocalRole.current
+    var confirmDel by remember { mutableStateOf(false) }
     fun pushCloud() { scope.launch { R2Upload.upload(ctx, session, p.id)?.let { note = it } } }
 
     val camFile = remember { File(File(ctx.cacheDir, "cam").apply { mkdirs() }, "p.jpg") }
@@ -219,10 +221,20 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
     }
     val mediaName = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
+    if (confirmDel) AlertDialog(
+        onDismissRequest = { confirmDel = false },
+        title = { Text("حذف «" + p.name + "»؟") },
+        text = { Text("تُنقل المادة إلى سلة المحذوفات ويمكن استرجاعها خلال 3 أيام من برنامج الويندوز.", fontSize = 13.sp) },
+        confirmButton = { TextButton(onClick = { confirmDel = false; scope.launch { try { InvoiceOps.deleteProduct(session, role, p.id); onDeleted() } catch (e: Exception) { note = e.msg } } }) { Text("حذف", color = cs.error) } },
+        dismissButton = { TextButton(onClick = { confirmDel = false }) { Text("إلغاء") } },
+    )
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
-        dismissButton = { if (LocalPerms.current.can("canEditProductPrice")) TextButton(onClick = onEdit) { Text("تعديل") } },
+        dismissButton = { Row {
+            if (role == Roles.ADMIN) TextButton(onClick = { confirmDel = true }) { Text("حذف المادة", color = cs.error) }
+            if (LocalPerms.current.can("canEditProductPrice")) TextButton(onClick = onEdit) { Text("تعديل") }
+        } },
         title = { Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

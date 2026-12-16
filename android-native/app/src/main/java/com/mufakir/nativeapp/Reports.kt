@@ -45,7 +45,7 @@ private fun rm(v: Double): String = java.text.NumberFormat.getInstance(Locale.US
 
 private val PERIODS = listOf("today" to "اليوم", "yesterday" to "أمس", "week" to "7 أيام", "month" to "هذا الشهر", "lastmonth" to "الشهر الماضي", "all" to "الكل")
 
-private fun range(p: String): Pair<Long, Long> {
+private fun range(p: String, cf: String = "", ct: String = ""): Pair<Long, Long> {
     val c = Calendar.getInstance()
     c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
     val today = c.timeInMillis
@@ -54,6 +54,7 @@ private fun range(p: String): Pair<Long, Long> {
         "today" -> today to today + day
         "yesterday" -> today - day to today
         "week" -> today - 6 * day to today + day
+        "custom" -> dayStartMs(cf) to dayStartMs(ct) + day
         "month" -> { c.set(Calendar.DAY_OF_MONTH, 1); c.timeInMillis to today + day }
         "lastmonth" -> { c.set(Calendar.DAY_OF_MONTH, 1); val end = c.timeInMillis; c.add(Calendar.MONTH, -1); c.timeInMillis to end }
         else -> 0L to Long.MAX_VALUE
@@ -66,8 +67,8 @@ private class Rep(
     val top: List<Triple<String, Double, Double>>, val days: List<Pair<String, Double>>,
 )
 
-private fun build(sm: StoreSummary, p: String): Rep {
-    val (a, b) = range(p)
+private fun build(sm: StoreSummary, p: String, cf: String = "", ct: String = ""): Rep {
+    val (a, b) = range(p, cf, ct)
     val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     val invs = sm.invoicesList.filter { val t = isoMillis(it.iso); t in a until b }
     val valid = invs.filter { it.status != "returned" }
@@ -101,7 +102,9 @@ private fun build(sm: StoreSummary, p: String): Rep {
 fun ReportsScreen(sm: StoreSummary?, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var period by remember { mutableStateOf("today") }
-    val r = remember(sm, period) { sm?.let { build(it, period) } }
+    var cFrom by remember { mutableStateOf("") }
+    var cTo by remember { mutableStateOf("") }
+    val r = remember(sm, period, cFrom, cTo) { sm?.let { build(it, period, cFrom, cTo) } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(12.dp))
@@ -111,6 +114,7 @@ fun ReportsScreen(sm: StoreSummary?, onBack: () -> Unit) {
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PERIODS.forEach { (k, l) -> FilterChip(selected = period == k, onClick = { period = k }, label = { Text(l) }) }
+            CustomRangeChip(cFrom, cTo, period == "custom") { f, t -> cFrom = f; cTo = t; period = "custom" }
         }
         if (r == null) { Text("جارٍ التحميل…", color = cs.onSurfaceVariant); return@Column }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.primaryContainer).padding(18.dp)) {

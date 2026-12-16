@@ -36,6 +36,8 @@ class Perms(private val m: Map<String, Boolean>) {
 }
 
 val LocalPerms = compositionLocalOf { Perms.ALL }
+/** دور الجلسة الحالية؛ الافتراضي موظف حتى لا تُمنح صلاحية الأدمن بالخطأ. */
+val LocalRole = compositionLocalOf { Roles.EMPLOYEE }
 
 object Roles {
     const val EMPLOYEE = "employee"

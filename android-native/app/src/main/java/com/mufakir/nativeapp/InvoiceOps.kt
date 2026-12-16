@@ -167,6 +167,17 @@ object InvoiceOps {
         return total
     }
 
+    /** حذف مادة: للأدمن فقط بغض النظر عن الصلاحيات المفعّلة. تُحفظ في سلة المحذوفات (3 أيام) ويمكن استرجاعها من برنامج الويندوز. */
+    suspend fun deleteProduct(s: Session, role: String, productId: String) {
+        if (role != Roles.ADMIN) throw CloudException("حذف المادة متاح للأدمن فقط.")
+        val tx = Tx(s).init()
+        val p = tx.find("products", productId) ?: throw CloudException("المادة غير موجودة.")
+        tx.moveToTrash("products", JSONObject(p.toString()), p.optString("name").ifEmpty { "مادة" }, Audit.actor)
+        tx.remove("products", productId)
+        tx.commit()
+        Audit.log(s, "حذف مادة", p.optString("name"))
+    }
+
     suspend fun delete(s: Session, invoiceId: String) {
         val tx = Tx(s).init()
         val inv = tx.find("invoices", invoiceId) ?: throw CloudException("القائمة غير موجودة.")

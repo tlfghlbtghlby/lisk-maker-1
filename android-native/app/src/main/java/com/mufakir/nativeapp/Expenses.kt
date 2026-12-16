@@ -96,10 +96,12 @@ fun ExpensesScreen(session: Session, sm: StoreSummary?, activeShiftId: String?, 
     val scope = rememberCoroutineScope()
     var income by remember { mutableStateOf(false) }
     var period by remember { mutableStateOf("month") }
+    var cFrom by remember { mutableStateOf("") }
+    var cTo by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     val today = todayStr()
-    val inP = { d: String -> when (period) { "today" -> d == today; "month" -> d.take(7) == today.take(7); "year" -> d.take(4) == today.take(4); else -> true } }
+    val inP = { d: String -> when (period) { "today" -> d == today; "month" -> d.take(7) == today.take(7); "year" -> d.take(4) == today.take(4); "custom" -> d.take(10) >= cFrom && d.take(10) <= cTo; else -> true } }
     val exps = (sm?.expenses ?: emptyList()).filter { inP(it.date) }.sortedByDescending { it.date }
     val incs = (sm?.incomes ?: emptyList()).filter { inP(it.date) }.sortedByDescending { it.date }
     val shift = sm?.shiftsList?.firstOrNull { it.id == activeShiftId && it.active }
@@ -117,6 +119,7 @@ fun ExpensesScreen(session: Session, sm: StoreSummary?, activeShiftId: String?, 
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("today" to "اليوم", "month" to "هذا الشهر", "year" to "هذه السنة", "all" to "الكل").forEach { (k, l) -> FilterChip(selected = period == k, onClick = { period = k }, label = { Text(l) }) }
+            CustomRangeChip(cFrom, cTo, period == "custom") { f, t -> cFrom = f; cTo = t; period = "custom" }
         }
         val total = if (income) incs.sumOf { it.amount } else exps.sumOf { it.amount }
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(20.dp)).background(cs.primaryContainer).padding(16.dp)) {

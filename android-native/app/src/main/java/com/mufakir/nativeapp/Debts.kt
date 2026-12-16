@@ -168,8 +168,11 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
     }
     val stRows = remember(invs, pays, ents, c.debt) { statementRows(c, invs, pays, ents) }
     var newestFirst by remember { mutableStateOf(true) }
-    val stShown = if (newestFirst) stRows.asReversed() else stRows
-    val stText = "كشف حساب: ${c.name}\n" + stRows.joinToString("\n") { statementLine(it) } + "\nالرصيد الحالي: " + m(c.debt) + " د.ع"
+    var cFrom by remember { mutableStateOf("") }
+    var cTo by remember { mutableStateOf("") }
+    val stRange = if (cFrom.isEmpty()) stRows else stRows.filter { it.date.isNotEmpty() && it.date.take(10) >= cFrom && it.date.take(10) <= cTo }
+    val stShown = if (newestFirst) stRange.asReversed() else stRange
+    val stText = "كشف حساب: ${c.name}" + (if (cFrom.isEmpty()) "" else "\nمن $cFrom إلى $cTo") + "\n" + stRange.joinToString("\n") { statementLine(it) } + "\nالرصيد الحالي: " + m(c.debt) + " د.ع"
 
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
@@ -238,7 +241,11 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
                 }
                 if (mode == "stmt") {
                     if (stRows.isEmpty()) Text("لا توجد حركات.", fontSize = 12.sp, color = cs.onSurfaceVariant)
-                    TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "الأحدث أولاً ⇅" else "الأقدم أولاً ⇅", fontSize = 12.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "الأحدث أولاً ⇅" else "الأقدم أولاً ⇅", fontSize = 12.sp) }
+                        CustomRangeChip(cFrom, cTo, cFrom.isNotEmpty()) { f, t -> cFrom = f; cTo = t }
+                        if (cFrom.isNotEmpty()) TextButton(onClick = { cFrom = ""; cTo = "" }) { Text("كل الفترات", fontSize = 12.sp) }
+                    }
                     stShown.forEach { r ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                             Text((if (r.date.isEmpty()) "" else r.date + " · ") + r.what + (if (r.voided) " (ملغى)" else ""), fontSize = 12.sp,

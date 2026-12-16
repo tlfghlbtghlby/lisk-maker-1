@@ -324,9 +324,11 @@ fun AccountingScreen(session: Session, onBack: () -> Unit, onChanged: () -> Unit
     var reload by remember { mutableIntStateOf(0) }
     var tab by remember { mutableStateOf("statements") }
     var period by remember { mutableStateOf("all") }
+    var cFrom by remember { mutableStateOf("") }
+    var cTo by remember { mutableStateOf("") }
     LaunchedEffect(reload) { err = null; try { data = BackupRepo.export(session) } catch (e: Exception) { err = e.msg } }
     val today = todayStr()
-    val (from, to) = when (period) { "month" -> today.take(7) + "-01" to today; "year" -> today.take(4) + "-01-01" to today; else -> "" to "" }
+    val (from, to) = when (period) { "month" -> today.take(7) + "-01" to today; "year" -> today.take(4) + "-01-01" to today; "custom" -> cFrom to cTo; else -> "" to "" }
 
     val d = data
     val calc = remember(d) {
@@ -348,8 +350,9 @@ fun AccountingScreen(session: Session, onBack: () -> Unit, onChanged: () -> Unit
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ACC_TABS.forEach { (k, l) -> FilterChip(selected = tab == k, onClick = { tab = k }, label = { Text(l) }) }
         }
-        Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("all" to "كل الفترات", "year" to "هذه السنة", "month" to "هذا الشهر").forEach { (k, l) -> FilterChip(selected = period == k, onClick = { period = k }, label = { Text(l, fontSize = 12.sp) }) }
+            CustomRangeChip(cFrom, cTo, period == "custom") { f, t -> cFrom = f; cTo = t; period = "custom" }
         }
         if (err != null) Text(err!!, color = cs.error, fontSize = 12.sp)
         if (calc == null) { Row(Modifier.padding(24.dp)) { CircularProgressIndicator() }; return@Column }
