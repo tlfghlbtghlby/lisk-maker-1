@@ -202,3 +202,21 @@ html.cash .desk-tile{background:var(--tl);border-color:var(--tl2)}
 html.cash:not(.dark) .desk-home{background:var(--mint);border-color:var(--mint)}
 /* وضع القائمة له عمود واحد: بدونه يبقى المحتوى في نصف الشاشة */
 html.cash .ck-split.ck-list{grid-template-columns:minmax(0,1fr) !important}
+
+/* =====================================================================
+   شاشة القائمة في «تجهيز قوائم»: عمودان كالصورة المرجعية — يمين: الرأس والجدول، يسار: لوحة كحلية للمجاميع والأزرار.
+   ===================================================================== */
+html.cash .ck-list > div{max-width:none !important;width:100%}
+html.cash [data-testid="list-mode-paper"]{
+  display:grid !important;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto auto minmax(0,1fr);
+  border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--mint) !important;
+}
+html.cash [data-testid="list-mode-paper"] > :first-child{grid-column:1 / -1;grid-row:1;background:var(--tl2) !important;border-radius:0}
+html.cash [data-testid="list-mode-paper"] > .border-b{grid-column:1;grid-row:2;background:#fff !important}
+html.cash [data-testid="list-mode-paper"] > .desk-cart-list{grid-column:1;grid-row:3;min-height:0;overflow:auto;background:var(--mint) !important}
+html.cash [data-testid="list-mode-paper"] > .desk-cart-foot{grid-column:2;grid-row:2 / 4;overflow-y:auto;min-height:0;padding:12px !important}
+html.cash [data-testid="list-mode-paper"] > :not(:first-child):not(.border-b):not(.desk-cart-list):not(.desk-cart-foot){grid-column:1 / -1;grid-row:4}
+@media (max-width:1100px){
+  html.cash [data-testid="list-mode-paper"]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+  html.cash [data-testid="list-mode-paper"] > .desk-cart-foot{grid-column:1;grid-row:4}
+}

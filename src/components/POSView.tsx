@@ -58,7 +58,7 @@ import { ChangeCalculatorModal } from './ChangeCalculatorModal';
 import { ProductThumbPreview } from './ProductImageModal';
 import { SessionBadgeButton } from './SessionBadgeButton';
 import SerialPickerModal, { SerialNeed } from './SerialPickerModal';
-import { useDeskMode } from '../utils/uiMode';
+import { useDeskMode, isCashMode } from '../utils/uiMode';
 import { cdPost, cdChannel, openCustomerDisplay } from '../utils/customerDisplay';
 
 interface POSViewProps {
@@ -1079,7 +1079,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const sepMode = settings.separateCartonPieces === true;
   const cartonKey = (settings.cartonHotkey || 'c').toLowerCase();
   // وضع القائمة (ثالث الأوضاع) يُطفئ الكلاسيكي والعكس
-  const listMode = settings.posListMode === true && settings.deviceMode !== 'mobile';
+  const listMode = (settings.posListMode === true || (deskUi && isCashMode())) && settings.deviceMode !== 'mobile'; // «تجهيز قوائم» يعرض دائماً شاشة القائمة
   const classicMode = (settings.posClassicCart === true || deskUi) && !listMode && settings.deviceMode !== 'mobile';
   const helperOn = settings.posDiscountGiftHelper === true && (listMode || classicMode);
 
