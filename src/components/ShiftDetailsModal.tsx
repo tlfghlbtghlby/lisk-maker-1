@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { soldPieces } from '../utils/soldPieces';
 import { 
   X, 
@@ -143,10 +144,11 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
     window.print();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs animate-in fade-in duration-200">
+  return createPortal(
+    <div className="print-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs animate-in fade-in duration-200">
+      <style>{`@media print{@page{size:A4 portrait;margin:8mm}body>#root{display:none !important}.shift-print-card button,.shift-print-card input{display:none !important}.shift-print-card .bg-gradient-to-r{background:#fff !important;color:#000 !important;border-bottom:2px solid #000 !important}.shift-print-card .bg-gradient-to-r *{color:#000 !important;animation:none !important}.shift-print-card{max-height:none !important;overflow:visible !important;box-shadow:none !important;border:0 !important}.shift-print-card .overflow-y-auto{overflow:visible !important;max-height:none !important}.shift-print-card .shrink-0{flex-shrink:1}}`}</style>
       <div 
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col border border-slate-200 overflow-hidden text-right"
+        className="print-modal-card shift-print-card bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col border border-slate-200 overflow-hidden text-right"
         dir="rtl"
       >
         {/* Header */}
@@ -177,7 +179,7 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="no-print flex items-center gap-2">
             <button
               type="button"
               onClick={handlePrint}
@@ -655,7 +657,7 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
         )}
 
         {/* Footer */}
-        <div className="bg-slate-100 border-t border-slate-200 p-3 sm:p-4 flex items-center justify-between shrink-0">
+        <div className="no-print bg-slate-100 border-t border-slate-200 p-3 sm:p-4 flex items-center justify-between shrink-0">
           <div className="text-xs text-slate-500">
             {settings.storeName} - كشف تفصيلي لشفت المبيعات
           </div>
@@ -668,6 +670,7 @@ export const ShiftDetailsModal: React.FC<ShiftDetailsModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

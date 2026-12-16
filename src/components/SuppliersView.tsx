@@ -8,6 +8,7 @@ import { useDeskMode } from '../utils/uiMode';
 import { DeskActionBar } from './DeskActionBar';
 import { SupplierReceiptsTab, SupplierProductSearch, EditReceiptModal } from './SupplierHistoryPanels';
 import { SupplierReturnModal } from './SupplierReturnModal';
+import VoucherPrint, { VoucherData } from './VoucherPrint';
 import { SupplierFormModal, SupplierPaymentModal, ReceiveGoodsModal } from './SupplierModals';
 
 /** الموردون: استلام البضاعة وتسجيل الدين علينا والتسديد، مع تبويب خاص بمندوبي الشركات */
@@ -25,6 +26,7 @@ export function SuppliersView() {
   const [onlyDebt, setOnlyDebt] = useState(false);
   const [formFor, setFormFor] = useState<Supplier | 'new' | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [vPrint, setVPrint] = useState<VoucherData | null>(null);
   const [aiScanOpen, setAiScanOpen] = useState(false);
   const [receiveFor, setReceiveFor] = useState<Supplier | 'any' | null>(null);
   const [payFor, setPayFor] = useState<Supplier | null>(null);
@@ -388,7 +390,9 @@ export function SuppliersView() {
                           <td className="px-3 py-2 text-center font-bold">{formatMoney(t.total)}</td>
                           <td className="px-3 py-2 text-center">{t.type === 'purchase' ? formatMoney(t.paid || 0) : '—'}</td>
                           <td className="px-3 py-2 text-center font-bold">{formatMoney(bal)}</td>
-                          <td className="px-3 py-2 text-center"><button onClick={() => deleteTxn(t)} className="text-rose-600 hover:bg-rose-50 rounded p-1" title="حذف الحركة"><Trash2 className="w-3.5 h-3.5" /></button></td>
+                          <td className="px-3 py-2 text-center whitespace-nowrap">{(t.type === 'payment' || t.type === 'purchase') && <button data-testid="print-supplier-txn" onClick={() => setVPrint(t.type === 'payment'
+                            ? { title: 'سند تسديد للمورد', number: t.receiptNo, date: t.date, partyLabel: 'دفعنا إلى شركة', party: detail.company, amount: t.total, notes: t.notes, rows: [{ label: 'الدين بعد التسديد', value: formatMoney(bal) }] }
+                            : { title: 'وصل استلام بضاعة', number: t.invoiceNo, date: t.date, partyLabel: 'استلمنا من شركة', party: detail.company, amount: t.total, notes: t.notes, rows: [{ label: 'المدفوع', value: formatMoney(t.paid || 0) }, { label: 'الباقي في ذمتنا', value: formatMoney(Math.max(0, t.total - (t.paid || 0))) }] })} className="text-slate-600 hover:bg-slate-100 rounded p-1 ml-1" title="طباعة (ربع ورقة A4)">🖨️</button>}<button onClick={() => deleteTxn(t)} className="text-rose-600 hover:bg-rose-50 rounded p-1" title="حذف الحركة"><Trash2 className="w-3.5 h-3.5" /></button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -495,6 +499,7 @@ export function SuppliersView() {
           onSave={(txn) => { saveAll(suppliers, [...txns, txn]); setPayFor(null); }}
         />
       )}
+      {vPrint && <VoucherPrint data={vPrint} onClose={() => setVPrint(null)} />}
     </div>
   );
 }
