@@ -64,7 +64,7 @@ var k=document.getElementById('k'),m=document.getElementById('msg'),v=document.g
 function show(ok,t){m.className=ok?'g':'r';m.textContent=t}
 async function send(key){if(busy)return;busy=true;try{var r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:key})});var j=await r.json();if(j.ok){if(stream)stream.getTracks().forEach(function(t){t.stop()});show(true,'تم الربط. اختر الآن رمز المدير...');setTimeout(function(){location.href='/admin'},1200);return}show(false,j.text||'تعذّر الربط')}catch(e){show(false,'تعذّر الربط')}busy=false}
 document.getElementById('go').onclick=function(){send(k.value)};
-function tick(){if(!stream)return;if(v.videoWidth&&!busy){cv.width=v.videoWidth;cv.height=v.videoHeight;var x=cv.getContext('2d');x.drawImage(v,0,0);var d=x.getImageData(0,0,cv.width,cv.height);var r=jsQR(d.data,cv.width,cv.height);if(r&&/^MFK1-/.test(r.data)){k.value=r.data;send(r.data)}}setTimeout(tick,250)}
+function tick(){if(!stream)return;if(v.videoWidth&&!busy){cv.width=v.videoWidth;cv.height=v.videoHeight;var x=cv.getContext('2d');x.drawImage(v,0,0);var d=x.getImageData(0,0,cv.width,cv.height);var r=jsQR(d.data,cv.width,cv.height);if(r&&/^MFK2-/.test(r.data)){k.value=r.data;send(r.data)}}setTimeout(tick,250)}
 document.getElementById('scan').onclick=async function(){try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=stream;v.style.display='block';await v.play();show(true,'وجّه الرمز نحو الكاميرا');tick()}catch(e){show(false,'تعذّر تشغيل الكاميرا')}};
 </script></body></html>`;
 
@@ -88,7 +88,7 @@ document.getElementById('f').onclick=function(){api({action:'folder'})}}
 api({action:'state'}).then(function(j){if(j.setup)loginForm(true);else loginForm(false)});
 </script></body></html>`;
 
-export function createService({ userDataDir, documentsDir, openPath, keyStore, cloudBase }) {
+export function createService({ userDataDir, documentsDir, openPath, keyStore, cloudUrlOk }) {
   const baseDir = () => nodePath.join(documentsDir(), 'تسجيل الموظفين');
   const empFile = () => nodePath.join(baseDir(), 'الموظفون.json');
   const cfgFile = () => nodePath.join(userDataDir(), 'config.json');
@@ -96,7 +96,7 @@ export function createService({ userDataDir, documentsDir, openPath, keyStore, c
   let localServer = null, localPort = 0, shareServer = null, sharePort = 0, timers = [];
   let mem = ''; // بديل للاختبار فقط حين لا يوجد keyStore مشفّر
   const ks = keyStore || { get: () => mem, set: (k) => { mem = k; return true; }, clear: () => { mem = ''; } };
-  const cloud = createCloud({ keyStore: ks, pendingFile: () => nodePath.join(userDataDir(), 'pending.json'), base: cloudBase });
+  const cloud = createCloud({ keyStore: ks, pendingFile: () => nodePath.join(userDataDir(), 'pending.json'), urlOk: cloudUrlOk });
 
   const loadCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf-8')); } catch { return {}; } };
   const saveCfg = (c) => { ensure(userDataDir()); fs.writeFileSync(cfgFile(), JSON.stringify(c)); };

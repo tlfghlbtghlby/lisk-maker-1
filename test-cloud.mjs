@@ -1,19 +1,25 @@
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import assert from 'node:assert';
 import { createService } from './attendance.js';
-const KEY = 'MFK1-' + Buffer.from(JSON.stringify({ u: 'user_a@b.c', s: 'a'.repeat(64) })).toString('base64url');
+const secret = 'a'.repeat(64), ANON = 'sb_publishable_testkey_0123456789abcdef';
 const salt = 'abcd1234', hash = crypto.pbkdf2Sync('77', salt, 50000, 32, 'sha256').toString('hex');
-let mode = 'ok'; const punches = [];
+let mode = 'ok'; const punches = []; let hits = 0, badAuth = 0;
 const mock = http.createServer((req, res) => { let b = ''; req.on('data', (c) => b += c); req.on('end', () => {
-  const j = JSON.parse(b || '{}'); const out = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const out = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  if (req.method !== 'POST' || req.url !== '/rest/v1/rpc/staff_api') return out(404, { code: 'PGRST202' });
+  hits++; if (req.headers.apikey !== ANON) badAuth++;
   if (mode === 'down') return out(503, { error: 'x' });
-  if (j.key !== KEY || mode === 'revoked') return out(403, { error: 'denied' });
-  if (j.op === 'ping') return out(200, { ok: true });
-  if (j.op === 'employees') return out(200, { ok: true, list: [{ id: 'e1', name: 'سعد', ref: 1001, salt, hash, alg: 'p50k', shiftStart: '', graceMin: 0, faceDesc: Array(128).fill(0.1) }] });
-  if (j.op === 'punch') { punches.push(j); return out(200, { ok: true }); }
-  out(400, { error: 'bad' }); }); });
+  if (mode === 'nogateway') return out(404, { code: 'PGRST202' });
+  const j = JSON.parse(b || '{}'); const { p_secret: sec, p_op: op, p_arg: arg } = j;
+  if (sec !== secret || mode === 'revoked') return out(200, { ok: false, error: 'denied' });
+  if (op === 'ping') return out(200, { ok: true });
+  if (op === 'employees') return out(200, { ok: true, list: [{ id: 'e1', name: 'سعد', ref: 1001, salt, hash, alg: 'p50k', shiftStart: '', graceMin: 0, faceDesc: Array(128).fill(0.1) }], at: 'T1' });
+  if (op === 'punch') { if (arg.date === '1999-01-01') return out(200, { ok: false, error: 'bad_request' }); punches.push(arg); return out(200, { ok: true }); }
+  out(200, { ok: false, error: 'bad_request' }); }); });
 await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+const url = `http://127.0.0.1:${mock.address().port}`;
+const KEY = 'MFK2-' + Buffer.from(JSON.stringify({ r: url, k: ANON, s: secret })).toString('base64url');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c-'));
-const svc = createService({ userDataDir: () => path.join(tmp, 'u'), documentsDir: () => path.join(tmp, 'd'), openPath() {}, cloudBase: `http://127.0.0.1:${mock.address().port}` });
+const svc = createService({ userDataDir: () => path.join(tmp, 'u'), documentsDir: () => path.join(tmp, 'd'), openPath() {}, cloudUrlOk: () => true });
 const port = await svc.start(); const L = `http://127.0.0.1:${port}`;
 const post = (p, b) => fetch(L + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
 assert.equal((await fetch(L + '/attendance', { redirect: 'manual' })).status, 302);
@@ -21,8 +27,11 @@ assert.equal((await fetch(L + '/jsqr.js')).status, 200);
 assert.equal((await fetch(L + '/face/face-api.js')).status, 200);
 assert.equal((await fetch(L + '/face/..%2Fcloud.js')).status, 404);
 assert.equal((await post('/api/setup', { key: 'bad' })).ok, false);
+mode = 'nogateway'; assert.match((await post('/api/setup', { key: KEY })).text, /غير جاهز/); mode = 'ok';
+assert.equal(hits, 1, 'المفتاح الخاطئ لا يُرسل لأي خادم');
 assert.equal((await post('/api/setup', { key: KEY })).ok, true);
 assert.equal((await fetch(L + '/attendance', { redirect: 'manual' })).status, 200);
+assert.equal(badAuth, 0, 'المفتاح العام يُرسل في الترويسة');
 const emps = fs.readFileSync(path.join(tmp, 'd', 'تسجيل الموظفين', 'الموظفون.json'), 'utf-8');
 assert.ok(/p50k/.test(emps) && !/"code"/.test(emps));
 assert.equal(svc.punch('00').ok, false);
@@ -32,6 +41,7 @@ assert.equal(punches.length, 1); assert.equal(punches[0].empId, 'e1'); assert.eq
 mode = 'down'; assert.equal(svc.punch('77', '').kind, 'انصراف');
 await new Promise((r) => setTimeout(r, 400)); assert.equal(svc.cloud.pending(), 1);
 mode = 'ok'; await svc.cloud.flush(); assert.equal(svc.cloud.pending(), 0); assert.equal(punches.length, 2); assert.equal(punches[1].kind, 'out');
+svc.cloud.enqueue({ empId: 'e1', date: '1999-01-01', time: '08:00', kind: 'in', late: 0 }); await svc.cloud.flush(); assert.equal(svc.cloud.pending(), 0, 'الرفض النهائي لا يبقى في الطابور');
 // الوجه: مطابقتان متتاليتان، بعيد لا يطابق، ولا تكرار خلال دقيقة
 const D = Array(128).fill(0.1);
 assert.equal(svc.punchFace(Array(128).fill(0.9)).ok, false);
@@ -45,4 +55,10 @@ assert.equal((await post('/api/admin', { action: 'unlink', code: '4321' })).clou
 assert.equal((await post('/api/setup', { key: KEY })).ok, true);
 mode = 'revoked'; svc.cloud.enqueue({ empId: 'e1', date: '2026-01-01', time: '08:00', kind: 'in', late: 0 }); await svc.cloud.flush();
 assert.equal(svc.cloud.linked(), false);
+const { parseKey } = await import('./cloud.js');
+assert.equal(parseKey(KEY), null, 'العنوان الافتراضي يقبل supabase.co فقط');
+const good = 'MFK2-' + Buffer.from(JSON.stringify({ r: 'https://abcd1234.supabase.co/', k: ANON, s: secret })).toString('base64url');
+assert.equal(parseKey(good).url, 'https://abcd1234.supabase.co');
+for (const bad of [{ r: 'https://evil.com', k: ANON, s: secret }, { r: 'https://abcd1234.supabase.co.evil.com', k: ANON, s: secret }, { r: 'https://abcd1234.supabase.co', k: ANON, s: 'xyz' }, { r: 'https://abcd1234.supabase.co', k: 'x', s: secret }])
+  assert.equal(parseKey('MFK2-' + Buffer.from(JSON.stringify(bad)).toString('base64url')), null);
 svc.stop(); mock.close(); console.log('CLOUD OK'); process.exit(0);
