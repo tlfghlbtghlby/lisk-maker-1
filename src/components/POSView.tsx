@@ -1,7 +1,7 @@
 import { copyList, openPasteList } from './ListCopyHost';
 import ReturnItemsModal from './ReturnItemsModal';
 import { PosSizesButton, FootGrip } from './PosSizesButton';
-import { matchAr } from '../utils/arabicSearch';
+import { matchAr, rankAr } from '../utils/arabicSearch';
 import { isAndroidApp } from '../utils/androidOnly';
 import { isOverlayOpen } from '../utils/modalKeyGuard';
 import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
@@ -133,7 +133,13 @@ const ListEntryCell: React.FC<{
     const tl = t.toLowerCase();
     const exact = products.filter((p) => p && p.id && (String(p.code || '').toLowerCase() === tl || (p.extraCodes || []).some((c) => String(c).toLowerCase() === tl)));
     if (exact.length) return exact.slice(0, 8);
-    return products.filter((p) => p && p.id && (matchAr(p.name, t) || String(p.code || '').toLowerCase().includes(tl))).slice(0, 8);
+    // الأقرب أولاً: «بيض» قبل «ابيض»؛ عند التساوي الاسم الأقصر ثم ترتيب القائمة الأصلي
+    return products
+      .filter((p) => p && p.id && (matchAr(p.name, t) || String(p.code || '').toLowerCase().includes(tl)))
+      .map((p, i) => ({ p, i, r: matchAr(p.name, t) ? rankAr(p.name, t) : 3 }))
+      .sort((a, b) => a.r - b.r || String(a.p.name).length - String(b.p.name).length || a.i - b.i)
+      .slice(0, 8)
+      .map((x) => x.p);
   }, [q, products]);
   const place = () => {
     const r = ref.current?.getBoundingClientRect();
