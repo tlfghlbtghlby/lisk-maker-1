@@ -261,11 +261,13 @@ fun RepsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChange
 @Composable
 fun EmployeesScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChanged: () -> Unit) {
     var photos by remember { mutableStateOf(false) }
-    if (photos) AttendancePhotosScreen(sm, onBack = { photos = false }) else EmployeesMain(session, sm, onBack, onChanged, onPhotos = { photos = true })
+    var keyScr by remember { mutableStateOf(false) }
+    if (keyScr) StaffKeyScreen(session, sm, onBack = { keyScr = false })
+    else if (photos) AttendancePhotosScreen(session, sm, onBack = { photos = false }) else EmployeesMain(session, sm, onBack, onChanged, onPhotos = { photos = true }, onKey = { keyScr = true })
 }
 
 @Composable
-private fun EmployeesMain(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChanged: () -> Unit, onPhotos: () -> Unit) {
+private fun EmployeesMain(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChanged: () -> Unit, onPhotos: () -> Unit, onKey: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val acc = sm?.settingsRaw?.optJSONObject("accounting")
@@ -296,6 +298,7 @@ private fun EmployeesMain(session: Session, sm: StoreSummary?, onBack: () -> Uni
             msg?.let { Text(it.second, color = if (it.first) cs.primary else cs.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
         FilledTonalButton(onClick = onPhotos, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("📷 سجل الحضور بالصور (استلام من الكمبيوتر)") }
+        FilledTonalButton(onClick = onKey, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("🔑 مفتاح برنامج التسجيل (QR)") }
         Text("إحصاء هذا الشهر ($month)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
         if (emps.isEmpty()) Text("لا يوجد موظفون بعد.", color = cs.onSurfaceVariant, fontSize = 13.sp)
         emps.forEach { e ->

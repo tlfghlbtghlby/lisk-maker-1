@@ -48,6 +48,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("androidx.print:print:1.0.0")
+    implementation("com.google.zxing:core:3.5.3") // توليد رمز QR فقط، بلا اتصال بالشبكة
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.biometric:biometric:1.1.0")
     // fragment أحدث من النسخة القديمة التي يجلبها biometric: تلك تنهار عند طلب أذونات الكاميرا والصور

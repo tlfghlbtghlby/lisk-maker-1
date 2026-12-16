@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,7 +187,7 @@ private fun AttThumb(file: String?, onZoom: (String) -> Unit) {
 
 /** سجل الحضور الكامل: السجلات القديمة + صور برنامج «تسجيل الموظفين» بجانب كل يوم. */
 @Composable
-fun AttendancePhotosScreen(sm: StoreSummary?, onBack: () -> Unit) {
+fun AttendancePhotosScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -199,6 +200,8 @@ fun AttendancePhotosScreen(sm: StoreSummary?, onBack: () -> Unit) {
     var who by remember { mutableStateOf("") }
     var zoom by remember { mutableStateOf<String?>(null) }
     val files = remember(tick) { AttendancePhotos.readAll(ctx) }
+    var cloudRecs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    LaunchedEffect(tick) { if (session.cloud != null) try { cloudRecs = StaffCloud.readAttendance(session) } catch (e: Exception) { } }
 
     val acc = sm?.settingsRaw?.optJSONObject("accounting")
     val empNames = HashMap<String, String>()
@@ -217,6 +220,12 @@ fun AttendancePhotosScreen(sm: StoreSummary?, onBack: () -> Unit) {
             if (r.outAt.isEmpty()) r.outAt = c.optString("outAt")
             if (c.optBoolean("absent", false)) r.absent = true
         }
+    }
+    for (c in cloudRecs) {
+        val name = empNames[c.optString("empId")] ?: continue
+        val r = map.getOrPut(c.optString("date") + "|" + name) { DayRow(c.optString("date"), name) }
+        if (r.inAt.isEmpty()) { r.inAt = c.optString("inAt"); r.late = c.optInt("lateMin", 0) }
+        if (r.outAt.isEmpty()) r.outAt = c.optString("outAt")
     }
     val names = (empNames.values + files.map { it.name }).filter { it.isNotEmpty() }.distinct()
     val rows = map.values.filter { it.date.startsWith(month) && (who.isEmpty() || it.name == who) }.sortedWith(compareByDescending<DayRow> { it.date }.thenBy { it.name })
