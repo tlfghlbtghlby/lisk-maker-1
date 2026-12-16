@@ -107,9 +107,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const base: Record<string, number> = { ...colW };
     Array.from(th.parentElement!.children).forEach((h) => { const el = h as HTMLElement; if (el.dataset.col && el.offsetWidth) base[el.dataset.col] = el.offsetWidth; });
     const id = th.dataset.col, sx = e.clientX, w0 = base[id];
+    const zm = (th.offsetWidth ? th.getBoundingClientRect().width / th.offsetWidth : 1) || 1; // zoom الصفحة
     let last = base;
     // سحب مباشر: العمود يأخذ العرض الذي تسحب إليه بالضبط
-    const mv = (m: PointerEvent) => { if (m.pointerType === 'mouse' && m.buttons === 0) { up(); return; } last = { ...base, [id]: Math.max(16, Math.round(w0 + sx - m.clientX)) }; setColW(last); };
+    const mv = (m: PointerEvent) => { if (m.pointerType === 'mouse' && m.buttons === 0) { up(); return; } last = { ...base, [id]: Math.max(16, Math.round(w0 + (sx - m.clientX) / zm)) }; setColW(last); };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); try { localStorage.setItem('mufakir_inv_colw', JSON.stringify(last)); } catch { /* ignore */ } };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   };

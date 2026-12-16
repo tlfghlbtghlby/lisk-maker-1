@@ -9,6 +9,9 @@ let drag: Drag | null = null;
 const keyOf = (t: HTMLElement) => 'mufakir_cols_' + (t.getAttribute('data-resizable') || 'x');
 const ths = (t: HTMLTableElement) => Array.from(t.querySelectorAll<HTMLElement>('thead tr:first-child > th'));
 const MIN = 16;
+/** مقياس zoom الصفحة (html{zoom}): getBoundingClientRect وclientX بوحدات الشاشة بينما style.width بوحدات CSS غير المكبّرة */
+export const zoomOf = (el: HTMLElement) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
+const cssW = (el: HTMLElement) => el.offsetWidth;
 
 /** السحب مباشر: العمود يأخذ بالضبط العرض الذي تسحبه إليه، وعرض الجدول = مجموع الأعمدة. لا تصحيح تلقائي. */
 function setWidths(t: HTMLTableElement, w: number[]) {
@@ -48,9 +51,10 @@ export function installTableResize() {
       if (e.buttons === 0) { endDrag(); return; } // الزر لم يعد مضغوطاً (أُفلت خارج النافذة مثلاً): ننهي السحب فلا يبقى العمود يتبع المؤشر
       if (drag.kind === 'col') {
         // الحدّ يتبع المؤشر تماماً: العمود A على يمين الحدّ في الجدول العربي، تحريكه يساراً يكبّره
-        const w = ths(drag.table).map((el) => el.getBoundingClientRect().width);
+        const z = zoomOf(drag.table);
+        const w = ths(drag.table).map(cssW);
         const all = ths(drag.table);
-        w[all.indexOf(drag.a)] = Math.max(MIN, Math.round(drag.wa - (e.clientX - drag.x)));
+        w[all.indexOf(drag.a)] = Math.max(MIN, Math.round(drag.wa - (e.clientX - drag.x) / z));
         setWidths(drag.table, w);
       } else posSizes.set({ rowPad: Math.max(0, Math.min(60, Math.round(drag.pad + (e.clientY - drag.y) / 2))) });
       return;
@@ -68,14 +72,14 @@ export function installTableResize() {
       const i = all.indexOf(h.cell);
       const a = h.col === 'r' ? all[i - 1] : h.cell; // العمود الذي يقع الحدّ عند طرفه الأيسر
       if (!a) return;
-      setWidths(h.table, all.map((el) => el.getBoundingClientRect().width));
-      drag = { kind: 'col', a, wa: a.getBoundingClientRect().width, table: h.table, key: keyOf(h.table), x: e.clientX };
+      setWidths(h.table, all.map(cssW));
+      drag = { kind: 'col', a, wa: cssW(a), table: h.table, key: keyOf(h.table), x: e.clientX };
     } else drag = { kind: 'row', y: e.clientY, pad: posSizes.get().rowPad };
   });
   const endDrag = () => {
     const d = drag;
     if (d && d.kind === 'col') {
-      try { localStorage.setItem(d.key, JSON.stringify({ v: 2, w: ths(d.table).map((el) => Math.round(el.getBoundingClientRect().width)) })); } catch { /* ignore */ }
+      try { localStorage.setItem(d.key, JSON.stringify({ v: 2, w: ths(d.table).map(cssW) })); } catch { /* ignore */ }
     }
     drag = null;
   };
