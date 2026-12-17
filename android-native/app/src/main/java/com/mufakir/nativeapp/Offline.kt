@@ -56,3 +56,33 @@ object PendingSales {
         return sent to errors
     }
 }
+
+/** مواد طُلب حذفها وتعذّر الوصول للسحابة: تُخفى فوراً ويُكمَل حذفها تلقائياً عند توفر الاتصال. */
+object PendingDeletes {
+    private fun file(ctx: Context, uid: String) = File(ctx.filesDir, "pending_deletes_$uid.json")
+    @Synchronized fun all(ctx: Context, uid: String): JSONArray = try { JSONArray(file(ctx, uid).readText()) } catch (e: Exception) { JSONArray() }
+    fun ids(ctx: Context, uid: String): Set<String> { val a = all(ctx, uid); return (0 until a.length()).map { a.getJSONObject(it).optString("id") }.toSet() }
+    @Synchronized private fun save(ctx: Context, uid: String, a: JSONArray) { file(ctx, uid).writeText(a.toString()) }
+    @Synchronized fun add(ctx: Context, uid: String, id: String, name: String) {
+        val a = all(ctx, uid); if (ids(ctx, uid).contains(id)) return
+        a.put(JSONObject().put("id", id).put("name", name)); save(ctx, uid, a)
+    }
+    @Synchronized private fun drop(ctx: Context, uid: String, id: String) {
+        val a = all(ctx, uid); val na = JSONArray()
+        for (i in 0 until a.length()) if (a.getJSONObject(i).optString("id") != id) na.put(a.get(i))
+        save(ctx, uid, na)
+    }
+
+    /** يكمل الحذف المعلّق؛ يتوقف عند أول انقطاع. يرجع (المحذوف، رسائل أخطاء). */
+    suspend fun sync(ctx: Context, s: Session, role: String): Pair<Int, List<String>> {
+        var done = 0; val errors = ArrayList<String>()
+        for (id in ids(ctx, s.uid).toList()) {
+            val name = (0 until all(ctx, s.uid).length()).map { all(ctx, s.uid).getJSONObject(it) }.firstOrNull { it.optString("id") == id }?.optString("name") ?: ""
+            try { InvoiceOps.deleteProduct(s, role, id); done++ }
+            catch (e: java.io.IOException) { break }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; if (e.message?.contains("غير موجودة") != true) errors.add("تعذر حذف «$name»: " + e.msg) }
+            drop(ctx, s.uid, id)
+        }
+        return done to errors
+    }
+}

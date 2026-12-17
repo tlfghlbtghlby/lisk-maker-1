@@ -225,7 +225,16 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
         onDismissRequest = { confirmDel = false },
         title = { Text("حذف «" + p.name + "»؟") },
         text = { Text("تُنقل المادة إلى سلة المحذوفات ويمكن استرجاعها خلال 3 أيام من برنامج الويندوز.", fontSize = 13.sp) },
-        confirmButton = { TextButton(onClick = { confirmDel = false; scope.launch { try { InvoiceOps.deleteProduct(session, role, p.id); android.widget.Toast.makeText(ctx, "تم حذف «" + p.name + "»", android.widget.Toast.LENGTH_SHORT).show(); onDeleted() } catch (e: Throwable) { if (e is kotlinx.coroutines.CancellationException) throw e; val m = e.msg; note = m; android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show() } } }) { Text("حذف", color = cs.error) } },
+        confirmButton = { TextButton(onClick = { confirmDel = false; scope.launch {
+            if (role != Roles.ADMIN) { android.widget.Toast.makeText(ctx, "حذف المادة متاح للأدمن فقط.", android.widget.Toast.LENGTH_LONG).show(); return@launch }
+            try { InvoiceOps.deleteProduct(session, role, p.id); android.widget.Toast.makeText(ctx, "تم حذف «" + p.name + "»", android.widget.Toast.LENGTH_SHORT).show(); onDeleted() }
+            catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // تعذر الوصول للسحابة: نخفي المادة ونكمل حذفها تلقائياً عند توفر الاتصال
+                if (e is java.io.IOException || e is CloudException) { PendingDeletes.add(ctx, session.uid, p.id, p.name); android.widget.Toast.makeText(ctx, "أُخفيت «" + p.name + "» وسيكتمل حذفها تلقائياً عند توفر الإنترنت", android.widget.Toast.LENGTH_LONG).show(); onDeleted() }
+                else { val m = e.msg; note = m; android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show() }
+            }
+        } }) { Text("حذف", color = cs.error) } },
         dismissButton = { TextButton(onClick = { confirmDel = false }) { Text("إلغاء") } },
     )
     AlertDialog(

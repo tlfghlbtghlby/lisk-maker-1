@@ -164,21 +164,28 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         if (now - lastBack < 2000) (ctx as? android.app.Activity)?.finish()
         else { lastBack = now; android.widget.Toast.makeText(ctx, "اضغط مرة أخرى للخروج من التطبيق", android.widget.Toast.LENGTH_SHORT).show() }
     }
+    // المواد التي طُلب حذفها وتنتظر الاتصال: تُخفى من القوائم
+    fun hideDeleted(sm: StoreSummary): StoreSummary { val ids = PendingDeletes.ids(ctx, session.uid); if (ids.isEmpty()) return sm; val k = sm.items.filter { it.id !in ids }; return sm.copy(items = k, products = sm.products - (sm.items.size - k.size)) }
     LaunchedEffect(session.uid, reload) {
         loadErr = null
         val cache = PendingSales.cacheFile(ctx, session.uid)
         // نعرض آخر نسخة محفوظة فوراً ثم نحدّثها من السحابة في الخلفية (بدل انتظار التنزيل في كل دخول)
         var shownCached = false
         if (summary == null && cache.exists()) {
-            try { summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StoreRepo.load(session, cache, cachedOnly = true) }; shownCached = true } catch (e: Exception) { }
+            try { summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { hideDeleted(StoreRepo.load(session, cache, cachedOnly = true)) }; shownCached = true } catch (e: Exception) { }
         }
         loading = !shownCached && summary == null
-        try { summary = StoreRepo.load(session, cache) } catch (e: Exception) { loadErr = "تعذر قراءة بيانات المتجر من السحابة." }
+        try { summary = hideDeleted(StoreRepo.load(session, cache)) } catch (e: Exception) { loadErr = "تعذر قراءة بيانات المتجر من السحابة." }
         val sm0 = summary
         val notes = ArrayList<String>()
+        if (sm0 != null && !sm0.offline && PendingDeletes.ids(ctx, session.uid).isNotEmpty()) {
+            val (n, errs) = PendingDeletes.sync(ctx, session, role)
+            if (n > 0) { notes.add("✓ اكتمل حذف $n مادة"); try { summary = hideDeleted(StoreRepo.load(session, cache)) } catch (e: Exception) { } }
+            notes.addAll(errs)
+        }
         if (sm0 != null && !sm0.offline && PendingSales.count(ctx, session.uid) > 0) {
             val (n, errs) = PendingSales.sync(ctx, session, sm0)
-            if (n > 0) { notes.add("✓ أُرسلت $n قائمة محفوظة إلى السحابة"); try { summary = StoreRepo.load(session, cache) } catch (e: Exception) { } }
+            if (n > 0) { notes.add("✓ أُرسلت $n قائمة محفوظة إلى السحابة"); try { summary = hideDeleted(StoreRepo.load(session, cache)) } catch (e: Exception) { } }
             notes.addAll(errs)
         }
         val sm1 = summary
