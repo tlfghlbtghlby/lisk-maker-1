@@ -1,7 +1,7 @@
 {
   "name": "almufakir-pos",
   "private": true,
-  "version": "2.7.7",
+  "version": "2.7.8",
   "type": "module",
   "main": "electron-main.js",
   "scripts": {
@@ -34,6 +34,17 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico"
+    },
+    "appx": {
+      "identityName": "ModrenThinking.4384211D92C59",
+      "publisher": "CN=D53EFE0A-7FAE-4126-B3F4-12E86CDC3806",
+      "publisherDisplayName": "Modren Thinking",
+      "applicationId": "AlMufakirPOS",
+      "displayName": "المفكر المحاسبي",
+      "languages": [
+        "ar-SA",
+        "en-US"
+      ]
     }
   },
   "dependencies": {

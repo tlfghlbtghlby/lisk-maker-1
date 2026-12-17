@@ -1,0 +1,21 @@
+name: Build Microsoft Store package
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --legacy-peer-deps
+      - name: Build MSIX (appx)
+        run: npx vite build && npx electron-builder --win appx --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ListMaker-Store-Package
+          path: dist-electron/*.appx
+          retention-days: 3
