@@ -213,6 +213,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
+            AnnouncementsBell(Modifier.align(Alignment.TopStart).padding(top = 4.dp, start = 6.dp).zIndex(5f))
             PendingSyncChip(session, role, reload, summary, onSyncNow = { reload++ }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp).zIndex(5f))
             CompositionLocalProvider(LocalPerms provides perms, LocalRole provides role) {
             when (tab) {
