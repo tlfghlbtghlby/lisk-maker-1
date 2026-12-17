@@ -84,9 +84,11 @@ private fun Thumb(p: Prod, size: Int, version: Int) {
 }
 
 @Composable
-fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null, serialsOn: Boolean = false, settings: org.json.JSONObject? = null) {
+fun InventoryScreen(session: Session, all0: List<Prod>, loading: Boolean, onSaved: () -> Unit, promotions: org.json.JSONArray? = null, serialsOn: Boolean = false, settings: org.json.JSONObject? = null) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
+    val hiddenNow = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val all = if (hiddenNow.isEmpty()) all0 else all0.filter { it.id !in hiddenNow }
     var q by remember { mutableStateOf("") }
     var onlyLow by remember { mutableStateOf(false) }
     var sel by remember { mutableStateOf<Prod?>(null) }
@@ -183,7 +185,7 @@ fun InventoryScreen(session: Session, all: List<Prod>, loading: Boolean, onSaved
         }
     }
 
-    sel?.let { p -> ProductDialog(session, p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }, onDeleted = { sel = null; onSaved() }) }
+    sel?.let { p -> ProductDialog(session, p, imgVersion, onChanged = { imgVersion++ }, onEdit = { editing = p; sel = null }, onClose = { sel = null }, onDeleted = { sel?.let { hiddenNow.add(it.id) }; sel = null; onSaved() }) }
     if (adding || editing != null) {
         EditDialog(session, editing, serialsOn, onDone = { adding = false; editing = null; onSaved() }, onClose = { adding = false; editing = null })
     }
@@ -227,13 +229,10 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
         text = { Text("تُنقل المادة إلى سلة المحذوفات ويمكن استرجاعها خلال 3 أيام من برنامج الويندوز.", fontSize = 13.sp) },
         confirmButton = { TextButton(onClick = { confirmDel = false; scope.launch {
             if (role != Roles.ADMIN) { android.widget.Toast.makeText(ctx, "حذف المادة متاح للأدمن فقط.", android.widget.Toast.LENGTH_LONG).show(); return@launch }
-            try { InvoiceOps.deleteProduct(session, role, p.id); android.widget.Toast.makeText(ctx, "تم حذف «" + p.name + "»", android.widget.Toast.LENGTH_SHORT).show(); onDeleted() }
-            catch (e: Throwable) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                // تعذر الوصول للسحابة: نخفي المادة ونكمل حذفها تلقائياً عند توفر الاتصال
-                if (e is java.io.IOException || e is CloudException) { PendingDeletes.add(ctx, session.uid, p.id, p.name); android.widget.Toast.makeText(ctx, "أُخفيت «" + p.name + "» وسيكتمل حذفها تلقائياً عند توفر الإنترنت", android.widget.Toast.LENGTH_LONG).show(); onDeleted() }
-                else { val m = e.msg; note = m; android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show() }
-            }
+            // تختفي المادة فوراً ويُغلق الحوار؛ الحذف الفعلي من السحابة يتم بعده تلقائياً (ويُعاد عند توفر الإنترنت)
+            PendingDeletes.add(ctx, session.uid, p.id, p.name)
+            android.widget.Toast.makeText(ctx, "تم حذف «" + p.name + "»", android.widget.Toast.LENGTH_SHORT).show()
+            onDeleted()
         } }) { Text("حذف", color = cs.error) } },
         dismissButton = { TextButton(onClick = { confirmDel = false }) { Text("إلغاء") } },
     )
