@@ -511,6 +511,20 @@ fun PendingSyncChip(session: Session, role: String, reload: Int, summary: StoreS
     val sales = remember(reload, summary, open) { PendingSales.all(ctx, uid) }
     val dels = remember(reload, summary, open) { PendingDeletes.all(ctx, uid) }
     val n = sales.length() + dels.length()
+    // مزامنة تلقائية متكررة ما دام هناك شيء معلّق (لا ننتظر فتح الشاشة أو الضغط على زر)
+    androidx.compose.runtime.LaunchedEffect(n > 0, summary != null) {
+        while (n > 0) {
+            kotlinx.coroutines.delay(15000)
+            if (busy) continue
+            try {
+                var done = 0
+                if (PendingDeletes.all(ctx, uid).length() > 0) done += PendingDeletes.sync(ctx, session, role).first
+                val sm = summary
+                if (sm != null && PendingSales.count(ctx, uid) > 0) done += PendingSales.sync(ctx, session, sm).first
+                if (done > 0) onSyncNow()
+            } catch (e: Throwable) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
+    }
     if (n == 0) return
     androidx.compose.material3.AssistChip(onClick = { open = true }, modifier = modifier,
         label = { androidx.compose.material3.Text("⏳ $n بانتظار المزامنة", fontSize = 12.sp) })
