@@ -53,7 +53,8 @@ export const LanScannerCard: React.FC = () => {
     if (!priceLink || !st?.priceEnabled) { setPriceQr(''); return; }
     QRCode.toDataURL(priceLink, { margin: 1, width: 200 }).then(setPriceQr).catch(() => setPriceQr(''));
   }, [priceLink, st?.priceEnabled]);
-  const link = st && first ? `http://${first}:${st.port}/scan?pin=${st.pin}` : '';
+  // https (بالاسم الموثوق إن وُجدت الشهادة، وإلا بالـIP بشهادة ذاتية) حتى تعمل الكاميرا في متصفح الهاتف
+  const link = st && (dom?.host || first) ? `https://${dom?.host || first}:${st.httpsPort || st.port + 1}/scan?pin=${st.pin}` : '';
   useEffect(() => {
     if (!link || !st?.enabled) { setQr(''); return; }
     QRCode.toDataURL(link, { margin: 1, width: 180 }).then(setQr).catch(() => setQr(''));
@@ -95,7 +96,7 @@ export const LanScannerCard: React.FC = () => {
               <span className="font-mono text-base tracking-widest bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-0.5" data-testid="lan-pin">{st.pin}</span>
               <button type="button" onClick={() => set({ regenPin: true })} className="p-1 rounded-lg bg-slate-200 dark:bg-slate-700 cursor-pointer" title="رمز جديد"><RefreshCw className="w-3.5 h-3.5" /></button>
             </div>
-            <div className="text-[11px] text-slate-500">من متصفح الهاتف: افتح الرابط في الـQR (لإدخال الباركود بقارئ يدوي/لوحة المفاتيح). ولاستعمال الكاميرا: من تطبيق الأندرويد زر «للكمبيوتر» في نقطة البيع، وأدخل العنوان والرمز.</div>
+            <div className="text-[11px] text-slate-500">من متصفح الهاتف: افتح الرابط في الـQR (رابط https تعمل فيه الكاميرا). إن ظهر تنبيه «غير آمن» فاختر «متابعة» مرة واحدة، ويختفي التنبيه إذا فعّلت الشهادة المشتركة أدناه وكان الهاتف يعرف الاسم. ويمكن أيضاً استعمال زر «للكمبيوتر» في تطبيق الأندرويد.</div>
           </div>
           {qr && <img src={qr} alt="QR" className="w-32 h-32 rounded-lg border border-slate-200 bg-white" />}
         </div>
