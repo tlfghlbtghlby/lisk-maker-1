@@ -22,6 +22,7 @@ import {
   Sun,
   Moon
 } from 'lucide-react';
+import { AnnouncementsBell } from './AnnouncementsBell';
 import { SessionBadgeButton } from './SessionBadgeButton';
 import { ShiftHeaderButton } from './ShiftHeaderButton';
 import { ActiveSessionsModal } from './ActiveSessionsModal';
@@ -298,6 +299,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
             {/* Cloud User Account & Sync Status & Logout */}
             {currentUser ? (
               <div className="flex items-center gap-2 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap">
+                <AnnouncementsBell />
                 <div 
                   className={`flex items-center gap-1.5 ${isCloudConnected ? 'text-emerald-400' : 'text-amber-400'}`} 
                   title={isCloudConnected ? 'الحساب متصل سحابياً مع السيرفر والأجهزة الأخرى' : 'العمل بالذاكرة المحلية (أوفلاين) ويُزامن تلقائياً عند توفر الإنترنت'}
