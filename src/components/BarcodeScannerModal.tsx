@@ -23,6 +23,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const confirmerRef = useRef(createScanConfirmer());
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
+  const [zoomInfo, setZoomInfo] = useState<{ min: number; max: number; step: number } | null>(null);
+  const [zoomVal, setZoomVal] = useState(1);
   const scannerDivId = 'reader-barcode-viewport';
 
   const playSuccessBeep = () => {
@@ -127,6 +129,22 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           // ignore scan frame misses
         }
       );
+      // تركيز تلقائي مستمر + تقريب افتراضي خفيف (يتيح الابتعاد قليلاً عن الباركود مع بقائه واضحاً)
+      try {
+        const cc: any = html5QrCode.getRunningTrackCameraCapabilities();
+        const z = cc.zoomFeature();
+        if (z && z.isSupported()) {
+          const mn = z.min(), mx = z.max(), st = z.step() || 0.1;
+          const start = Math.min(mx, Math.max(mn, 1.5));
+          await z.apply(start);
+          setZoomInfo({ min: mn, max: mx, step: st }); setZoomVal(start);
+        } else setZoomInfo(null);
+      } catch { setZoomInfo(null); }
+      try {
+        const track: any = (document.querySelector(`#${scannerDivId} video`) as any)?.srcObject?.getVideoTracks?.()[0];
+        const caps = track?.getCapabilities?.() || {};
+        if (caps.focusMode?.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      } catch { /* */ }
       try {
         const torch = html5QrCode.getRunningTrackCameraCapabilities().torchFeature();
         setTorchSupported(!!torch.isSupported());
@@ -158,6 +176,24 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
     setIsScanning(false);
     setTorchOn(false);
+    setZoomInfo(null);
+  };
+
+  const setZoom = async (v: number) => {
+    setZoomVal(v);
+    try { await (scannerInstanceRef.current?.getRunningTrackCameraCapabilities() as any).zoomFeature().apply(v); } catch { /* */ }
+  };
+
+  // الضغط على الصورة يعيد التركيز فوراً على ما هو أمام الكاميرا
+  const refocus = async () => {
+    try {
+      const track: any = (document.querySelector(`#${scannerDivId} video`) as any)?.srcObject?.getVideoTracks?.()[0];
+      const caps = track?.getCapabilities?.() || {};
+      if (caps.focusMode?.includes('single-shot')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+        setTimeout(() => { if (caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 900);
+      }
+    } catch { /* */ }
   };
 
   const toggleTorch = async () => {
@@ -217,7 +253,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           <div className="relative w-full aspect-square max-w-[320px] bg-black rounded-xl overflow-hidden border-2 border-emerald-500/50 flex items-center justify-center">
             
             {/* Target element for Html5Qrcode */}
-            <div id={scannerDivId} className="w-full h-full overflow-hidden" />
+            <div id={scannerDivId} onClick={refocus} className="w-full h-full overflow-hidden" />
 
             {/* Scanning guide overlay */}
             <div className="absolute inset-x-[4%] top-[27%] bottom-[27%] border-2 border-dashed border-emerald-400/60 rounded-xl pointer-events-none flex flex-col items-center justify-center">
@@ -241,6 +277,11 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
           <div className="flex items-center justify-between w-full mt-2.5 px-1 text-[11px] text-slate-400">
             <span>اجعل الباركود داخل المستطيل وثبّت الهاتف قليلاً</span>
+            {zoomInfo && (
+              <label className="flex items-center gap-1.5 text-[11px]">🔍
+                <input type="range" min={zoomInfo.min} max={zoomInfo.max} step={zoomInfo.step} value={zoomVal} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" />
+              </label>
+            )}
             {torchSupported && (
               <button type="button" onClick={toggleTorch} className={`px-2 py-1 rounded-lg border text-[11px] flex items-center gap-1 cursor-pointer ${torchOn ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'border-slate-600 text-slate-300'}`}>
                 <Flashlight className="w-3.5 h-3.5" /> {torchOn ? 'إطفاء الفلاش' : 'فلاش'}
