@@ -213,7 +213,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            PendingSyncChip(session.uid, reload, summary, onSyncNow = { reload++ }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp).zIndex(5f))
+            PendingSyncChip(session, role, reload, summary, onSyncNow = { reload++ }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp).zIndex(5f))
             CompositionLocalProvider(LocalPerms provides perms, LocalRole provides role) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
@@ -501,8 +501,12 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
 
 /** شريحة «تعديلات بانتظار المزامنة»: تُعرض فقط عند وجود قوائم أو عمليات حذف محفوظة على الجهاز، وتفتح تفاصيلها. */
 @androidx.compose.runtime.Composable
-fun PendingSyncChip(uid: String, reload: Int, summary: StoreSummary?, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
+fun PendingSyncChip(session: Session, role: String, reload: Int, summary: StoreSummary?, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
+    val uid = session.uid
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(false) }
     val sales = remember(reload, summary, open) { PendingSales.all(ctx, uid) }
     val dels = remember(reload, summary, open) { PendingDeletes.all(ctx, uid) }
@@ -521,10 +525,24 @@ fun PendingSyncChip(uid: String, reload: Int, summary: StoreSummary?, onSyncNow:
                     var tot = 0.0; if (ls != null) for (k in 0 until ls.length()) { val x = ls.getJSONObject(k); tot += x.optDouble("qty") * x.optDouble("price") }
                     androidx.compose.material3.Text("• جديد — قائمة بيع (${ls?.length() ?: 0} مادة) ${if (o.optBoolean("credit")) "آجل" else "نقد"} — ${Math.round(tot - o.optDouble("discount", 0.0))} — ${localTime(o.optString("at"))}", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 }
+                result?.let { androidx.compose.material3.Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
                 for (i in 0 until dels.length()) androidx.compose.material3.Text("• محذوف — مادة «${dels.getJSONObject(i).optString("name")}»", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             }
         },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false; onSyncNow() }) { androidx.compose.material3.Text("مزامنة الآن") } },
+        confirmButton = { androidx.compose.material3.TextButton(enabled = !busy, onClick = {
+            busy = true; result = "جارٍ المزامنة…"
+            scope.launch {
+                val t0 = System.currentTimeMillis()
+                try {
+                    val (d, errs) = PendingDeletes.sync(ctx, session, role)
+                    val left = PendingDeletes.all(ctx, uid).length()
+                    val sec = (System.currentTimeMillis() - t0) / 1000
+                    result = (if (d > 0) "✓ اكتمل حذف $d مادة ($sec ثانية). " else "") + (if (left > 0 && errs.isEmpty()) "تعذّر الاتصال بالسحابة (انتهت المهلة أو انقطع الاتصال) بعد $sec ثانية — حاول مرة أخرى. " else "") + errs.joinToString("\n")
+                    if (d > 0 || left == 0) onSyncNow()
+                } catch (e: Throwable) { if (e is kotlinx.coroutines.CancellationException) throw e; result = "فشل: " + e.javaClass.simpleName + " — " + (e.message ?: "") }
+                busy = false
+            }
+        }) { androidx.compose.material3.Text(if (busy) "جارٍ…" else "مزامنة الآن") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { androidx.compose.material3.Text("إغلاق") } },
     )
 }
