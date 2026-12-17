@@ -2196,16 +2196,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.uid]);
 
   const deleteProduct = (id: string) => {
-    moveToTrash('products', products.filter(p => p.id === id), x => x.name || 'مادة');
-    products.filter(p => p.id === id).forEach(dp => logAudit('حذف مادة', `${dp.name} · مخزون ${dp.stock}`, getActorLabel()));
-    products.filter(p => p.id === id).forEach(dp => emitTelegram('productDeleted', ctx => ({ store: formatProductEvent('deleted', dp, ctx) })));
+    const gone = products.filter(p => p.id === id);
     const updated = products.filter(p => p.id !== id);
+    // تختفي المادة من الشاشة فوراً؛ الأعمال الثقيلة (سلة المحذوفات، الحفظ المحلي، السحابة، البث) تُؤجَّل لما بعد الرسم
     setProducts(updated);
-    try {
-      localStorage.setItem('cached_pos_products', JSON.stringify(updated));
-    } catch {}
-    saveStoreToCloud({ products: updated });
-    broadcastSyncEvent('PRODUCT_DELETED', { productId: id, allProducts: updated }, currentSessionId, currentUser?.uid);
+    setTimeout(() => {
+      moveToTrash('products', gone, x => x.name || 'مادة');
+      gone.forEach(dp => logAudit('حذف مادة', `${dp.name} · مخزون ${dp.stock}`, getActorLabel()));
+      gone.forEach(dp => emitTelegram('productDeleted', ctx => ({ store: formatProductEvent('deleted', dp, ctx) })));
+      try {
+        localStorage.setItem('cached_pos_products', JSON.stringify(updated));
+      } catch {}
+      saveStoreToCloud({ products: updated });
+      broadcastSyncEvent('PRODUCT_DELETED', { productId: id, allProducts: updated }, currentSessionId, currentUser?.uid);
+    }, 30);
   };
 
   const batchDeleteProducts = async (
