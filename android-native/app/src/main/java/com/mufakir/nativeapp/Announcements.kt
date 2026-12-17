@@ -112,6 +112,7 @@ fun AnnouncementsBell(modifier: Modifier = Modifier) {
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
         Announcements.ensureChannel(ctx)
+        PushService.subscribe()
         if (Build.VERSION.SDK_INT >= 33 && !Announcements.canNotify(ctx)) perm.launch(Manifest.permission.POST_NOTIFICATIONS)
         Announcements.fetch(ctx)?.let { list = it }
     }

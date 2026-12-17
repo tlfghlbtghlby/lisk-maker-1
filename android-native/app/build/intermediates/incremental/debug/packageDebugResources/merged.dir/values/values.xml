@@ -2,6 +2,12 @@
 <resources>
     <color name="ic_bg">#0B7A4B</color>
     <color name="ic_launcher_bg">#0D253D</color>
+    <string name="gcm_defaultSenderId" translatable="false">806006331460</string>
+    <string name="google_api_key" translatable="false">AIzaSyADdYYYsejdaCQJgUhpb2EvrzIi9vxSPJQ</string>
+    <string name="google_app_id" translatable="false">1:806006331460:android:6ca79ad30bb81caf5fc411</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyADdYYYsejdaCQJgUhpb2EvrzIi9vxSPJQ</string>
+    <string name="google_storage_bucket" translatable="false">almufaker.firebasestorage.app</string>
+    <string name="project_id" translatable="false">almufaker</string>
     <style name="Theme.Mufakir" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ic_bg</item>
     </style>

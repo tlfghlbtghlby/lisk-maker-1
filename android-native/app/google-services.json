@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "806006331460",
+    "project_id": "almufaker",
+    "storage_bucket": "almufaker.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:806006331460:android:6ca79ad30bb81caf5fc411",
+        "android_client_info": {
+          "package_name": "com.mufakir.nativeapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyADdYYYsejdaCQJgUhpb2EvrzIi9vxSPJQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
