@@ -4,7 +4,40 @@ import { MapPin, Phone, Send, Facebook, MessageCircle, Instagram, QrCode, Truck 
 import { APP_ICON_URL } from '../utils/assetUrl';
 import { useLocalHeaderImage } from '../utils/localImageStore';
 
+type Pos = { x: number; y: number; s: number };
+
+/** عنصر قابل للتحريك والتصغير والتكبير بالسحب (في وضع التحرير فقط)؛ خارجه يطبّق الموضع المحفوظ. */
+const Mv: React.FC<{ id: string; layout?: Record<string, Pos>; editable?: boolean; onChange?: (id: string, p: Pos) => void; className?: string; children: React.ReactNode }> = ({ id, layout, editable, onChange, className, children }) => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const l = layout?.[id];
+  const zoom = () => { const e = ref.current; return e && e.offsetWidth ? (e.getBoundingClientRect().width / e.offsetWidth) / ((l?.s) || 1) || 1 : 1; };
+  const begin = (e: React.PointerEvent, mode: 'move' | 'size') => {
+    if (!editable || !onChange) return;
+    e.preventDefault(); e.stopPropagation();
+    const z = zoom(), p0 = { x: l?.x || 0, y: l?.y || 0, s: l?.s || 1 }, sx = e.clientX, sy = e.clientY;
+    const w0 = (ref.current?.offsetWidth || 50) * p0.s;
+    const mv = (m: PointerEvent) => {
+      if (mode === 'move') onChange(id, { ...p0, x: p0.x + (m.clientX - sx) / z, y: p0.y + (m.clientY - sy) / z });
+      else onChange(id, { ...p0, s: Math.min(6, Math.max(0.2, p0.s * (w0 + (m.clientX - sx) / z) / w0)) });
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
+  const style: React.CSSProperties = {};
+  if (l) { style.transform = `translate(${l.x}px, ${l.y}px) scale(${l.s || 1})`; style.transformOrigin = 'center'; }
+  if (editable) { style.position = 'relative'; style.zIndex = 30; style.outline = '1px dashed #8b5cf6'; style.outlineOffset = '2px'; style.cursor = 'move'; style.touchAction = 'none'; }
+  return (
+    <div ref={ref} className={className} style={style} onPointerDown={editable ? (e) => begin(e, 'move') : undefined}>
+      {children}
+      {editable && <span onPointerDown={(e) => begin(e, 'size')} title="اسحب لتكبير أو تصغير هذا العنصر" style={{ position: 'absolute', left: -7, bottom: -7, width: 12, height: 12, borderRadius: 9999, background: '#7c3aed', border: '2px solid #fff', cursor: 'nwse-resize', touchAction: 'none' }} />}
+    </div>
+  );
+};
+
 interface ModernInvoiceHeaderProps {
+  /** وضع تحريك العناصر بالسحب (الإعدادات فقط) */
+  editable?: boolean;
+  onLayoutChange?: (id: string, p: Pos) => void;
   settings: StoreSettings;
   invoiceNumber?: string | number;
   isThermal?: boolean;
@@ -104,7 +137,11 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
   invoiceNumber,
   isThermal = false,
   previewImage,
+  editable,
+  onLayoutChange,
 }) => {
+  const layout = (settings.modernHeader || {}).layout;
+  const M = (id: string, children: React.ReactNode, className?: string) => <Mv id={id} layout={layout} editable={editable} onChange={onLayoutChange} className={className}>{children}</Mv>;
   const conf = settings.modernHeader || {};
   // الصورة محفوظة محليًا على هذا الجهاز فقط (لا تُرفع للسحابة). في المعاينة تُمرَّر صورة غير محفوظة بعد.
   const localHeaderImage = useLocalHeaderImage();
@@ -153,26 +190,28 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
               style={{ backgroundColor: rightBg }}
             >
               {/* White Oval Badge above the name */}
-              {badgeText && (
+              {badgeText && M('badge', (
                 <div className="inline-block bg-white text-slate-950 font-black text-[11px] sm:text-xs px-3.5 py-0.5 rounded-full shadow-xs mb-1.5 tracking-wider border border-white/60">
                   {badgeText}
                 </div>
-              )}
+              ), 'inline-block')}
 
               {/* Main Store Name in chosen Arabic Calligraphy */}
+              {M('name', (
               <h1 
                 className="text-lg sm:text-2xl lg:text-3xl font-black text-white tracking-wide leading-tight drop-shadow-sm"
                 style={{ fontFamily: fontFamily || 'Aref Ruqaa' }}
               >
                 {settings.storeName || 'المتجر التجاري'}
               </h1>
+              ))}
 
               {/* Owner / Management Subtitle */}
-              {settings.ownerName?.trim() && (
+              {settings.ownerName?.trim() && M('owner', (
                 <div className="text-[10px] sm:text-[11px] text-white/95 font-bold mt-1">
                   {settings.managerLabel || 'بإدارة'}: {settings.ownerName}
                 </div>
-              )}
+              ))}
             </div>
 
             {/* CENTER IMAGE (الصورة الوسطية بين الاسمين في نفس مستوى الشريط) */}
@@ -183,7 +222,8 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
                 alignSelf: 'stretch',
               }}
             >
-              <div className="w-14 h-14 sm:w-20 sm:h-20 bg-white rounded-2xl p-1 sm:p-1.5 shadow-md border-2 border-white flex items-center justify-center my-auto transform hover:scale-105 transition-transform duration-200">
+              {M('logo', (
+<div className="w-14 h-14 sm:w-20 sm:h-20 bg-white rounded-2xl p-1 sm:p-1.5 shadow-md border-2 border-white flex items-center justify-center my-auto transform hover:scale-105 transition-transform duration-200">
                 {conf.centerIconType === 'custom' && conf.centerIconCustomUrl ? (
                   <img
                     src={conf.centerIconCustomUrl}
@@ -197,6 +237,7 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
                   />
                 )}
               </div>
+))}
             </div>
 
             {/* LEFT SIDE (المعلومات والأنشطة الأخرى + وسما الجملة والمفرد - محاذاة للوسط) */}
@@ -205,12 +246,15 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
               style={{ backgroundColor: leftBg }}
             >
               {/* Activities and products text */}
-              <div className="text-[11px] sm:text-xs md:text-sm font-black leading-relaxed tracking-wide text-white drop-shadow-xs max-w-sm sm:max-w-md">
+              {M('activities', (
+<div className="text-[11px] sm:text-xs md:text-sm font-black leading-relaxed tracking-wide text-white drop-shadow-xs max-w-sm sm:max-w-md">
                 {activitiesText}
               </div>
+))}
 
               {/* Wholesale / Retail Badges */}
-              <div className={`flex items-center justify-center gap-1.5 mt-2 flex-wrap ${(settings as any).invoiceDesign?.showSeals === false ? 'hidden' : ''}`}>
+              {M('seals', (
+<div className={`flex items-center justify-center gap-1.5 mt-2 flex-wrap ${(settings as any).invoiceDesign?.showSeals === false ? 'hidden' : ''}`}>
                 <span className="bg-white text-slate-900 font-extrabold text-[10px] sm:text-xs px-3 py-0.5 rounded-full shadow-xs">
                   {badgeLeft}
                 </span>
@@ -219,6 +263,7 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
                   {badgeRight}
                 </span>
               </div>
+))}
             </div>
           </>
         ) : (
@@ -262,34 +307,34 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
           <div className={`flex items-start sm:items-center gap-2 sm:gap-4 flex-wrap flex-1 text-right ${
             isThermal ? 'flex-col items-center text-center w-full' : 'flex-col sm:flex-row'
           }`}>
-            {settings.address && (
+            {settings.address && M('address', (
               <div className="flex items-center gap-1.5 text-xs font-bold">
                 <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
                   <MapPin className="w-3 h-3" />
                 </span>
                 <span className="leading-tight">{settings.address}</span>
               </div>
-            )}
+            ))}
 
-            {settings.phone && (
+            {settings.phone && M('phone', (
               <div className="flex items-center gap-1.5 text-xs font-bold font-mono">
                 <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                   <Phone className="w-3 h-3" />
                 </span>
                 <span dir="ltr">{settings.phone}</span>
               </div>
-            )}
+            ))}
 
-            {conf.deliveryNote && (
+            {conf.deliveryNote && M('delivery', (
               <span className="text-[11px] font-extrabold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
                 <Truck className="w-3 h-3 text-amber-600" />
                 <span>{conf.deliveryNote}</span>
               </span>
-            )}
+            ))}
           </div>
 
           {/* Barcode Box - Elevated to Top Left as drawn by user, pure barcode with NO side text */}
-          {(conf.showBarcode ?? true) && (
+          {(conf.showBarcode ?? true) && M('qr', (
             <div className={`shrink-0 p-1 bg-white border border-slate-300 rounded-lg shadow-2xs flex items-center justify-center ${
               isThermal ? 'my-1' : ''
             }`}>
@@ -310,7 +355,7 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
                 )}
               </div>
             </div>
-          )}
+          ))}
 
         </div>
 
@@ -321,44 +366,44 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
           }`}>
             
             {/* Telegram */}
-            {(conf.showTelegram ?? true) && conf.telegramHandle && (
+            {(conf.showTelegram ?? true) && conf.telegramHandle && M('telegram', (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-xs font-bold text-slate-800 shadow-2xs">
                 <span className="w-5 h-5 rounded-md bg-[#229ED9] text-white flex items-center justify-center shrink-0 shadow-2xs">
                   <Send className="w-3 h-3 -translate-x-[1px]" />
                 </span>
                 <span className="font-mono text-[11px] sm:text-xs text-sky-900 dir-ltr">{conf.telegramHandle}</span>
               </div>
-            )}
+            ))}
 
             {/* Facebook */}
-            {(conf.showFacebook ?? true) && conf.facebookName && (
+            {(conf.showFacebook ?? true) && conf.facebookName && M('facebook', (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200/80 text-xs font-bold text-slate-800 shadow-2xs">
                 <span className="w-5 h-5 rounded-md bg-[#1877F2] text-white flex items-center justify-center shrink-0 shadow-2xs">
                   <Facebook className="w-3 h-3" />
                 </span>
                 <span className="text-[11px] sm:text-xs text-blue-900 font-bold">{conf.facebookName}</span>
               </div>
-            )}
+            ))}
 
             {/* WhatsApp */}
-            {(conf.showWhatsapp ?? true) && conf.whatsappNumber && (
+            {(conf.showWhatsapp ?? true) && conf.whatsappNumber && M('whatsapp', (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-xs font-bold text-slate-800 shadow-2xs">
                 <span className="w-5 h-5 rounded-md bg-[#25D366] text-white flex items-center justify-center shrink-0 shadow-2xs">
                   <MessageCircle className="w-3 h-3" />
                 </span>
                 <span className="font-mono text-[11px] sm:text-xs text-emerald-900 dir-ltr">{conf.whatsappNumber}</span>
               </div>
-            )}
+            ))}
 
             {/* Instagram */}
-            {(conf.showInstagram ?? true) && conf.instagramHandle && (
+            {(conf.showInstagram ?? true) && conf.instagramHandle && M('instagram', (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-pink-50 border border-pink-200/80 text-xs font-bold text-slate-800 shadow-2xs">
                 <span className="w-5 h-5 rounded-md bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] text-white flex items-center justify-center shrink-0 shadow-2xs">
                   <Instagram className="w-3 h-3" />
                 </span>
                 <span className="font-mono text-[11px] sm:text-xs text-pink-900 dir-ltr">{conf.instagramHandle}</span>
               </div>
-            )}
+            ))}
 
           </div>
         )}

@@ -758,6 +758,8 @@ export interface ModernInvoiceHeaderConfig {
   deliveryNote?: string;
   /** رأس القائمة: مخصص (ألوان ونصوص) أو صورة جاهزة مصممة من الزبون تحل محله بالكامل */
   headerMode?: 'custom' | 'image';
+  /** موضع وحجم كل عنصر في الرأس (x,y بالبكسل، s مقياس): يُضبط بالسحب في الإعدادات */
+  layout?: Record<string, { x: number; y: number; s: number }>;
   // ملاحظة: الصورة نفسها تُحفظ محليًا على الجهاز فقط (IndexedDB) ولا تدخل في الإعدادات
 }
 

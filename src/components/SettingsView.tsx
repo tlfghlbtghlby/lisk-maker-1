@@ -430,6 +430,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [invoiceTemplate, setInvoiceTemplate] = useState<InvoiceTemplateType>(settings.invoiceTemplate === 'classic' ? 'classic' : 'modern');
   const [cashierHeaderStyle, setCashierHeaderStyle] = useState<'cashier' | 'classic' | 'modern'>(settings.cashierHeaderStyle === 'classic' || settings.cashierHeaderStyle === 'modern' ? settings.cashierHeaderStyle : 'cashier');
   const [thermalCashier, setThermalCashier] = useState<boolean>(settings.thermalCashierSheet === true || (settings.invoiceTemplate as any) === 'cashier');
+  const [modernLayout, setModernLayout] = useState<Record<string, { x: number; y: number; s: number }>>(settings.modernHeader?.layout ?? {});
+  const [modernEditLayout, setModernEditLayout] = useState(false);
   const [modernBadgeText, setModernBadgeText] = useState(settings.modernHeader?.badgeText ?? 'قرطاسية');
   const [modernFontFamily, setModernFontFamily] = useState(settings.modernHeader?.fontFamily ?? 'Aref Ruqaa');
   const [modernRightColor, setModernRightColor] = useState(settings.modernHeader?.rightBannerColor ?? '#1e40af');
@@ -631,6 +633,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       instagramHandle: modernInstagramHandle.trim(),
       deliveryNote: modernDeliveryNote.trim(),
       headerMode: modernHeaderMode,
+      layout: modernLayout,
     };
     // صورة الرأس تُحفظ على هذا الجهاز فقط ولا تدخل في إعدادات السحابة
     if (modernHeaderImageUrl !== savedHeaderImage) {
@@ -1895,6 +1898,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                     <Eye className="w-4 h-4 text-emerald-400" />
                     <span className="text-xs font-black text-emerald-300">معاينة حية ومباشرة لشكل ترويسة الفاتورة</span>
                   </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => setModernEditLayout(v => !v)} className={`text-[11px] font-black px-3 py-1 rounded-lg ${modernEditLayout ? 'bg-violet-600 text-white' : 'bg-slate-700 text-slate-100'}`}>
+                      {modernEditLayout ? '✓ إنهاء التحريك' : '✋ تحريك العناصر بالسحب'}
+                    </button>
+                    {Object.keys(modernLayout).length > 0 && (
+                      <button type="button" onClick={() => setModernLayout({})} className="text-[11px] font-black px-3 py-1 rounded-lg bg-slate-700 text-slate-100">↺ إعادة الوضع الأصلي</button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="bg-white text-slate-900 rounded-xl p-3 overflow-hidden shadow-inner border border-slate-700">
@@ -1927,8 +1938,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                         instagramHandle: modernInstagramHandle,
                         deliveryNote: modernDeliveryNote,
                         headerMode: modernHeaderMode,
+                        layout: modernLayout,
                       }
                     }}
+                    editable={modernEditLayout}
+                    onLayoutChange={(id, p) => setModernLayout(prev => ({ ...prev, [id]: p }))}
                     invoiceNumber="1042"
                     isThermal={false}
                     previewImage={modernHeaderImageUrl}
