@@ -215,3 +215,45 @@ fun ReleaseCard(key: String) {
         }) { Text("نشر الإصدار") }
     }
 }
+
+/** إرسال إشعار لكل العملاء (يظهر في جرس البرنامج). */
+@Composable
+fun AnnounceCard(key: String) {
+    val r = rememberRunner()
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var delId by remember { mutableStateOf("") }
+    val reload: suspend () -> Unit = { items = Api.call(key, "list", "announce-admin").optJSONArray("items")?.list() ?: emptyList() }
+    LaunchedEffect(Unit) { r.go { reload(); null } }
+    ToolCard("إشعارات للعملاء") {
+        OutlinedTextField(title, { title = it.take(80) }, label = { Text("عنوان الإشعار") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(body, { body = it.take(600) }, label = { Text("النص (اختياري)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        RunnerMsg(r)
+        Button(enabled = !r.busy && title.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+            r.go {
+                Api.call(key, "send", "announce-admin") { put("title", title.trim()); put("body", body.trim()) }
+                title = ""; body = ""; reload()
+                "أُرسل الإشعار لكل العملاء ✅"
+            }
+        }) { Text("إرسال لكل العملاء") }
+        items.forEach { it0 ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(it0.s("title"), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 13.sp)
+                    Text(agoText(it0.s("at")), fontSize = 11.sp)
+                }
+                TextButton(onClick = { delId = it0.s("id") }) { Text("حذف") }
+            }
+        }
+    }
+    if (delId.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { delId = "" },
+            title = { Text("حذف الإشعار؟") },
+            text = { Text("سيختفي من جرس كل العملاء ولا يمكن التراجع.") },
+            confirmButton = { TextButton(onClick = { val id = delId; delId = ""; r.go { Api.call(key, "delete", "announce-admin") { put("id", id) }; reload(); "حُذف" } }) { Text("حذف") } },
+            dismissButton = { TextButton(onClick = { delId = "" }) { Text("إلغاء") } },
+        )
+    }
+}

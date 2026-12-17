@@ -53,6 +53,7 @@ fun ToolsScreen(key: String, onBack: () -> Unit) {
         ArchiveApprovalsCard(key)
         AiLimitsCard(key)
         ReleaseCard(key)
+        AnnounceCard(key)
     }
 }
 
