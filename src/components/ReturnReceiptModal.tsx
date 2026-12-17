@@ -1,4 +1,6 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { getPaper } from '../utils/printPaper';
 import { fmtDateTime } from '../utils/dateFmt';
 import { useApp } from '../context/AppContext';
 
@@ -18,16 +20,19 @@ export interface ReturnReceiptData {
 export default function ReturnReceiptModal({ data, onClose, autoPrint }: { data: ReturnReceiptData; onClose: () => void; autoPrint?: boolean }) {
   const { settings } = useApp() as any;
   useEffect(() => { if (!autoPrint) return; const t = setTimeout(() => { try { window.print(); } catch { /* ignore */ } }, 350); return () => clearTimeout(t); }, [autoPrint]);
+  const paper = getPaper(settings);
   const cur = settings?.currency || 'د.ع';
   const n = (v: number) => `${Math.round(v || 0).toLocaleString()} ${cur}`;
   const hasDebt = data.prevDebt !== undefined && data.currentDebt !== undefined;
-  return (
+  // خارج <main> وإلا تخرج الورقة فارغة؛ والمقاس حسب الطابعة (A4/A5/حراري)
+  return createPortal(
     <div className="print-modal-overlay fixed inset-0 z-[80] bg-black/70 flex items-center justify-center p-2 sm:p-4" dir="rtl" data-testid="return-receipt">
+      <style>{`@media print{${paper.page}body>#root{display:none !important}${paper.thermal ? '.printable-invoice-page{width:100% !important;font-size:11px !important;padding:0 !important;word-break:break-word}.printable-invoice-page table{font-size:10px !important}' : ''}}`}</style>
       <div className="print-modal-card bg-white rounded-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
         <div className="p-3 border-b bg-slate-50 flex items-center justify-between gap-2 no-print">
           <b className="text-sm">وصل استرجاع</b>
           <div className="flex gap-2">
-            <button data-testid="return-receipt-print" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">🖨️ طباعة</button>
+            <button data-testid="return-receipt-print" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">🖨️ طباعة ({paper.label})</button>
             <button data-testid="return-receipt-close" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-slate-200 text-xs font-bold">إغلاق</button>
           </div>
         </div>
@@ -71,6 +76,7 @@ export default function ReturnReceiptModal({ data, onClose, autoPrint }: { data:
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
