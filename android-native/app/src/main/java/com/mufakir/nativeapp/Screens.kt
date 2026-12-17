@@ -1,5 +1,6 @@
 package com.mufakir.nativeapp
 
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -212,6 +213,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
+            PendingSyncChip(session.uid, reload, summary, onSyncNow = { reload++ }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp).zIndex(5f))
             CompositionLocalProvider(LocalPerms provides perms, LocalRole provides role) {
             when (tab) {
                 0 -> HomeScreen(session, summary, loading, loadErr, onRefresh = { reload++ }, onGo = { if (it == 5) { tab = 4; sub = "reports" } else tab = it })
@@ -494,4 +496,35 @@ private fun MoreScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onLogout: (
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+
+/** شريحة «تعديلات بانتظار المزامنة»: تُعرض فقط عند وجود قوائم أو عمليات حذف محفوظة على الجهاز، وتفتح تفاصيلها. */
+@androidx.compose.runtime.Composable
+fun PendingSyncChip(uid: String, reload: Int, summary: StoreSummary?, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val sales = remember(reload, summary, open) { PendingSales.all(ctx, uid) }
+    val dels = remember(reload, summary, open) { PendingDeletes.all(ctx, uid) }
+    val n = sales.length() + dels.length()
+    if (n == 0) return
+    androidx.compose.material3.AssistChip(onClick = { open = true }, modifier = modifier,
+        label = { androidx.compose.material3.Text("⏳ $n بانتظار المزامنة", fontSize = 12.sp) })
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        title = { androidx.compose.material3.Text("التعديلات بانتظار المزامنة ($n)") },
+        text = {
+            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                androidx.compose.material3.Text("محفوظة على جهازك وستُرسل تلقائياً عند توفر الإنترنت.", fontSize = 12.sp)
+                for (i in 0 until sales.length()) {
+                    val o = sales.getJSONObject(i); val ls = o.optJSONArray("lines")
+                    var tot = 0.0; if (ls != null) for (k in 0 until ls.length()) { val x = ls.getJSONObject(k); tot += x.optDouble("qty") * x.optDouble("price") }
+                    androidx.compose.material3.Text("• جديد — قائمة بيع (${ls?.length() ?: 0} مادة) ${if (o.optBoolean("credit")) "آجل" else "نقد"} — ${Math.round(tot - o.optDouble("discount", 0.0))} — ${localTime(o.optString("at"))}", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+                for (i in 0 until dels.length()) androidx.compose.material3.Text("• محذوف — مادة «${dels.getJSONObject(i).optString("name")}»", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false; onSyncNow() }) { androidx.compose.material3.Text("مزامنة الآن") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { androidx.compose.material3.Text("إغلاق") } },
+    )
 }
