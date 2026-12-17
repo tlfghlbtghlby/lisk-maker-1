@@ -103,11 +103,11 @@ input{width:100%;padding:14px;font-size:20px;border-radius:10px;border:2px solid
 button{padding:12px 14px;border:0;border-radius:10px;font-size:15px;font-weight:700;background:#10b981;color:#04130d;width:100%;margin-top:8px}
 button.alt{background:#334155;color:#e2e8f0}#st{min-height:22px;font-size:14px;margin-top:8px;text-align:center}
 .ok{color:#34d399}.no{color:#fbbf24}.er{color:#f87171}ul{list-style:none;margin:0;padding:0;font-size:13px}li{padding:6px 0;border-bottom:1px solid #334155;display:flex;justify-content:space-between;gap:8px}
-video{width:100%;border-radius:10px;background:#000;max-height:260px;display:none}
+video{width:100%;border-radius:10px;background:#000;max-height:320px;display:none}
 </style></head><body>
 <h1>📲 إرسال الباركود إلى الكمبيوتر</h1>
 <div class="card" id="pinbox"><label>رمز PIN المعروض في إعدادات البرنامج</label><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button id="savepin">حفظ</button></div>
-<div class="card"><video id="v" playsinline muted></video>
+<div class="card"><video id="v" playsinline muted></video><input type="range" id="zr" style="display:none;width:100%;margin-top:8px;padding:0;border:0"><button class="alt" id="tb" style="display:none">🔦 إضاءة</button>
 <input id="code" inputmode="text" placeholder="امسح أو اكتب الباركود ثم Enter" autofocus>
 <button id="send">إرسال</button><button class="alt" id="cam">فتح الكاميرا</button><div id="st"></div></div>
 <div class="card"><ul id="log"></ul></div>
@@ -136,8 +136,17 @@ $('send').onclick=function(){send($('code').value);$('code').value='';$('code').
 $('code').addEventListener('keydown',function(e){if(e.key==='Enter'){send($('code').value);$('code').value=''}});
 $('cam').onclick=async function(){
  if(!('BarcodeDetector' in window)||!navigator.mediaDevices){say('no','الكاميرا غير متاحة في هذا المتصفح عبر http. استخدم تطبيق الأندرويد أو ماسحاً يدوياً/لوحة المفاتيح');return}
- try{var s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});var v=$('v');v.srcObject=s;v.style.display='block';await v.play();
- var d=new BarcodeDetector();(function loop(){d.detect(v).then(function(r){if(r[0])send(r[0].rawValue)}).catch(function(){});setTimeout(loop,250)})()}
+ try{var s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},advanced:[{focusMode:'continuous'}]}});var v=$('v');v.srcObject=s;v.style.display='block';await v.play();
+ var tr=s.getVideoTracks()[0],cp=(tr.getCapabilities&&tr.getCapabilities())||{};
+ // تركيز تلقائي مستمر على أقرب شيء، فلا «يغوش» ثم يلتقط
+ if(cp.focusMode&&cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});
+ // تقريب (زووم) للابتعاد قليلاً عن الباركود مع بقائه واضحاً
+ if(cp.zoom){var z=$('zr');z.min=cp.zoom.min;z.max=cp.zoom.max;z.step=cp.zoom.step||0.1;z.value=Math.min(cp.zoom.max,Math.max(cp.zoom.min,1.5));z.style.display='block';
+  tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){});z.oninput=function(){tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){})}}
+ // اضغط على الصورة لإعادة التركيز فوراً
+ v.onclick=function(){if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(function(){setTimeout(function(){if(cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){})},900)}).catch(function(){})};
+ if(cp.torch){var tb=$('tb');tb.style.display='block';var on=false;tb.onclick=function(){on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(function(){});tb.textContent=on?'🔦 إطفاء الإضاءة':'🔦 إضاءة'}}
+ var d=new BarcodeDetector();(function loop(){d.detect(v).then(function(r){if(r[0])send(r[0].rawValue)}).catch(function(){});setTimeout(loop,150)})()}
  catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
 </script></body></html>`;
 
