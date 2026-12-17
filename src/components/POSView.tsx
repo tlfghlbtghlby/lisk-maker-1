@@ -121,7 +121,9 @@ const ListEntryCell: React.FC<{
   formatMoney: (n: number) => string;
   onPick: (p: Product) => void;
   onEmptyEnter?: () => void;
-}> = ({ products, priceOf, priceLabel, formatMoney, onPick, onEmptyEnter }) => {
+  /** رمز/باركود مطابق تماماً: يُعامل كمسح (مادة تُضاف +1) ويبقى التركيز هنا، لا في الكمية */
+  onScanCode?: (code: string) => void;
+}> = ({ products, priceOf, priceLabel, formatMoney, onPick, onEmptyEnter, onScanCode }) => {
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
   const [open, setOpen] = useState(false);
@@ -164,7 +166,7 @@ const ListEntryCell: React.FC<{
           e.stopPropagation();
           if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(list.length - 1, h + 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
-          else if (e.key === 'Enter') { e.preventDefault(); if (list[hi]) pick(list[hi]); else if (!q.trim()) onEmptyEnter?.(); }
+          else if (e.key === 'Enter') { e.preventDefault(); const qt = q.trim(); if (onScanCode && qt && list.length > 0 && list.every((x) => String(x.code || '').toLowerCase() === qt.toLowerCase() || (x.extraCodes || []).some((c) => String(c).toLowerCase() === qt.toLowerCase()))) { onScanCode(qt); setQ(''); setHi(0); setOpen(false); } else if (list[hi]) pick(list[hi]); else if (!q.trim()) onEmptyEnter?.(); }
           else if (e.key === 'Escape') { setQ(''); setOpen(false); }
         }}
         className="w-full bg-transparent border-0 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-500 focus:bg-white px-1.5 py-1 text-[12px] font-bold text-slate-900"
@@ -253,6 +255,24 @@ const ClassicCell: React.FC<{
   invalid?: boolean;
 }> = ({ value, cellId, onCommit, onKeyDown, step = '1', readOnly, invalid }) => {
   const [txt, setTxt] = useState<string | null>(null);
+  // ماسح الباركود قد يكتب أرقامه داخل هذه الخلية (التركيز بقي عليها بعد المسح الأول): لا تصير كمية بل مادة تُضاف
+  const burst = useRef<{ buf: string; last: number; prev: number }>({ buf: '', last: 0, prev: value });
+  const onScanKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const b = burst.current, now = Date.now();
+    if (e.key.length === 1 && /[0-9a-zA-Z\-]/.test(e.key)) {
+      if (!b.buf || now - b.last > 60) { b.buf = ''; b.prev = value; }
+      const fast = b.buf.length > 0 && now - b.last < 40;
+      b.buf += e.key; b.last = now;
+      if (fast) { e.preventDefault(); return; } // سرعة ماسح لا يد بشرية: لا تدخل الأرقام الخلية
+    } else if (e.key === 'Enter' && b.buf.length >= 4 && now - b.last < 150) {
+      const code = b.buf; b.buf = '';
+      e.preventDefault(); e.stopPropagation();
+      onCommit(b.prev); setTxt(null);
+      setTimeout(() => window.dispatchEvent(new CustomEvent('pos-cell-scan', { detail: code })), 60); // بعد أن تستقر الكمية المُستعادة
+      return;
+    } else if (e.key !== 'Shift') { b.buf = ''; }
+    onKeyDown(e);
+  };
   return (
     <input
       data-cell={cellId}
@@ -270,7 +290,7 @@ const ClassicCell: React.FC<{
         onCommit(isFinite(n) && n >= 0 ? n : 0);
       }}
       onBlur={() => setTxt(null)}
-      onKeyDown={onKeyDown}
+      onKeyDown={onScanKey}
       className={`w-full min-w-[40px] text-center font-mono font-bold bg-transparent border-0 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-500 focus:bg-emerald-50 py-0.5 ${invalid ? 'bg-rose-50 text-rose-700' : ''}`}
     />
   );
@@ -1358,6 +1378,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     return () => registerPosScanHandler(null);
   }, []);
 
+  // باركود مسحه الماسح وقد وقع داخل خلية رقمية: يُعامل كمادة تُضاف ثم يعود التركيز لخانة المادة
+  useEffect(() => {
+    const h = (ev: Event) => { handleBarcodeScannedRef.current(String((ev as CustomEvent).detail || '')); setTimeout(() => (document.querySelector('[data-list-entry]') as HTMLInputElement | null)?.focus(), 0); };
+    window.addEventListener('pos-cell-scan', h);
+    return () => window.removeEventListener('pos-cell-scan', h);
+  }, []);
+
   const handleSaveInvoiceRef = useRef<(andPrint: boolean) => void>(() => {});
   const quickCashSaleRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -2305,6 +2332,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                           priceLabel={globalPriceType === 'wholesale' ? 'جملة' : globalPriceType === 'superWholesale' ? 'جملة الجملة' : globalPriceType === 'special' ? 'خاص' : 'مفرد'}
                           formatMoney={formatMoney}
                           onPick={(pr) => classicAddAndFocus(pr, true)}
+                          onScanCode={(c) => { handleBarcodeScanned(c); focusListEntry(); }}
                           onEmptyEnter={() => { if (settings.quickCreditButton === true && !kbMode) runQuickKeyRef.current('enter'); }}
                         />
                       </td>
