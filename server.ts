@@ -14,7 +14,7 @@ const PORT = portFromArg || (process.env.PORT ? Number(process.env.PORT) : 3000)
 
 const hostArgIndex = process.argv.indexOf('--host');
 const hostFromArg = hostArgIndex !== -1 && process.argv[hostArgIndex + 1] ? process.argv[hostArgIndex + 1] : null;
-const HOST = hostFromArg || process.env.HOST || '0.0.0.0';
+const HOST = hostFromArg || process.env.HOST || '127.0.0.1'; // محلي افتراضيًا؛ للشبكة مرّر --host 0.0.0.0
 
 process.on('uncaughtException', (err) => {
   console.error('Uncaught Exception:', err);

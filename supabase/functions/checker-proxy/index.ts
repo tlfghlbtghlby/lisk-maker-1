@@ -142,7 +142,7 @@ Deno.serve(async (req) => {
       const lk = String(body?.lk || '').slice(0, 40);
       let granted = '';
       if (lv && SK && same(lk, await levelMac(bare, lv))) granted = lv;
-      const legacy = LEGACY_LEVELS || !SK; // بلا سر التشفير لا يمكن فرض الرموز
+      const legacy = LEGACY_LEVELS; // بلا سر التشفير لا تُمنح أسعار الجملة (الفشل مغلق)
       const levelDenied = !!lv && !granted && !legacy;
       const keys = [...PRODUCT_KEYS];
       if (legacy || granted) keys.push('wholesalePrice');

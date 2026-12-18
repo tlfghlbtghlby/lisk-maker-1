@@ -28,7 +28,8 @@ async function ck(): Promise<CryptoKey> {
   return _ck;
 }
 async function enc(v: string): Promise<string> {
-  if (!SK || !v || v.startsWith('enc:v1:')) return v;
+  if (!v || v.startsWith('enc:v1:')) return v;
+  if (!SK) throw new Error('missing_secrets_key'); // لا نحفظ سرًّا نصًّا عاديًا
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await ck(), new TextEncoder().encode(v)));
   return 'enc:v1:' + b64e(iv) + '.' + b64e(ct);
