@@ -90,12 +90,10 @@ export default function ReservationsPanel({ owner, inline }: { owner: string; in
     } catch { say('تعذّر تسجيل قائمة البيع للحجز'); return {}; }
   };
 
-  // بيع حاضر مباشر: نقدي، أخذه الزبون بيده، بلا مندوب ولا أسئلة، ولا ينتقل لنقطة البيع
+  // الحجز نُسخ لنقطة البيع وبِيع من هناك: هنا تتغير الحالة فقط إلى «تم التجهيز» (بلا قائمة جديدة ولا خصم مخزون)
   const quickReady = async (r: Reservation) => {
-    let by = ''; try { by = localStorage.getItem('rsv_preparer') || ''; } catch {}
-    const f: any = { saleType: 'cash', preparedBy: by, delivery: { method: 'hand' } };
     const ok = await setStatus(r, ['accepted'], 'ready');
-    if (ok) await setMeta(r, { ...f, readyAt: new Date().toISOString(), ...makeSale(r, f) });
+    if (ok) await setMeta(r, { readyAt: new Date().toISOString() });
   };
 
   const toPOS = async (r: Reservation) => {
@@ -139,7 +137,7 @@ export default function ReservationsPanel({ owner, inline }: { owner: string; in
           {r.status === 'accepted' && <>
             <button onClick={() => setPreview({ r })} className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold">👁️ معاينة</button>
             <button data-testid="res-cashier" disabled={busy === r.id} onClick={() => toPOS(r)} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold">📋 نسخ إلى نقطة البيع</button>
-            <button data-testid="res-ready-pos" disabled={busy === r.id} title="يُسجَّل كبيع حاضر نقدي أخذه الزبون بيده، بدون أسئلة" onClick={() => { if (confirm('تسجيل الحجز كبيع حاضر (نقدي، أخذه الزبون بيده) بدون أسئلة؟')) void quickReady(r); }} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold">تم التجهيز لنقطة البيع</button>
+            {mt.inPos && <button data-testid="res-ready-pos" disabled={busy === r.id} title="الحجز بِيع من نقطة البيع: تغيير الحالة فقط" onClick={() => void quickReady(r)} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold">تم التجهيز لنقطة البيع</button>}
             <button data-testid="res-ready" disabled={busy === r.id} onClick={() => setPrepR(r)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">تم التجهيز</button>
             <button disabled={busy === r.id} onClick={() => { if (confirm('إلغاء الحجز؟' + (mt.inPos ? '' : ' وإرجاع المواد للمخزن'))) void setStatus(r, ['accepted'], 'cancelled').then(ok => { if (ok && !mt.inPos) deduct(r, 1, 'إلغاء حجز'); }); }} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold">إلغاء</button></>}
           {r.status === 'ready' && <button onClick={() => setPreview({ r })} className="px-3 py-1.5 rounded-lg bg-white border text-xs font-bold">👁️ معاينة / طباعة</button>}
