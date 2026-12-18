@@ -67,7 +67,7 @@ export default function ProductMovementModal({ product, onClose }: Props) {
           qty: netPieces,
           label: `${isGift ? 'هدية' : 'بيع'} - قائمة ${inv.invoiceNumber ?? ''}`.trim(),
           cost: typeof it.costPrice === 'number' ? it.costPrice : undefined,
-          sale: isGift ? 0 : (typeof it.unitPrice === 'number' ? it.unitPrice : undefined),
+          sale: isGift ? 0 : (typeof it.unitPrice === 'number' ? (it.discount && q > 0 ? Math.round((it.unitPrice * q - it.discount) / q) : it.unitPrice) : undefined), // السعر الفعلي في القائمة بعد أي خصم (مئوي أو كمية أو مبلغ)
           unitLabel: it.unitType === 'carton' ? (it.packLabel || 'كرتون') : undefined,
         });
       });
