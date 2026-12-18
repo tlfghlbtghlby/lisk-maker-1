@@ -125,17 +125,25 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
   const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر بلا مرور بسحابة POS
   const tgSrc = lan ? null : (cSrc || tgImgUrl(item.id)); // الصورة لا تُنزَّل إلا بزر ⬇ (توفيراً لحد النقل)، وبعد أول تنزيل يحفظها المتصفح
-  const [dl, setDl] = useState<boolean>(imgAuto || tgLoaded.has(item.id));
-  const [src, setSrc] = useState<string | null>(lan && item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : (tgSrc && (imgAuto || tgLoaded.has(item.id)) ? tgSrc : null));
+  // الصورة لا تُطلب إلا عندما تقترب البطاقة من الشاشة (قبلها بنحو شاشة واحدة) فتكون جاهزة حين يصل لها الزبون
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState<boolean>(false);
+  useEffect(() => {
+    const el = boxRef.current; if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    const io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '700px 0px' });
+    io.observe(el); return () => io.disconnect();
+  }, []);
+  const [srcErr, setSrcErr] = useState(false);
+  const [apxSrc, setApxSrc] = useState<string | null>(null);
+  const direct = lan ? (item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : null) : tgSrc;
+  const src = near && !srcErr ? (direct || apxSrc) : null;
   const approx = !lan && !!src && !tgSrc;
-  useEffect(() => { if (lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setSrc(u); }); return () => { dead = true; }; }, [item.name, item.barcode, lan, tgSrc, cSrc]);
+  useEffect(() => { if (!near || lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
     <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
-      <div className="relative aspect-square bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
-        {src ? <img src={src} loading="lazy" alt="" className="w-full h-full object-cover" onError={() => setSrc(null)} /> : <span className="text-2xl opacity-30">🛒</span>}
-        {tgSrc && !dl && (
-          <button type="button" data-testid="tile-download" title="تنزيل الصورة" onClick={(e) => { e.stopPropagation(); tgLoaded.add(item.id); setDl(true); setSrc(tgSrc); }} className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-sky-600/90 text-white text-xs leading-6 shadow">⬇</button>
-        )}
+      <div ref={boxRef} className="relative aspect-square w-full overflow-hidden bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
+        {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" onError={() => setSrcErr(true)} /> : <span className="text-2xl opacity-30">🛒</span>}
         {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5">⤢</button>}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
         <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
