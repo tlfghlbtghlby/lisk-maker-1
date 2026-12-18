@@ -105,6 +105,9 @@ export interface StockLogEntry {
   costPrice?: number;
   /** سعر التكلفة السابق إذا تغيّر في هذه الحركة */
   prevCostPrice?: number;
+  /** سعر البيع (مفرد) الجديد وسابقه، عند تغيير السعر بدون تغيير كمية */
+  salePrice?: number;
+  prevSalePrice?: number;
   /** تاريخ الإنتاج وانتهاء الصلاحية للكمية المضافة في هذه الحركة */
   productionDate?: string;
   expiryDate?: string;
