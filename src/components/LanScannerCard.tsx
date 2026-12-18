@@ -19,6 +19,8 @@ export const LanScannerCard: React.FC = () => {
   const [tokenInput, setTokenInput] = useState('');
   const [issuing, setIssuing] = useState(false);
   const [issueMsg, setIssueMsg] = useState('');
+  const [rt, setRt] = useState<{ ip: string; mac: string; gateway: string } | null>(null);
+  useEffect(() => { api?.lanRouterInfo?.().then((r: any) => r && setRt(r)).catch(() => {}); }, []);
   useEffect(() => {
     let stop = false;
     const load = () => api?.lanDomainGet?.().then((d: Dom | null) => { if (!stop && d) { setDom(d); setDomInput((v) => v || d.domain.split('.')[0] || ''); } }).catch(() => {});
@@ -124,6 +126,31 @@ export const LanScannerCard: React.FC = () => {
               <li>أدخلهما أدناه واضغط «إصدار الشهادة» (يحتاج إنترنت لحظات). بعدها يجدد البرنامج الشهادة تلقائيًا كلما توفر إنترنت.</li>
               <li>للعمل بدون إنترنت: فعّل «خادم DNS»، ثم في الراوتر ← DHCP اجعل <b>Primary DNS = {first || 'عنوان هذا الكمبيوتر'}</b> (واحجز عنوان الكمبيوتر ثابتًا).</li>
             </ol>
+            <details className="rounded-lg border border-slate-200 dark:border-slate-700 p-2" data-testid="router-setup">
+              <summary className="font-bold cursor-pointer">تجهيز الراوتر (خطوات جاهزة للنسخ)</summary>
+              <div className="mt-2 space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1" dir="ltr">
+                  {([['عنوان الراوتر (افتحه في المتصفح)', rt?.gateway], ['عنوان الكمبيوتر (IP)', rt?.ip], ['عنوان الماك (MAC)', rt?.mac], ['DNS الأول', rt?.ip], ['DNS الثاني', '8.8.8.8']] as [string, string | undefined][]).map(([k, v]) => (
+                    <button key={k} type="button" onClick={() => { if (v) { navigator.clipboard?.writeText(v); setCopied(k); setTimeout(() => setCopied(''), 1500); } }} className="flex justify-between gap-2 p-1.5 rounded border border-slate-200 dark:border-slate-700 cursor-pointer text-left">
+                      <span className="text-slate-500" dir="rtl">{k}</span><b>{copied === k ? 'تم النسخ' : (v || '—')}</b>
+                    </button>
+                  ))}
+                </div>
+                <div>ادخل إلى صفحة الراوتر بالعنوان أعلاه (اسم المستخدم وكلمة السر مكتوبان غالبًا على ملصق خلف الراوتر)، ثم:</div>
+                <ol className="list-decimal pr-5 space-y-1">
+                  <li><b>تثبيت عنوان الكمبيوتر:</b> افتح DHCP ← «حجز عنوان / Address Reservation / Static DHCP» وأضف الماك والـIP أعلاه.</li>
+                  <li><b>تغيير DNS:</b> في إعدادات DHCP اجعل DNS الأول = IP الكمبيوتر، والثاني = <b>8.8.8.8</b> (إن كان الثاني 0.0.0.0).</li>
+                  <li>احفظ، ثم أعد تشغيل واي فاي الهواتف أو افصلها وأعد اتصالها.</li>
+                </ol>
+                <div className="space-y-0.5">
+                  <div><b>Huawei:</b> Advanced / LAN Settings ← DHCP Server (أو LAN Address) ← Static IP Configuration لحجز الماك، وDNS من نفس صفحة DHCP.</div>
+                  <div><b>TP-Link:</b> DHCP ← Address Reservation ← Add New. وDNS من DHCP ← DHCP Settings (Primary / Secondary DNS).</div>
+                  <div><b>Tenda:</b> Advanced / LAN Settings ← DHCP Server (DNS 1 وDNS 2)، والحجز من DHCP Reservation أو Static IP Assignment.</div>
+                  <div><b>ZTE وغيرها:</b> ابحث عن LAN ← DHCP، فالأسماء متقاربة.</div>
+                </div>
+                <div className="text-rose-600">للرجوع كما كان: ارجع إلى DNS الأول والثاني القديمين (غالبًا فارغان أو 0.0.0.0) واحذف سطر الحجز. إن أُطفئ الكمبيوتر تنتقل الأجهزة إلى 8.8.8.8 ويبقى الإنترنت يعمل، لكن اسم المتجر المحلي لا يعمل حتى يعود الكمبيوتر.</div>
+              </div>
+            </details>
             <div className="flex flex-wrap gap-2 items-center">
               <input data-testid="dom-name" dir="ltr" value={domInput} onChange={(e) => setDomInput(e.target.value)} placeholder="myshop" className="w-28 p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-center" />
               <span dir="ltr" className="text-slate-500">.duckdns.org</span>

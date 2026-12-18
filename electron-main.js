@@ -611,6 +611,31 @@ ipcMain.handle('lan-scanner-get', () => {
   const ips = getLanIps();
   return { ...st, port: LOCAL_PORT, httpsPort: LOCAL_PORT + 1, ips };
 });
+// معلومات تجهيز الراوتر: عنوان الكمبيوتر + الماك + عنوان الراوتر (للعرض والنسخ فقط، لا يغيّر شيئاً)
+ipcMain.handle('lan-router-info', async () => {
+  try {
+    const ips = getLanIps();
+    const ip = (ips[0] && (ips[0].ip || ips[0])) || '';
+    let mac = '', gateway = '';
+    const ifs = os.networkInterfaces();
+    for (const name of Object.keys(ifs)) for (const i of ifs[name] || []) if (i.family === 'IPv4' && i.address === ip) mac = String(i.mac || '').toUpperCase().replace(/:/g, '-');
+    if (process.platform === 'win32' && ip) {
+      try {
+        const { execFile } = await import('child_process');
+        const out = await new Promise((res) => execFile('ipconfig', [], { timeout: 4000, windowsHide: true }, (e, so) => res(String(so || ''))));
+        const blocks = out.split(/\r?\n\r?\n/);
+        for (let k = 0; k < blocks.length; k++) {
+          if (blocks[k].includes(ip)) {
+            const m = (blocks[k] + '\n' + (blocks[k + 1] || '')).match(/(?:Default Gateway|البوابة الافتراضية)[^\d]*(\d+\.\d+\.\d+\.\d+)/i);
+            if (m) { gateway = m[1]; break; }
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (!gateway && ip) gateway = ip.split('.').slice(0, 3).join('.') + '.1';
+    return { ip, mac, gateway };
+  } catch { return { ip: '', mac: '', gateway: '' }; }
+});
 ipcMain.handle('lan-domain-get', () => (domainMgr ? { ...domainMgr.state(), host: domainMgr.host() } : null));
 ipcMain.handle('lan-domain-set', (event, o) => { if (domainMgr) domainMgr.set(o || {}); return domainMgr ? { ...domainMgr.state(), host: domainMgr.host() } : null; });
 ipcMain.handle('lan-domain-install-shared', (event, o) => (domainMgr ? domainMgr.installShared(o || {}) : { ok: false, error: 'غير جاهز' }));
