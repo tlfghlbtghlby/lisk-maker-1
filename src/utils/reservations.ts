@@ -71,7 +71,7 @@ export function useReservations(): S {
 export function reservedByProduct(list: Reservation[]) {
   const m = new Map<string, { name: string; accepted: number; pending: number }>();
   for (const r of list) {
-    const k = (r.status === 'accepted' || r.status === 'ready') && !r.meta?.inPos && !r.meta?.invoiceId ? 'accepted' : r.status === 'new' ? 'pending' : null; if (!k) continue;
+    const k = r.status === 'accepted' && !r.meta?.inPos && !r.meta?.invoiceId ? 'accepted' : r.status === 'new' ? 'pending' : null; if (!k) continue;
     for (const it of r.items || []) { const x = m.get(it.id) || { name: it.name, accepted: 0, pending: 0 }; x[k] += Number(it.qty) || 0; m.set(it.id, x); }
   }
   return m;
