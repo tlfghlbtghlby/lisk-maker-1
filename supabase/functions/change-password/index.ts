@@ -48,9 +48,10 @@ Deno.serve(async (req) => {
   if (newPw.length > 200) return json({ error: 'bad_input', message: 'كلمة المرور طويلة جداً.' }, 400);
 
   try {
-    const { data: att } = await sb.from('password_attempts').select('fails,locked_until').eq('uid', uid).maybeSingle();
-    if (att?.locked_until && Date.parse(att.locked_until) > Date.now()) {
-      const m = Math.ceil((Date.parse(att.locked_until) - Date.now()) / 60000);
+    // العدّ قبل فحص كلمة المرور وبقفل ذرّي (انظر account-login)
+    const { data: lockedUntil } = await sb.rpc('pw_gate', { p_uid: uid, p_max: MAX_FAILS, p_lock_min: LOCK_MIN });
+    if (lockedUntil && Date.parse(lockedUntil as string) > Date.now()) {
+      const m = Math.ceil((Date.parse(lockedUntil as string) - Date.now()) / 60000);
       return json({ error: 'locked', message: `محاولات خاطئة كثيرة. حاول بعد ${m} دقيقة.` }, 429);
     }
     const { data: row } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', uid).maybeSingle();
@@ -61,11 +62,7 @@ Deno.serve(async (req) => {
       rec = (leg as any)?.data; recId = rec?.uid || uid;
     }
     // رد موحّد للحساب غير الموجود وكلمة المرور الخاطئة حتى لا تُكشف أسماء الحسابات
-    const wrong = async () => {
-      const fails = (att?.fails || 0) + 1;
-      await sb.from('password_attempts').upsert({ uid, fails: fails >= MAX_FAILS ? 0 : fails, locked_until: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MIN * 60000).toISOString() : null, updated_at: new Date().toISOString() });
-      return json({ error: 'wrong_password', message: 'كلمة المرور القديمة غير صحيحة' }, 403);
-    };
+    const wrong = async () => json({ error: 'wrong_password', message: 'كلمة المرور القديمة غير صحيحة' }, 403);
     if (!rec) return await wrong();
     if (!isHash(rec.passwordHash) && !(rec.password != null && String(rec.password).trim() !== '')) return json({ error: 'no_credential', message: 'لا توجد كلمة مرور محفوظة لهذا الحساب. راجع الإدارة.' }, 400);
     if (!(await check(rec, oldPw))) return await wrong();

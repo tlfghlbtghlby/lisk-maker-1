@@ -63,9 +63,10 @@ Deno.serve(async (req) => {
 
   try {
     const key = 'login:' + ident;
-    const { data: att } = await sb.from('password_attempts').select('fails,locked_until').eq('uid', key).maybeSingle();
-    if (att?.locked_until && Date.parse(att.locked_until) > Date.now()) {
-      const m = Math.ceil((Date.parse(att.locked_until) - Date.now()) / 60000);
+    // العدّ قبل فحص كلمة المرور وبقفل ذرّي: التخمين المتوازي لا يتجاوز الحد (المحاولة تُحسب حتى لو لم ينتهِ فحصها بعد)
+    const { data: lockedUntil } = await sb.rpc('pw_gate', { p_uid: key, p_max: MAX_FAILS, p_lock_min: LOCK_MIN });
+    if (lockedUntil && Date.parse(lockedUntil as string) > Date.now()) {
+      const m = Math.ceil((Date.parse(lockedUntil as string) - Date.now()) / 60000);
       return json({ error: 'locked', message: `محاولات خاطئة كثيرة. حاول بعد ${m} دقيقة.` }, 429);
     }
     const ipk = await ipKey(req);
@@ -79,20 +80,8 @@ Deno.serve(async (req) => {
       }
     }
     // عدّاد الجهاز: لا يُصفَّر بنجاح الدخول (حتى لا يستعمله مهاجم بحساب سليم)، بل ينتهي بانتهاء النافذة.
-    const ipFail = async () => {
-      if (!ipk) return;
-      const fresh = ipAtt && ipAtt.updated_at && Date.now() - Date.parse(ipAtt.updated_at) < LOCK_MIN * 60000;
-      const n = (fresh ? (ipAtt!.fails || 0) : 0) + 1;
-      const now = new Date().toISOString();
-      if (n >= IP_MAX_FAILS) await sb.from('password_attempts').upsert({ uid: ipk, fails: 0, locked_until: new Date(Date.now() + LOCK_MIN * 60000).toISOString(), updated_at: now });
-      else await sb.from('password_attempts').upsert({ uid: ipk, fails: n, locked_until: null, updated_at: fresh ? ipAtt!.updated_at : now });
-    };
-    const fail = async () => {
-      await ipFail();
-      const fails = (att?.fails || 0) + 1;
-      await sb.from('password_attempts').upsert({ uid: key, fails: fails >= MAX_FAILS ? 0 : fails, locked_until: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MIN * 60000).toISOString() : null, updated_at: new Date().toISOString() });
-      return json({ error: 'invalid' }, 403);
-    };
+    const ipFail = async () => { if (ipk) await sb.rpc('pw_fail', { p_uid: ipk, p_max: IP_MAX_FAILS, p_lock_min: LOCK_MIN, p_fresh_min: LOCK_MIN }); };
+    const fail = async () => { await ipFail(); return json({ error: 'invalid' }, 403); };
 
     let found: { id: string; data: any } | null = null;
     if (isAdmin) {
