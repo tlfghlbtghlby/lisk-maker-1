@@ -80,7 +80,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDebtOnly, setFilterDebtOnly] = useState(false);
-  const [custSort, setCustSort] = useState<'added' | 'name' | 'debt' | 'recent'>('added');
+  const [custSort, setCustSortState] = useState<'added' | 'name' | 'debt' | 'recent'>(() => {
+    try { const v = localStorage.getItem('mufakir_cust_sort'); return v === 'name' || v === 'debt' || v === 'recent' ? v : 'added'; } catch { return 'added'; }
+  });
+  // اختيار الترتيب يُحفظ على هذا الجهاز فقط
+  const setCustSort = (v: 'added' | 'name' | 'debt' | 'recent') => { setCustSortState(v); try { localStorage.setItem('mufakir_cust_sort', v); } catch { /* ignore */ } };
 
   // Modals state
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
