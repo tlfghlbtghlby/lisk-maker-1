@@ -736,6 +736,16 @@ ipcMain.on('bg-scanner-overlay', (_e, p) => {
 // روابط الإنترنت (تليجرام، واتساب، ...) المفتوحة بـ window.open تُفتح في المتصفح الافتراضي بدل نافذة فارغة.
 // نوافذ البرنامج نفسه (طباعة، شاشة الزبون) تبقى كما هي.
 app.on('web-contents-created', (_e, contents) => {
+  // لا تنتقل نافذة البرنامج إلى موقع خارجي أبداً (وفيها صلاحيات البرنامج): أي رابط خارجي يُفتح في المتصفح الافتراضي.
+  contents.on('will-navigate', (e, url) => {
+    try {
+      const u = new URL(url);
+      const isApp = ['file:', 'about:', 'data:', 'blob:'].includes(u.protocol) || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+      if (isApp) return;
+      e.preventDefault();
+      if (u.protocol === 'https:' || u.protocol === 'http:') shell.openExternal(url).catch(() => {});
+    } catch (err) { e.preventDefault(); }
+  });
   contents.setWindowOpenHandler(({ url }) => {
     try {
       const u = new URL(url);
