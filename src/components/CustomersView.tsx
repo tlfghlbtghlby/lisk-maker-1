@@ -3,8 +3,6 @@ import { ageFromBirth, fmtPoints } from '../utils/loyalty';
 import { fmtDateTime } from '../utils/dateFmt';
 import { matchAr } from '../utils/arabicSearch';
 import { useApp } from '../context/AppContext';
-import ReservationsPanel from './ReservationsPanel';
-import { useCheckerPlus } from './CheckerPlusSettings';
 import ReturnItemsModal from './ReturnItemsModal';
 import CustomerTelegramModal from './CustomerTelegramModal';
 import CustomerWhatsAppModal from './CustomerWhatsAppModal';
@@ -45,7 +43,6 @@ interface CustomersViewProps {
 }
 
 export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) => {
-  const plusRsv = useCheckerPlus();
   const { 
     customers, 
     invoices, 
@@ -417,7 +414,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
       {/* فترة عرض الديون والقوائم */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-end gap-3">
-        {plusRsv.on && plusRsv.uid && <ReservationsPanel owner={plusRsv.uid} inline />}
         <button type="button" data-testid="open-aging" onClick={() => setShowAging(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-700 hover:bg-slate-800 text-white cursor-pointer">📊 أعمار الديون</button>
         {(settings as any).showBranchesTab === true && !localStorage.getItem('parent_client_session') && <button type="button" data-testid="open-branch-debts" onClick={() => setShowBranchDebts(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">🏬 ديون الفروع</button>}
         <button type="button" data-testid="open-overdue" onClick={() => setShowOverdue(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white cursor-pointer">⏰ تذكير المتأخرين</button>

@@ -23,6 +23,8 @@ import {
   Moon
 } from 'lucide-react';
 import { AnnouncementsBell } from './AnnouncementsBell';
+import ReservationsPanel from './ReservationsPanel';
+import { useCheckerPlus } from './CheckerPlusSettings';
 import { SessionBadgeButton } from './SessionBadgeButton';
 import { ShiftHeaderButton } from './ShiftHeaderButton';
 import { ActiveSessionsModal } from './ActiveSessionsModal';
@@ -39,6 +41,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
+  const plusRsv = useCheckerPlus();
   const { 
     products, 
     invoices, 
@@ -299,6 +302,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAuth, compact }) => {
             {/* Cloud User Account & Sync Status & Logout */}
             {currentUser ? (
               <div className="flex items-center gap-2 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap">
+                {plusRsv.on && plusRsv.uid && <ReservationsPanel owner={plusRsv.uid} inline bar />}
                 <AnnouncementsBell />
                 <div 
                   className={`flex items-center gap-1.5 ${isCloudConnected ? 'text-emerald-400' : 'text-amber-400'}`} 
