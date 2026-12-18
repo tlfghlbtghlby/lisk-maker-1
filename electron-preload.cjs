@@ -27,6 +27,7 @@ const electronAPI = {
   printSilent: (options) => ipcRenderer.invoke('print-silent', options),
 
   // دوال الرابط وسيرفر الهوت سبوت الأوفلاين
+  lanRouterInfo: () => ipcRenderer.invoke('lan-router-info'),
   lanDomainGet: () => ipcRenderer.invoke('lan-domain-get'),
   lanDomainSet: (o) => ipcRenderer.invoke('lan-domain-set', o),
   lanDomainInstallShared: (o) => ipcRenderer.invoke('lan-domain-install-shared', o),
