@@ -93,7 +93,8 @@ async function sendTo(chatId: number, text: string): Promise<boolean> {
     if (!r.ok) {
       ok = false;
       // المستخدم حظر البوت أو حذف المحادثة: نفك الربط تلقائياً
-      if (r.error_code === 403 || r.error_code === 400) {
+      // 403 فقط (حُظر البوت أو أُخرج من المحادثة). خطأ 400 قد يأتي من نص رسالة غير صالح فلا يُفك به ربط أي محل
+      if (r.error_code === 403) {
         await sb.from('tg_chats').delete().eq('chat_id', chatId);
       }
       break;
@@ -358,7 +359,8 @@ Deno.serve(async req => {
       const pid = String(it?.pid || '').slice(0, 80);
       const b64 = String(it?.b64 || '');
       if (!pid || !b64 || b64.length > 600_000) { out.push({ pid, error: 'bad_item' }); continue; }
-      const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      let bin: Uint8Array;
+    try { bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); } catch { return json({ error: 'bad_base64' }, 400); }
       const fd = new FormData();
       fd.append('chat_id', String(chat.chat_id));
       fd.append('disable_notification', 'true');

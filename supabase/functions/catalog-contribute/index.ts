@@ -47,6 +47,7 @@ Deno.serve(async (req) => {
     const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', uid).maybeSingle();
     const rec = data ? (data as any).data : null;
     if (!rec || rec.isActive === false || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
+    if (!rec.isPermanent && rec.trialExpiresAt && new Date(rec.trialExpiresAt).getTime() < Date.now() && uid !== 'user_tlfghlbtghlby@gmail.com') return json({ error: 'expired' }, 403);
     if (!allow(uid, raw.length)) return json({ error: 'rate_limited' }, 429);
 
     const items: any[] = [];

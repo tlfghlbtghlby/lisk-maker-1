@@ -21,6 +21,7 @@ async function dec(v: unknown): Promise<string> {
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(i) }, k, b64d(c)));
 }
 const LEGACY_ADMIN = 'admin_master_001', ADMIN_UID = 'user_tlfghlbtghlby@gmail.com';
+const expiredAcct = (r: any) => !r?.isPermanent && !!r?.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now(); // اشتراك منتهٍ
 const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
 const same = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const hex = (u: Uint8Array) => Array.from(u, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -60,6 +61,7 @@ Deno.serve(async (req) => {
   const get = async (id: string) => ((await sb.from('documents').select('data').eq('collection', 'users').eq('id', id).maybeSingle()).data as any)?.data;
   let rec = await get(uid); if (!rec && uid === ADMIN_UID) rec = await get(LEGACY_ADMIN);
   if (!rec || rec.isActive === false || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
+  if (uid !== ADMIN_UID && expiredAcct(rec)) return json({ error: 'expired' }, 403);
   if (rec.enableR2Images !== true) return json({ error: 'not_enabled' }, 403);
   const { data: r2 } = await sb.from('shop_r2').select('account_id,access_key_id,secret_access_key,bucket,public_base').eq('uid', uid).maybeSingle();
   if (!r2) return json({ error: 'not_configured' }, 503);
