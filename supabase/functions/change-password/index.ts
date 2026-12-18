@@ -75,6 +75,11 @@ Deno.serve(async (req) => {
     const { error } = await sb.from('documents').upsert({ collection: 'users', id: recId, data: next, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
     if (error) return json({ error: 'store_failed', message: 'تعذر الحفظ، حاول لاحقاً.' }, 500);
     await sb.from('password_attempts').delete().eq('uid', uid);
+    // الأجهزة القديمة (وأي جلسة مسروقة) تفقد دخول سحابة المحل: جلستها تُحذف فلا تتجدد. فشل هذه الخطوة لا يُفشل تغيير كلمة المرور.
+    try {
+      const { data: kk } = await sb.from('tg_config').select('value').eq('key', 'revoke_key').maybeSingle();
+      if (kk?.value) await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/shop-revoke`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-key': String(kk.value) }, body: JSON.stringify({ action: 'user', uid }), signal: AbortSignal.timeout(8000) });
+    } catch (e) { console.error('revoke_after_change_failed', String(e).slice(0, 120)); }
     return json({ ok: true, passwordHash: next.passwordHash });
   } catch (e) {
     console.error('change_password_failed', String(e).slice(0, 200));
