@@ -2029,13 +2029,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : 0;
       const newCost = typeof updates.costPrice === 'number' ? updates.costPrice : beforeProduct.costPrice;
       const costChanged = typeof updates.costPrice === 'number' && updates.costPrice !== beforeProduct.costPrice;
+      const retailChanged = typeof updates.retailPrice === 'number' && updates.retailPrice !== beforeProduct.retailPrice;
       let log = beforeProduct.purchaseLog;
       let changed = false;
       if (diff !== 0) {
         log = appendStockLog(log, makeStockLog(Math.abs(diff), diff > 0 ? 'purchase' : 'adjust', stockNote || 'تعديل المادة', newCost, costChanged ? beforeProduct.costPrice : undefined, { productionDate: (updates as any).productionDate, expiryDate: (updates as any).expiryDate }));
         changed = true;
-      } else if (costChanged) {
-        log = appendStockLog(log, makeStockLog(0, 'price', stockNote || 'تغيير سعر التكلفة', newCost, beforeProduct.costPrice));
+      } else if (costChanged || retailChanged) {
+        const e = makeStockLog(0, 'price', stockNote || (costChanged && retailChanged ? 'تغيير سعر التكلفة والبيع' : costChanged ? 'تغيير سعر التكلفة' : 'تغيير سعر البيع'), newCost, costChanged ? beforeProduct.costPrice : undefined);
+        if (retailChanged) { e.salePrice = Number(updates.retailPrice); e.prevSalePrice = Number(beforeProduct.retailPrice) || 0; }
+        log = appendStockLog(log, e);
         changed = true;
       }
       if (changed) finalUpdates.purchaseLog = log;

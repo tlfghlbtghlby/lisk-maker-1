@@ -32,6 +32,9 @@ interface Row {
   note?: string;
   cost?: number;
   prevCost?: number;
+  sale?: number;
+  prevSale?: number;
+  unitLabel?: string;
   expiryDate?: string;
   estimated?: boolean;
 }
@@ -63,6 +66,9 @@ export default function ProductMovementModal({ product, onClose }: Props) {
           kind: isGift ? 'gift' : 'sale',
           qty: netPieces,
           label: `${isGift ? 'هدية' : 'بيع'} - قائمة ${inv.invoiceNumber ?? ''}`.trim(),
+          cost: typeof it.costPrice === 'number' ? it.costPrice : undefined,
+          sale: isGift ? 0 : (typeof it.unitPrice === 'number' ? it.unitPrice : undefined),
+          unitLabel: it.unitType === 'carton' ? (it.packLabel || 'كرتون') : undefined,
         });
       });
     });
@@ -81,6 +87,8 @@ export default function ProductMovementModal({ product, onClose }: Props) {
         note: e.note,
         cost: e.costPrice,
         prevCost: e.prevCostPrice,
+        sale: e.type === 'price' ? e.salePrice : undefined,
+        prevSale: e.type === 'price' ? e.prevSalePrice : undefined,
         expiryDate: e.expiryDate,
       });
     });
@@ -180,11 +188,11 @@ export default function ProductMovementModal({ product, onClose }: Props) {
           <div className="border border-slate-200 rounded-xl overflow-hidden">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-600">
-                <tr><th className="p-2 text-right">التاريخ</th><th className="p-2 text-right">الحركة</th><th className="p-2 text-right">ملاحظة</th>{canViewCost && <th className="p-2 text-center">سعر التكلفة</th>}{showExpiry && <th className="p-2 text-center">تاريخ الانتهاء</th>}<th className="p-2 text-center">الكمية</th></tr>
+                <tr><th className="p-2 text-right">التاريخ</th><th className="p-2 text-right">الحركة</th><th className="p-2 text-right">ملاحظة</th>{canViewCost && <th className="p-2 text-center">سعر التكلفة</th>}<th className="p-2 text-center">سعر البيع</th>{showExpiry && <th className="p-2 text-center">تاريخ الانتهاء</th>}<th className="p-2 text-center">الكمية</th></tr>
               </thead>
               <tbody>
                 {rows.length === 0 ? (
-                  <tr><td colSpan={(canViewCost ? 5 : 4) + (showExpiry ? 1 : 0)} className="p-4 text-center text-slate-400">لا توجد حركة في هذه الفترة</td></tr>
+                  <tr><td colSpan={(canViewCost ? 6 : 5) + (showExpiry ? 1 : 0)} className="p-4 text-center text-slate-400">لا توجد حركة في هذه الفترة</td></tr>
                 ) : rows.map(r => (
                   <tr key={r.key} className="border-t border-slate-100">
                     <td className="p-2 whitespace-nowrap">{r.estimated ? dayKey(r.date) : fmtDate(r.date)}</td>
@@ -202,9 +210,22 @@ export default function ProductMovementModal({ product, onClose }: Props) {
                         </>
                       ) : '-'}
                     </td>}
+                    <td className="p-2 text-center whitespace-nowrap">
+                      {typeof r.sale === 'number' ? (
+                        <>
+                          <b>{num(r.sale)}</b>
+                          {r.unitLabel && <div className="text-[10px] text-slate-500">({r.unitLabel})</div>}
+                          {typeof r.prevSale === 'number' && (
+                            <div className={`text-[10px] font-bold ${r.sale > r.prevSale ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {r.sale > r.prevSale ? '▲' : '▼'} كان {num(r.prevSale)}
+                            </div>
+                          )}
+                        </>
+                      ) : ''}
+                    </td>
                     {showExpiry && <td className="p-2 text-center whitespace-nowrap">{r.expiryDate || '-'}</td>}
                     <td className={`p-2 text-center font-bold ${r.kind === 'purchase' ? 'text-emerald-700' : r.kind === 'sale' ? 'text-indigo-700' : 'text-slate-600'}`}>
-                      {r.kind === 'price' ? '-' : <>{r.kind === 'purchase' ? '+' : '−'}{num(r.qty)}</>}
+                      {r.kind === 'price' ? '0' : <>{r.kind === 'purchase' ? '+' : '−'}{num(r.qty)}</>}
                     </td>
                   </tr>
                 ))}
