@@ -99,6 +99,7 @@ import ThemeCustomizer from './ThemeCustomizer';
 import ExpensesSettingsCard, { SupervisorLoginSettings } from './ExpensesSettingsCard';
 import NavLayoutSettings from './NavLayoutSettings';
 import CheckerPlusSettings from './CheckerPlusSettings';
+import FeaturesShowcase from './FeaturesShowcase';
 import DefaultCartonSetting from './DefaultCartonSetting';
 import AutoContrastToggle from './AutoContrastToggle';
 import PremiumButtonsToggle from './PremiumButtonsToggle';
@@ -1082,6 +1083,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       {(activeSettingsTab === 'updates' || activeSettingsTab === 'all') && <UpdatesPanel />}
 
       {featureOn('enableTelegram') && (activeSettingsTab === 'telegram' || activeSettingsTab === 'all') && <TelegramSettingsCard />}
+
+      {(activeSettingsTab === 'customer-qr' || activeSettingsTab === 'all') && <FeaturesShowcase />}
 
       {/* قسم قارئ أسعار الزبائن QR أونلاين وأوفلاين */}
       {featureOn('enableCustomerPriceChecker') && (activeSettingsTab === 'customer-qr' || activeSettingsTab === 'all') && (
