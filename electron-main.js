@@ -611,28 +611,31 @@ ipcMain.handle('lan-scanner-get', () => {
   const ips = getLanIps();
   return { ...st, port: LOCAL_PORT, httpsPort: LOCAL_PORT + 1, ips };
 });
-// معلومات تجهيز الراوتر: عنوان الكمبيوتر + الماك + عنوان الراوتر (للعرض والنسخ فقط، لا يغيّر شيئاً)
+// معلومات تجهيز الراوتر: عنوان الكمبيوتر + الماك + عنوان الراوتر (للعرض والنسخ فقط، لا يغيّر شيئاً). القيم تُقرأ من الجهاز ولا تُخمَّن.
 ipcMain.handle('lan-router-info', async () => {
   try {
-    const ips = getLanIps();
-    const ip = (ips[0] && (ips[0].ip || ips[0])) || '';
+    const first = getLanIps()[0];
+    const ip = (first && (first.ip || first)) || '';
     let mac = '', gateway = '';
     const ifs = os.networkInterfaces();
-    for (const name of Object.keys(ifs)) for (const i of ifs[name] || []) if (i.family === 'IPv4' && i.address === ip) mac = String(i.mac || '').toUpperCase().replace(/:/g, '-');
+    for (const name of Object.keys(ifs)) for (const i of ifs[name] || []) if (i.family === 'IPv4' && i.address === ip) mac = String(i.mac || '').toUpperCase().replace(/-/g, ':');
     if (process.platform === 'win32' && ip) {
       try {
         const { execFile } = await import('child_process');
         const out = await new Promise((res) => execFile('ipconfig', [], { timeout: 4000, windowsHide: true }, (e, so) => res(String(so || ''))));
-        const blocks = out.split(/\r?\n\r?\n/);
-        for (let k = 0; k < blocks.length; k++) {
-          if (blocks[k].includes(ip)) {
-            const m = (blocks[k] + '\n' + (blocks[k + 1] || '')).match(/(?:Default Gateway|البوابة الافتراضية)[^\d]*(\d+\.\d+\.\d+\.\d+)/i);
-            if (m) { gateway = m[1]; break; }
-          }
+        const ipRe = new RegExp('(^|[^\\d.])' + ip.replace(/\./g, '\\.') + '([^\\d.]|$)');
+        for (const block of out.split(/\r?\n\r?\n/)) {
+          if (!ipRe.test(block)) continue;
+          const lines = block.split(/\r?\n/);
+          const at = lines.findIndex((l) => /Default Gateway|البوابة الافتراضية/i.test(l));
+          if (at < 0) continue;
+          const seg = [lines[at]];
+          for (let k = at + 1; k < lines.length && /^\s{15,}\S/.test(lines[k]) && !/\s:\s/.test(lines[k]); k++) seg.push(lines[k]);
+          const m = seg.join(' ').match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+          if (m) { gateway = m[1]; break; }
         }
       } catch { /* ignore */ }
     }
-    if (!gateway && ip) gateway = ip.split('.').slice(0, 3).join('.') + '.1';
     return { ip, mac, gateway };
   } catch { return { ip: '', mac: '', gateway: '' }; }
 });
