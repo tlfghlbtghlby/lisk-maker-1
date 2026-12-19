@@ -208,15 +208,20 @@ html.cash .ck-split.ck-list{grid-template-columns:minmax(0,1fr) !important}
    ===================================================================== */
 html.cash .ck-list > div{max-width:none !important;width:100%}
 html.cash [data-testid="list-mode-paper"]{
-  display:grid !important;grid-template-columns:minmax(0,1fr) 340px 52px;grid-template-rows:auto auto minmax(0,1fr) auto;
+  display:grid !important;grid-template-columns:minmax(0,1fr) var(--ck-foot-w,340px) 52px;grid-template-rows:auto auto minmax(0,1fr) auto;
   border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--mint) !important;
 }
 html.cash [data-testid="list-mode-paper"] > :first-child{grid-column:1 / -1;grid-row:1;background:var(--tl2) !important;border-radius:0}
 html.cash [data-testid="list-mode-paper"] > .border-b{grid-column:1;grid-row:2;background:#fff !important}
 html.cash [data-testid="list-mode-paper"] > .desk-cart-list{grid-column:1;grid-row:3;min-height:0;overflow:auto;background:var(--mint) !important}
 html.cash [data-testid="list-mode-paper"] > .desk-cart-foot{grid-column:2;grid-row:2 / 5;overflow-y:auto;min-height:0;padding:12px !important}
-html.cash [data-testid="list-mode-paper"] > :not(:first-child):not(.border-b):not(.desk-cart-list):not(.desk-cart-foot):not(.ck-bottombar):not(.ck-iconstrip){grid-column:1 / -1;grid-row:5}
+html.cash [data-testid="list-mode-paper"] > :not(:first-child):not(.border-b):not(.desk-cart-list):not(.desk-cart-foot):not(.ck-bottombar):not(.ck-iconstrip):not(.ck-foot-resize){grid-column:1 / -1;grid-row:5}
 
+
+/* مقبض سحب لتغيير عرض اللوحة الكحلية (عمود المجاميع) */
+html.cash .ck-foot-resize{grid-column:2;grid-row:2 / 5;justify-self:start;width:10px;margin-inline-start:-5px;z-index:30;cursor:col-resize;touch-action:none;background:transparent}
+html.cash .ck-foot-resize:hover,html.cash .ck-foot-resize:active{background:#38bdf866}
+@media (max-width:1100px){ html.cash .ck-foot-resize{display:none} }
 
 /* شريط الأزرار السفلي وشريط الأيقونات العمودي */
 html.cash .ck-bottombar{grid-column:1;grid-row:4;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:#fff;border-top:1px solid #dfe5e3}
