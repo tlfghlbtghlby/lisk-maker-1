@@ -152,6 +152,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [notFoundMessage, setNotFoundMessage] = useState<string | null>(null);
   const [foundSuccessSource, setFoundSuccessSource] = useState<'community' | 'global' | 'web' | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scanTarget, setScanTarget] = useState<'main' | 'extra' | 'serial'>('main');
+  const openScanner = (t: 'main' | 'extra' | 'serial') => { setScanTarget(t); setIsScannerOpen(true); };
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // قائمة الفئات المتاحة
@@ -434,6 +436,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
   const handleScanSuccess = (scannedCode: string) => {
     setIsScannerOpen(false);
+    const sc = String(scannedCode || '').trim();
+    if (!sc) return;
+    if (scanTarget === 'extra') { setExtraCodes(allCodes({ code, extraCodes: [...extraCodes, sc] }).slice(1)); setExtraInput(''); return; }
+    if (scanTarget === 'serial') { setSerialsText((v) => (v.trim() ? v.replace(/\s+$/, '') + '\n' : '') + sc + '\n'); return; }
     setCode(scannedCode);
     triggerAutoLookup(scannedCode);
   };
@@ -880,7 +886,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     {isAndroidApp() && (
                     <button
                       type="button"
-                      onClick={() => setIsScannerOpen(true)}
+                      onClick={() => openScanner('main')}
                       className="text-[10px] text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded-md flex items-center gap-1 transition cursor-pointer"
                       title="مسح بالكاميرا"
                     >
@@ -947,6 +953,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     placeholder="+ باركود إضافي (أي عدد) ثم Enter أو زر إضافة"
                     className="flex-1 min-w-[180px] bg-white dark:bg-[#060b13] border border-dashed border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono focus:outline-none focus:border-emerald-500"
                   />
+                  {isAndroidApp() && (
+                    <button type="button" data-testid="extra-code-cam" onClick={() => openScanner('extra')} title="مسح باركود إضافي بالكاميرا"
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 cursor-pointer">
+                      <Camera className="w-3.5 h-3.5" /><span>كاميرا</span>
+                    </button>
+                  )}
                   <button type="button" data-testid="extra-code-add"
                     onClick={() => { const t = extraInput.trim(); if (t) { setExtraCodes(allCodes({ code, extraCodes: [...extraCodes, t] }).slice(1)); setExtraInput(''); } }}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white cursor-pointer">+ إضافة</button>
@@ -1802,6 +1814,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               </label>
               {trackSerials && (
                 <>
+                  {isAndroidApp() && (
+                    <button type="button" data-testid="serial-cam" onClick={() => openScanner('serial')}
+                      className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-slate-100 dark:bg-slate-800 border border-emerald-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer">
+                      <Camera className="w-3.5 h-3.5" /><span>مسح رقم تسلسلي بالكاميرا (يُضاف في سطر جديد)</span>
+                    </button>
+                  )}
                   <textarea
                     value={serialsText}
                     onChange={(e) => setSerialsText(e.target.value)}
