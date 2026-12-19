@@ -426,6 +426,28 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const setShowCostCol = (v: boolean) => { setShowCostColRaw(v); try { localStorage.setItem('pos_list_cost', v ? '1' : '0'); } catch {} };
   const setTblScale = (v: number) => { const n = Math.max(0.5, Math.min(3, Math.round(v * 20) / 20)); setTblScaleRaw(n); try { localStorage.setItem('pos_tbl_scale', String(n)); } catch {} };
   const setPaperW = (v: number) => { const n = Math.max(700, Math.min(1800, Math.round(v / 20) * 20)); setPaperWRaw(n); try { localStorage.setItem('pos_paper_w', String(n)); } catch {} };
+  // عرض لوحة المجاميع في شاشة «تجهيز قوائم» (يُضبط بالسحب ويُحفظ على هذا الجهاز فقط)
+  const [ckFootW, setCkFootW] = useState<number>(() => {
+    try { const v = Number(localStorage.getItem('mufakir_ck_foot_w')); return v >= 220 && v <= 700 ? v : 340; } catch { return 340; }
+  });
+  const startCkFootResize = (ev: React.PointerEvent) => {
+    const paper = (ev.currentTarget as HTMLElement).closest('[data-testid="list-mode-paper"]') as HTMLElement | null;
+    if (!paper) return;
+    ev.preventDefault();
+    const rtl = getComputedStyle(paper).direction === 'rtl';
+    const move = (e: PointerEvent) => {
+      const r = paper.getBoundingClientRect();
+      const raw = rtl ? e.clientX - (r.left + 52) : (r.right - 52) - e.clientX;
+      const w = Math.round(Math.max(220, Math.min(Math.min(700, r.width - 380), raw)));
+      setCkFootW(w);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      setCkFootW((w) => { try { localStorage.setItem('mufakir_ck_foot_w', String(w)); } catch { /* ignore */ } return w; });
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+  const resetCkFootW = () => { setCkFootW(340); try { localStorage.removeItem('mufakir_ck_foot_w'); } catch { /* ignore */ } };
   const [cartWidth, setCartWidth] = useState<number | null>(() => {
     try { const v = parseInt(localStorage.getItem('pos_cart_width') || '', 10); return v > 0 ? v : null; } catch { return null; }
   });
@@ -3355,7 +3377,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
             
             <div ref={cartInnerRef} data-testid={listMode ? 'list-mode-paper' : undefined} className={`bg-white rounded-xl border shadow-sm flex flex-col overflow-hidden ${listMode ? 'border-2 border-emerald-700/60 shadow-xl' : 'border-slate-200'} ${
               !isMobileMode ? (cartHeight && !listMode ? '' : 'lg:h-[calc(100vh-80px)]') : 'h-full'
-            }`} style={!isMobileMode && isLgScreen && cartHeight && !listMode ? { height: cartHeight } : undefined}>
+            }`} style={{ ...(!isMobileMode && isLgScreen && cartHeight && !listMode ? { height: cartHeight } : {}), ...(listMode ? ({ ['--ck-foot-w' as any]: ckFootW + 'px' } as React.CSSProperties) : {}) }}>
               {listMode && (
                 <div className="px-4 py-2 bg-gradient-to-l from-emerald-800 to-emerald-600 text-white flex items-center justify-between gap-2 shrink-0">
                   <span className="text-sm font-black">📋 قائمة بيع — {settings.storeName || 'المفكر المحاسبي'}</span>
@@ -4205,6 +4227,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
               </div>
               {listMode && deskUi && isCashMode() && (
                 <>
+                  <div data-testid="ck-foot-resize" className="ck-foot-resize" onPointerDown={startCkFootResize} onDoubleClick={resetCkFootW} title="اسحب لتغيير عرض اللوحتين (نقرتان للإرجاع)" />
                   <div data-testid="ck-bottombar" className="ck-bottombar">
                     <label><span>الواصل</span><input type="number" min="0" value={saleType === 'direct' ? finalTotal : (paidAmount || '')} readOnly={saleType === 'direct'} placeholder="0" onChange={(e) => setPaidAmount(Math.max(0, parseFloat(e.target.value) || 0))} /></label>
                     <label><span>الباقي</span><input readOnly value={formatMoney(remainingDebt)} /></label>

@@ -1,3 +1,4 @@
+import { useToolbarLayout } from '../utils/useToolbarLayout';
 import { ReservedStockCard } from './ReservationsPanel';
 import { useCheckerPlus } from './CheckerPlusSettings';
 import { StockAdjustModal } from './StockAdjustModal';
@@ -95,6 +96,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [sizeMode, setSizeMode] = useState(false);
   const [colW, setColW] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('mufakir_inv_colw') || '{}') || {}; } catch { return {}; } });
   const [colHide, setColHide] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('mufakir_inv_colhide') || '[]') || []; } catch { return []; } });
+  const INV_TB: [string, string][] = [['bcsheet', 'ورقة الباركودات'], ['inline', 'تعديل مباشر'], ['stocktake', 'جرد المخزن'], ['dups', 'فحص المواد المكررة'], ['excelin', 'استيراد من Excel'], ['export', 'تصدير Excel'], ['ai', 'إضافة من صورة (AI)'], ['new', 'إدخال مادة جديدة'], ['quick', 'إضافة مواد سريعة']];
+  const tbl = useToolbarLayout('inventory_toolbar_layout', INV_TB.map((x) => x[0]));
   const INV_COLS: [string, string][] = [['code', 'الرمز'], ['category', 'التصنيف'], ['unit', 'الوحدة'], ['cost', 'التكلفة'], ['retail', 'سعر المفرد'], ['wholesale', 'الجملة'], ['super', 'جملة الجملة'], ['special', 'السعر الخاص'], ['ppc', 'تعبئة الكارتون'], ['margin', 'هامش الربح'], ['expiry', 'تاريخ الانتهاء'], ['stock', 'الكمية']];
   const toggleCol = (id: string) => setColHide((h) => { const n = h.includes(id) ? h.filter((x) => x !== id) : [...h, id]; try { localStorage.setItem('mufakir_inv_colhide', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const onHeadDown = (e: React.PointerEvent) => {
@@ -445,9 +448,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             )}
           </div>
 
+          {tbl.edit && (
+            <div data-testid="inv-tb-edit-bar" className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs font-bold text-amber-900 space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span>↔ اسحب الأزرار وأفلتها بالترتيب الذي تريده، وأزل العلامة عمّا لا تريد إظهاره</span>
+                <button type="button" onClick={tbl.reset} className="px-2 py-0.5 rounded bg-white border border-amber-300 cursor-pointer">الترتيب الافتراضي</button>
+                <button type="button" data-testid="inv-tb-done" onClick={() => tbl.setEdit(false)} className="px-3 py-0.5 rounded bg-emerald-600 text-white cursor-pointer">تم</button>
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {INV_TB.map(([id, l]) => (
+                  <label key={id} className="flex items-center gap-1.5 cursor-pointer font-semibold"><input type="checkbox" checked={!tbl.isHidden(id)} onChange={() => tbl.toggleHide(id)} />{l}</label>
+                ))}
+              </div>
+            </div>
+          )}
           {/* Action buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-testid="inv-actions" className="flex flex-wrap items-center gap-2" onContextMenu={(e) => { if ((e.target as HTMLElement).closest('input, summary, details')) return; e.preventDefault(); tbl.setEdit(true); }}>
+            {tbl.show('bcsheet') && <div {...tbl.props('bcsheet')} className="flex flex-wrap items-center gap-2">
             <BarcodeSheetButton onClick={() => setBcSheetOpen(true)} />
+            </div>}
+            {tbl.show('inline') && <div {...tbl.props('inline')} className="flex flex-wrap items-center gap-2">
             {(canEditFields || canAdjust) && (
               <label className={`px-3 py-2 text-xs font-bold rounded-lg border flex items-center gap-1.5 transition cursor-pointer select-none ${inlineEdit ? 'bg-sky-600 text-white border-sky-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`} title="تفعيل التعديل المباشر: كل الحقول (الاسم، التكلفة، الأسعار، التعبئة، الكمية) قابلة للتعديل داخل الجدول">
                 <input type="checkbox" data-testid="inline-edit-toggle" checked={inlineEdit} onChange={(e) => toggleInline(e.target.checked)} className="w-3.5 h-3.5" />
@@ -469,7 +489,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
               </details>
             </>)}
+            </div>}
+            {tbl.show('stocktake') && <div {...tbl.props('stocktake')} className="flex flex-wrap items-center gap-2">
             {canAdjust && <button type="button" data-testid="open-stocktake" onClick={() => setStocktakeOpen(true)} className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition cursor-pointer">📋 جرد المخزن</button>}
+            </div>}
+            {tbl.show('dups') && <div {...tbl.props('dups')} className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setIsDuplicatesModalOpen(true)}
@@ -488,6 +512,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               )}
             </button>
 
+            </div>}
+            {tbl.show('excelin') && <div {...tbl.props('excelin')} className="flex flex-wrap items-center gap-2">
             {hasPermission('canAddNewProduct') && (
               <button
                 onClick={() => setIsExcelImportOpen(true)}
@@ -498,6 +524,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             )}
 
+            </div>}
+            {tbl.show('export') && <div {...tbl.props('export')} className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleExportCSV}
               className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 flex items-center gap-1.5 transition"
@@ -506,6 +534,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <span>تصدير Excel</span>
             </button>
 
+            </div>}
+            {tbl.show('ai') && <div {...tbl.props('ai')} className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setAiScanOpen(true)}
               className="px-3 py-2 text-xs font-bold text-white bg-gradient-to-l from-violet-600 to-fuchsia-600 hover:opacity-90 rounded-lg shadow-xs flex items-center gap-1.5 transition cursor-pointer"
@@ -514,6 +544,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <span>إضافة من صورة (AI)</span>
             </button>
 
+            </div>}
+            {tbl.show('new') && <div {...tbl.props('new')} className="flex flex-wrap items-center gap-2">
             <button
               onClick={onOpenNewProduct}
               className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs flex items-center gap-1.5 transition cursor-pointer"
@@ -522,6 +554,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <span>إدخال مادة جديدة</span>
             </button>
 
+            </div>}
+            {tbl.show('quick') && <div {...tbl.props('quick')} className="flex flex-wrap items-center gap-2">
             {onOpenQuickAdd && (
               <button
                 onClick={onOpenQuickAdd}
@@ -531,6 +565,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <span>إضافة مواد سريعة</span>
               </button>
             )}
+            </div>}
           </div>
         </div>
 
