@@ -19,8 +19,6 @@ export const LanScannerCard: React.FC = () => {
   const [tokenInput, setTokenInput] = useState('');
   const [issuing, setIssuing] = useState(false);
   const [issueMsg, setIssueMsg] = useState('');
-  const [rtBrand, setRtBrand] = useState<string>(() => { try { return localStorage.getItem('mufakir_router_brand') || ''; } catch { return ''; } });
-  const chooseBrand = (b: string) => { setRtBrand(b); try { localStorage.setItem('mufakir_router_brand', b); } catch { /* ignore */ } };
   const [rt, setRt] = useState<{ ip: string; mac: string; gateway: string } | null>(null);
   useEffect(() => { api?.lanRouterInfo?.().then((r: any) => r && setRt(r)).catch(() => {}); }, []);
   useEffect(() => {
@@ -129,7 +127,7 @@ export const LanScannerCard: React.FC = () => {
               <li>للعمل بدون إنترنت: فعّل «خادم DNS»، ثم في الراوتر ← DHCP اجعل <b>Primary DNS = {first || 'عنوان هذا الكمبيوتر'}</b> (واحجز عنوان الكمبيوتر ثابتًا).</li>
             </ol>
             <details className="rounded-lg border border-slate-200 dark:border-slate-700 p-2" data-testid="router-setup">
-              <summary className="font-bold cursor-pointer">تجهيز الراوتر (خطوات جاهزة للنسخ)</summary>
+              <summary className="font-bold cursor-pointer">عناوين الراوتر (للنسخ)</summary>
               <div className="mt-2 space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1" dir="ltr">
                   {([['عنوان الراوتر (افتحه في المتصفح)', rt?.gateway], ['عنوان الكمبيوتر (IP)', rt?.ip], ['عنوان الماك (MAC)', rt?.mac], ['DNS الأول', rt?.ip], ['DNS الثاني', '8.8.8.8']] as [string, string | undefined][]).map(([k, v]) => (
@@ -138,29 +136,6 @@ export const LanScannerCard: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                <div>ادخل إلى صفحة الراوتر بالعنوان أعلاه (اسم المستخدم وكلمة السر مكتوبان غالبًا على ملصق خلف الراوتر)، ثم:</div>
-                <ol className="list-decimal pr-5 space-y-1">
-                  <li><b>تثبيت عنوان الكمبيوتر:</b> افتح DHCP ← «حجز عنوان / Address Reservation / Static DHCP» وأضف الماك والـIP أعلاه.</li>
-                  <li><b>تغيير DNS:</b> في إعدادات DHCP اجعل DNS الأول = IP الكمبيوتر، والثاني = <b>8.8.8.8</b> (إن كان الثاني 0.0.0.0).</li>
-                  <li>احفظ، ثم أعد تشغيل واي فاي الهواتف أو افصلها وأعد اتصالها.</li>
-                </ol>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold">نوع الراوتر:</span>
-                  <select data-testid="router-brand" value={rtBrand} onChange={(e) => chooseBrand(e.target.value)} className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent">
-                    <option value="">اختر النوع…</option>
-                    <option value="huawei">Huawei (هواوي)</option>
-                    <option value="tplink">TP-Link (تي بي لينك)</option>
-                    <option value="tenda">Tenda (تندا)</option>
-                    <option value="zte">ZTE</option>
-                    <option value="other">غيرها (يدوي)</option>
-                  </select>
-                </div>
-                {rtBrand === 'huawei' && <div><b>Huawei:</b> Advanced / LAN Settings ← DHCP Server (أو LAN Address) ← Static IP Configuration لحجز الماك، وDNS من نفس صفحة DHCP.</div>}
-                {rtBrand === 'tplink' && <div><b>TP-Link:</b> DHCP ← Address Reservation ← Add New. وDNS من DHCP ← DHCP Settings (Primary / Secondary DNS).</div>}
-                {rtBrand === 'tenda' && <div><b>Tenda:</b> Advanced / LAN Settings ← DHCP Server (DNS 1 وDNS 2)، والحجز من DHCP Reservation أو Static IP Assignment.</div>}
-                {rtBrand === 'zte' && <div><b>ZTE:</b> Network / LAN ← DHCP Server، فيها DNS والحجز (DHCP Binding / Static DHCP).</div>}
-                {rtBrand === 'other' && <div><b>يدوي:</b> ابحث في الراوتر عن القسم المسمّى LAN أو DHCP، ففيه خانتا DNS وقائمة حجز العناوين. خذ القيم من الأعلى كما هي.</div>}
-                <div className="text-rose-600">للرجوع كما كان: ارجع إلى DNS الأول والثاني القديمين (غالبًا فارغان أو 0.0.0.0) واحذف سطر الحجز. إن أُطفئ الكمبيوتر تنتقل الأجهزة إلى 8.8.8.8 ويبقى الإنترنت يعمل، لكن اسم المتجر المحلي لا يعمل حتى يعود الكمبيوتر.</div>
               </div>
             </details>
             <div className="flex flex-wrap gap-2 items-center">
