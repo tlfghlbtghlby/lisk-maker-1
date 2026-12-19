@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Invoice, InvoiceItem } from '../types';
 import { netUnitPrice } from '../utils/promotions';
+import { capOfItem, splitQty, joinQty, fmtQtyBreakdown } from '../utils/cartonQty';
 import { 
   X, 
   RotateCcw, 
@@ -272,7 +273,7 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
                       <span>السعر: <strong className="text-slate-800 font-bold">{formatMoney(item.unitPrice)}</strong></span>
                       <span>الكمية بالقائمة: <strong className="text-slate-800 font-bold">{item.quantity}</strong></span>
                       <span className="text-purple-700 font-bold">
-                        المتبقي القابل للإرجاع: {item.maxReturnable} {item.unit || 'قطعة'}
+                        المتبقي القابل للإرجاع: {capOfItem(item) ? fmtQtyBreakdown(item, item.maxReturnable) : `${item.maxReturnable} ${item.unit || 'قطعة'}`}
                       </span>
                     </div>
                   </div>
@@ -285,6 +286,17 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
                       </span>
                     ) : (
                       <>
+                        {capOfItem(item) ? (() => {
+                          const sp = splitQty(item, item.currentSelected);
+                          const setCP = (c: number, pp: number) => handleSetQuantity(item.productId, joinQty(item, c, pp), item.maxReturnable);
+                          const box = 'w-16 text-center font-bold text-slate-900 text-sm py-1.5 border border-slate-300 rounded-lg focus:outline-hidden';
+                          return (
+                            <div className="flex items-center gap-1.5" data-testid="ret-cp">
+                              <input type="number" min="0" placeholder="كرتون" value={sp.c || ''} onChange={(e) => setCP(Number(e.target.value), sp.p)} className={box} />
+                              <input type="number" min="0" placeholder="قطعة" value={sp.p || ''} onChange={(e) => setCP(sp.c, Number(e.target.value))} className={box} />
+                            </div>
+                          );
+                        })() : (
                         <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white shadow-2xs">
                           <button
                             type="button"
@@ -317,6 +329,7 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
                             <Plus className="w-4 h-4" />
                           </button>
                         </div>
+                        )}
 
                         <button
                           type="button"
