@@ -3,6 +3,7 @@ import { X, Plus, Trash2, Search, Save, AlertTriangle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Invoice, InvoiceItem, Product, SaleType } from '../types';
 import { getPiecePrice } from '../utils/pricing';
+import { capOfItem, splitQty, joinQty } from '../utils/cartonQty';
 
 interface Row {
   key: string;
@@ -144,7 +145,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
 
   return (
     <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-sm flex items-center justify-center p-2" dir="rtl" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[95vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[95vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
         <div className="p-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
           <h3 className="text-sm font-black text-slate-900">تعديل القائمة <span className="font-mono">{invoice.invoiceNumber}</span></h3>
           <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-slate-200 text-slate-500 cursor-pointer"><X className="w-5 h-5" /></button>
@@ -202,29 +203,60 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
 
           <div className="space-y-2">
             <div className="text-xs font-black text-slate-800">المواد</div>
-            {rows.map(r => {
-              const line = Math.max(0, num(r.price) * num(r.qty) - num(r.disc));
-              return (
-                <div key={r.key} className="border border-slate-200 rounded-xl p-2 bg-slate-50/60">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="text-xs font-black text-slate-900 truncate">
-                      {r.item.productName || r.item.name}
-                      {r.item.isGift && <span className="mr-1 text-[10px] text-pink-700 bg-pink-50 border border-pink-200 rounded px-1">هدية</span>}
-                      {r.item.unitType === 'carton' && <span className="mr-1 text-[10px] text-slate-500">({r.item.packLabel || 'كرتون'})</span>}
-                    </div>
-                    <button type="button" onClick={() => setRows(prev => prev.filter(x => x.key !== r.key))} className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer" title="حذف السطر">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2 items-end">
-                    <div><label className={lbl}>الكمية ({r.item.unit})</label><input type="number" min="0" step="any" value={r.qty} onChange={e => patch(r.key, 'qty', e.target.value)} className={inp} /></div>
-                    <div><label className={lbl}>السعر</label><input type="number" min="0" step="any" value={r.price} onChange={e => patch(r.key, 'price', e.target.value)} className={inp} /></div>
-                    <div><label className={lbl}>خصم السطر</label><input type="number" min="0" step="any" value={r.disc} onChange={e => patch(r.key, 'disc', e.target.value)} className={inp} /></div>
-                    <div className="text-xs font-mono font-black text-slate-900 pb-1.5 text-center">{formatMoney(line)}</div>
-                  </div>
-                </div>
-              );
-            })}
+            <div className="border border-slate-300 rounded-xl overflow-x-auto" data-testid="edit-lines-table">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-100 text-slate-600">
+                  <tr>
+                    <th className="p-1.5 w-7">#</th>
+                    <th className="p-1.5 text-right">المادة</th>
+                    <th className="p-1.5 w-16">كرتون</th>
+                    <th className="p-1.5 w-16">قطعة</th>
+                    <th className="p-1.5 w-12">تعبئة</th>
+                    <th className="p-1.5 w-24">السعر</th>
+                    <th className="p-1.5 w-20">خصم</th>
+                    <th className="p-1.5 w-24">المبلغ</th>
+                    <th className="p-1.5 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r, i) => {
+                    const line = Math.max(0, num(r.price) * num(r.qty) - num(r.disc));
+                    const cap = capOfItem(r.item);
+                    const sp = splitQty(r.item, num(r.qty));
+                    const cell = 'w-full px-1 py-1 text-center text-xs font-mono font-bold border border-slate-300 rounded bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-400';
+                    const setCP = (c: number, pp: number) => patch(r.key, 'qty', String(joinQty(r.item, c, pp)));
+                    return (
+                      <tr key={r.key} className="border-t border-slate-200">
+                        <td className="p-1 text-center text-slate-500 font-mono">{i + 1}</td>
+                        <td className="p-1 font-bold text-slate-900">
+                          {r.item.productName || r.item.name}
+                          {r.item.isGift && <span className="mr-1 text-[10px] text-pink-700 bg-pink-50 border border-pink-200 rounded px-1">هدية</span>}
+                          {r.item.unitType === 'carton' && <span className="mr-1 text-[10px] text-slate-500">(سعر {r.item.packLabel || 'الكرتون'})</span>}
+                        </td>
+                        {cap ? (
+                          <>
+                            <td className="p-1"><input type="number" min="0" value={sp.c || ''} placeholder="0" onChange={e => setCP(Number(e.target.value), sp.p)} className={cell} /></td>
+                            <td className="p-1"><input type="number" min="0" value={sp.p || ''} placeholder="0" onChange={e => setCP(sp.c, Number(e.target.value))} className={cell} /></td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="p-1 text-center text-slate-300">—</td>
+                            <td className="p-1"><input type="number" min="0" step="any" value={r.qty} onChange={e => patch(r.key, 'qty', e.target.value)} title={r.item.unit} className={cell} /></td>
+                          </>
+                        )}
+                        <td className="p-1 text-center font-mono text-slate-500">{cap || '—'}</td>
+                        <td className="p-1"><input type="number" min="0" step="any" value={r.price} onChange={e => patch(r.key, 'price', e.target.value)} className={cell} /></td>
+                        <td className="p-1"><input type="number" min="0" step="any" value={r.disc} onChange={e => patch(r.key, 'disc', e.target.value)} className={cell} /></td>
+                        <td className="p-1 text-center font-mono font-black text-slate-900">{formatMoney(line)}</td>
+                        <td className="p-1 text-center">
+                          <button type="button" onClick={() => setRows(prev => prev.filter(x => x.key !== r.key))} className="p-1 rounded text-rose-600 hover:bg-rose-50 cursor-pointer" title="حذف السطر"><Trash2 className="w-4 h-4" /></button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             {rows.length === 0 && <div className="text-center text-xs text-slate-400 py-3">لا توجد مواد.</div>}
 
             <div className="relative">

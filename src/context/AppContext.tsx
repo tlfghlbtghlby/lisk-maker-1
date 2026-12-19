@@ -3024,7 +3024,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalCostReduction += lineCost;
 
       const pieceMultiplier = (item.unitType === 'carton' && item.piecesPerCarton) ? item.piecesPerCarton : 1;
-      adjustStock(item.productId, qtyToReturn * pieceMultiplier);
+      adjustStock(item.productId, Math.round(qtyToReturn * pieceMultiplier * 1000) / 1000);
 
       newReturnedRecords.push({
         id: 'ret_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6) + '_' + item.productId,

@@ -1,3 +1,4 @@
+import { capOfItem, splitQty, joinQty, fmtQtyBreakdown } from '../utils/cartonQty';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime } from '../utils/dateFmt';
 import { useApp } from '../context/AppContext';
@@ -394,7 +395,7 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
                   </div>
                   <table className="w-full text-xs">
                     <thead className="text-slate-500 dark:text-slate-400">
-                      <tr><th className="p-2 text-right">المادة</th><th className="p-2">بيع</th><th className="p-2">أُرجع</th><th className="p-2">كمية الإرجاع</th><th className="p-2">المبلغ</th></tr>
+                      <tr><th className="p-2 text-right">المادة</th><th className="p-2">بيع</th><th className="p-2">أُرجع</th><th className="p-2">كرتون | قطعة للإرجاع</th><th className="p-2">المبلغ</th></tr>
                     </thead>
                     <tbody>
                       {selected.items.map((it: any, idx: number) => {
@@ -403,10 +404,23 @@ export default function ReturnItemsModal({ onClose, initialInvoiceId }: { onClos
                         return (
                           <tr key={idx} className={`border-t border-slate-100 dark:border-slate-800 ${ok ? '' : 'opacity-50'}`}>
                             <td className="p-2 font-bold text-slate-900 dark:text-white">{it.productName || it.name}{it.packLabel ? ` (${it.packLabel})` : ''}</td>
-                            <td className="p-2 text-center font-mono">{it.quantity}</td>
-                            <td className="p-2 text-center font-mono">{it.returnedQuantity || 0}</td>
+                            <td className="p-2 text-center font-mono">{fmtQtyBreakdown(it, it.quantity)}</td>
+                            <td className="p-2 text-center font-mono">{it.returnedQuantity ? fmtQtyBreakdown(it, it.returnedQuantity) : 0}</td>
                             <td className="p-2 text-center">
-                              {ok ? (
+                              {ok && capOfItem(it) ? (() => {
+                                const sp = splitQty(it, retQty[idx] || 0);
+                                const setCP = (c: number, pp: number) => setQty(idx, joinQty(it, c, pp), max);
+                                const box = 'w-14 px-1 py-1 text-center border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-[#070e1b] text-slate-900 dark:text-white font-mono';
+                                const onK = (e: React.KeyboardEvent) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); lastAddRef.current = 0; onEnter(); } };
+                                return (
+                                  <div className="inline-flex items-center gap-1" data-testid="ret-cp">
+                                    <input type="number" min={0} placeholder="كرتون" value={sp.c || ''} onKeyDown={onK}
+                                      onChange={(e) => setCP(Number(e.target.value), sp.p)} className={box} />
+                                    <input type="number" min={0} placeholder="قطعة" value={sp.p || ''} onKeyDown={onK}
+                                      onChange={(e) => setCP(sp.c, Number(e.target.value))} className={box} />
+                                  </div>
+                                );
+                              })() : ok ? (
                                 <div className="inline-flex items-center gap-1">
                                   <button type="button" onClick={() => setQty(idx, (retQty[idx] || 0) - 1, max)} className="w-7 h-7 rounded bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white font-black cursor-pointer">−</button>
                                   <input type="number" min={0} max={max} step="any" value={retQty[idx] || 0}
