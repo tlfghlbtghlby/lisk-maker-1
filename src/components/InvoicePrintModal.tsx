@@ -175,9 +175,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
   const getQtyBreakdown = (item: any) => {
     if (item.isWeighted) return { cartons: null as number | null, pieces: null as number | null };
     const net = Math.max(0, item.quantity - (item.returnedQuantity || 0));
-    return item.unitType === 'carton'
-      ? { cartons: net, pieces: 0 }
-      : { cartons: 0, pieces: net };
+    if (item.unitType === 'carton') return { cartons: net, pieces: 0 };
+    // سطر بالقطع لمادة لها تعبئة كرتون: يُعرض كراتين كاملة + باقي القطع (كما في شاشة البيع)
+    const cap = Math.floor(Number(item.piecesPerCarton) || 0);
+    if (cap > 1 && Number.isInteger(net)) return { cartons: Math.floor(net / cap), pieces: net % cap };
+    return { cartons: 0, pieces: net };
   };
   const getPacking = (item: any): number | null => {
     const n = Number(item.piecesPerCarton) || 0;
