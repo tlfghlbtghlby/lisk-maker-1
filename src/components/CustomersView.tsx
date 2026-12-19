@@ -4,6 +4,7 @@ import { fmtDateTime } from '../utils/dateFmt';
 import { matchAr } from '../utils/arabicSearch';
 import { useApp } from '../context/AppContext';
 import ReturnItemsModal from './ReturnItemsModal';
+import CustomerImportModal from './CustomerImportModal';
 import CustomerTelegramModal from './CustomerTelegramModal';
 import CustomerWhatsAppModal from './CustomerWhatsAppModal';
 import CustomerStatementPrint from './CustomerStatementPrint';
@@ -35,7 +36,8 @@ import {
   X,
   Printer,
   Lock,
-  Trash2
+  Trash2,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface CustomersViewProps {
@@ -132,6 +134,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   const customerDebtEntriesInPeriod = (cust: Customer) =>
     debtEntries.filter((d) => d.customerId === cust.id && inPeriod(d.date));
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   
   // Payment modal state
   const [paymentAmount, setPaymentAmount] = useState<number | ''>('');
@@ -491,6 +494,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
             </button>
           )}
 
+
+          <button
+            data-testid="customers-import-excel"
+            onClick={() => setIsImportOpen(true)}
+            className="px-4 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg shadow-xs flex items-center gap-1.5 transition"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>استيراد من Excel</span>
+          </button>
 
           <button
             onClick={() => setIsAddCustomerOpen(true)}
@@ -1460,6 +1472,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       {showBranchDebts && <BranchDebtsModal onClose={() => setShowBranchDebts(false)} />}
       {showAging && <DebtAgingModal onClose={() => setShowAging(false)} />}
       {showOverdue && <OverdueRemindersModal onClose={() => setShowOverdue(false)} />}
+      <CustomerImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
       {returnInvoiceId && <ReturnItemsModal initialInvoiceId={returnInvoiceId} onClose={() => setReturnInvoiceId(null)} />}
     </div>
   );

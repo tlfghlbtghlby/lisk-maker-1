@@ -188,6 +188,7 @@ interface AppContextType {
   sendDebtReminder: (customerId: string) => Promise<{ ok: boolean; sent: number; error?: string }>;
   sendDebtRemindersToAll: (onProgress?: (done: number, total: number) => void) => Promise<{ total: number; sent: number; notLinked: number; failed: number; error?: string }>;
   addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'totalDebt'> & { initialDebt?: number }) => Customer;
+  importCustomers: (adds: { name: string; phone: string; address?: string; notes?: string; initialDebt?: number }[], updates: { id: string; patch: Partial<Customer> }[]) => { added: number; updated: number };
   updateCustomer: (id: string, updates: Partial<Customer>) => void;
   deleteCustomer: (id: string) => void;
   createInvoice: (data: CreateInvoiceInput) => Invoice;
@@ -2374,6 +2375,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ], ctx),
     }));
     return newCust;
+  };
+
+  // استيراد زبائن دفعة واحدة (حفظ وبث مرة واحدة بدل مرة لكل زبون)
+  const importCustomers = (adds: { name: string; phone: string; address?: string; notes?: string; initialDebt?: number }[], updates: { id: string; patch: Partial<Customer> }[]) => {
+    const now = new Date().toISOString();
+    const patchMap = new Map(updates.map(u => [u.id, u.patch]));
+    const created: any[] = adds.map((d, i) => ({
+      id: 'cust_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substring(2, 6),
+      ownerUid: currentUser?.uid || '',
+      name: d.name.trim(), phone: (d.phone || '').trim(), address: (d.address || '').trim(),
+      totalDebt: d.initialDebt || 0, notes: (d.notes || '').trim(),
+      createdAt: now, updatedAt: now,
+    }));
+    const merged = customers.map(c => patchMap.has(c.id) ? { ...c, ...patchMap.get(c.id), updatedAt: now } : c);
+    const updated = [...created, ...merged];
+    setCustomers(updated);
+    try { localStorage.setItem('cached_pos_customers', JSON.stringify(updated)); } catch {}
+    saveStoreToCloud({ customers: updated });
+    broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updated }, currentSessionId, currentUser?.uid);
+    try { logAudit('استيراد زبائن من Excel', `أُضيف ${created.length} وحُدّث ${patchMap.size}`, getActorLabel()); } catch {}
+    return { added: created.length, updated: patchMap.size };
   };
 
   const updateCustomer = (id: string, updates: Partial<Customer>) => {
@@ -4592,6 +4614,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendDebtReminder,
         sendDebtRemindersToAll,
         addCustomer,
+        importCustomers,
         updateCustomer,
         deleteCustomer,
         createInvoice,
