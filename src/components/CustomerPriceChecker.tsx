@@ -332,7 +332,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         if (cachedCatalog) {
           const parsed = JSON.parse(cachedCatalog);
           if (Array.isArray(parsed) && parsed.length > 0) {
+            try { const u = localStorage.getItem(`cache_units_${resolvedStoreId}`); if (u) listUnits = JSON.parse(u) || {}; } catch {}
             setProducts(parsed);
+            setGridOn(localStorage.getItem(`cache_grid_${resolvedStoreId}`) === '1');
             if (cachedName) setStoreName(cachedName);
           }
         }
@@ -395,6 +397,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         if (st.checkerImgSource === 'telegram') { cloudImgMap = {}; cloudImgBase = ''; imgAuto = false; } // تليجرام: الصور لا تنزل إلا عند الضغط
         // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
+        try { localStorage.setItem(`cache_grid_${resolvedStoreId}`, st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false ? '1' : '0'); localStorage.setItem(`cache_units_${resolvedStoreId}`, JSON.stringify(listUnits)); } catch {}
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
         setPlusStore(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
         const cfg: StockConfig = {

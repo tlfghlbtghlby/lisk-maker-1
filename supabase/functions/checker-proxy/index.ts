@@ -171,12 +171,13 @@ Deno.serve(async (req) => {
       if (legacy || granted === 'sw') keys.push('superWholesalePrice');
       if (legacy || granted === 'sp') keys.push('specialPrice');
       const ids = Array.from(new Set([`store_${bare}`, `store_user_${bare}`, bare, `user_${bare}`]));
+      const ovP = rec?.cloud?.delta === true && cl !== sb ? deltaOverlay(cl) : null; // بالتوازي مع قراءة المستند
       for (const id of ids) {
         const { data, error } = await cl.from('documents').select('id,data').eq('collection', 'stores').eq('id', id).maybeSingle();
         if (error || !data || !(data as any).data) continue;
         let d: any = (data as any).data;
-        if (rec?.cloud?.delta === true && cl !== sb) {
-          const ov = await deltaOverlay(cl);
+        if (ovP) {
+          const ov = await ovP;
           d = { ...d, ...(ov.settings ? { settings: ov.settings } : {}), ...(ov.products ? { products: ov.products } : {}) };
         }
         const out: any = pick(d, TOP_FLAGS);
