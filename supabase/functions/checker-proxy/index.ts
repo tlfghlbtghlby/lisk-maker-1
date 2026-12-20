@@ -83,6 +83,28 @@ async function shopClient(rec: any, bare: string) {
   }
   return null;
 }
+
+/** محل بمزامنة التغييرات فقط (cloud.delta): الإعدادات والمواد الحديثة في صفوف r_meta / r_products، والمستند الكبير نسخة قديمة. */
+async function deltaOverlay(cl: any): Promise<{ settings: any | null; products: any[] | null }> {
+  let settings: any = null;
+  let products: any[] | null = null;
+  try {
+    const m = await cl.from('documents').select('id,data').eq('collection', 'r_meta').eq('id', 'settings').maybeSingle();
+    const v = (m?.data as any)?.data;
+    const sv = v && typeof v === 'object' && 'v' in v ? v.v : v;
+    if (sv && typeof sv === 'object') settings = sv;
+  } catch { /* نبقى على المستند */ }
+  try {
+    const list: any[] = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const { data: rows, error } = await cl.from('documents').select('id,data').eq('collection', 'r_products').order('id', { ascending: true }).range(from, from + 999);
+      if (error) { list.length = 0; break; }
+      for (const r of rows || []) { const x = (r as any).data; if (x && typeof x === 'object' && !x._deleted) list.push(x); }
+      if (!rows || rows.length < 1000) { products = list.length ? list : null; break; }
+    }
+  } catch { /* نبقى على المستند */ }
+  return { settings, products };
+}
 const cleanStore = (s: unknown) => String(s || '').trim().replace(/^store_/, '').replace(/^user_/, '').slice(0, 120);
 
 const LEGACY_LEVELS = Deno.env.get('CHECKER_LEGACY_LEVELS') === '1';
@@ -152,7 +174,11 @@ Deno.serve(async (req) => {
       for (const id of ids) {
         const { data, error } = await cl.from('documents').select('id,data').eq('collection', 'stores').eq('id', id).maybeSingle();
         if (error || !data || !(data as any).data) continue;
-        const d: any = (data as any).data;
+        let d: any = (data as any).data;
+        if (rec?.cloud?.delta === true && cl !== sb) {
+          const ov = await deltaOverlay(cl);
+          d = { ...d, ...(ov.settings ? { settings: ov.settings } : {}), ...(ov.products ? { products: ov.products } : {}) };
+        }
         const out: any = pick(d, TOP_FLAGS);
         out.settings = pick(d.settings, SETTINGS_KEYS);
         // الصور على Cloudflare R2 الخاص بالمحل: الرابط من الخادم (لا من إعدادات المحل) ويُفعَّل بقرار المدير فقط
