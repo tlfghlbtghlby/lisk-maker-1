@@ -50,6 +50,7 @@ import { ShiftHeaderButton } from './components/ShiftHeaderButton';
 import { AuthView } from './components/AuthView';
 import { SplashScreen } from './components/SplashScreen';
 import { CustomerPriceChecker } from './components/CustomerPriceChecker';
+import { parseCheckerToken } from './utils/checkerLinks';
 import { Product, Invoice } from './types';
 import { AndroidTopBar, AndroidBottomNav } from './components/AndroidShell';
 import { isAndroidNative } from './utils/platform';
@@ -711,7 +712,8 @@ export default function App() {
   // إذا كان الـ hash يمثل قسماً مستقلاً، لا يُعامل كرمز متجر لفحص الأسعار
   const storeHash = knownSectionRoutes.includes(rawHash) ? '' : rawHash;
   let storeId: string | null = null;
-  const rawToken = (storeHash || searchParams.get('k') || searchParams.get('store') || '').replace(/~(w|sw|sp)$/i, '') || null;
+  // رابط الجملة: الرمز ثم ~ ثم المستوى ثم نقطة ثم رمز التحقق؛ نأخذ رمز المتجر فقط
+  const rawToken = parseCheckerToken(storeHash || searchParams.get('k') || searchParams.get('store') || '').token || null;
   if (rawToken) {
     try {
       if (rawToken.startsWith('store_') || rawToken.startsWith('user_')) {
