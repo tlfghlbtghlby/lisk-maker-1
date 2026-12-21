@@ -437,7 +437,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [modernRightColor, setModernRightColor] = useState(settings.modernHeader?.rightBannerColor ?? '#1e40af');
   const [modernLeftColor, setModernLeftColor] = useState(settings.modernHeader?.leftBannerColor ?? '#ea580c');
   const [modernActivitiesText, setModernActivitiesText] = useState(
-    settings.modernHeader?.activitiesText ?? 'بيع كافة القرطاسية والمستلزمات المدرسية والمكتبية والهدايا ولعب الأطفال'
+    settings.modernHeader?.activitiesText ?? ''
   );
   const [modernBadgeLeftText, setModernBadgeLeftText] = useState(settings.modernHeader?.badgeLeftText ?? 'جملة');
   const [modernBadgeRightText, setModernBadgeRightText] = useState(settings.modernHeader?.badgeRightText ?? 'مفرد');
