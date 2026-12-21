@@ -161,7 +161,7 @@ export const ModernInvoiceHeader: React.FC<ModernInvoiceHeaderProps> = ({
   const leftBg = conf.leftBannerColor || '#ea580c'; // Warm Orange (المعلومات والأنشطة)
   const fontFamily = conf.fontFamily || 'Aref Ruqaa';
   const badgeText = conf.badgeText || 'قرطاسية';
-  const activitiesText = conf.activitiesText || settings.businessSubtitle || 'بيع كافة القرطاسية والمستلزمات المدرسية والمكتبية والهدايا ولعب الأطفال';
+  const activitiesText = conf.activitiesText || settings.businessSubtitle;
   const badgeLeft = conf.badgeLeftText || settings.headerRightSealText || 'جملة';
   const badgeRight = conf.badgeRightText || settings.headerLeftSealText || 'مفرد';
 
