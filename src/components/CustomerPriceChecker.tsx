@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { Html5Qrcode } from 'html5-qrcode';
 import { createScanConfirmer } from '../utils/barcodeValidate';
-import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
+import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy, Menu, Phone, Info, MapPin, Store } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
 import { submitReservation, lookupCustomerCode, setReservationsProxy } from '../utils/reservations';
@@ -66,6 +66,13 @@ const decodeStoreToken = (raw: string | null | undefined): string => {
   }
 };
 
+/** رابط «اتصل بنا» الذي يضعه صاحب المحل: نقبل https و tel و mailto فقط */
+const safeContactUrl = (u: string): string => {
+  const v = (u || '').trim();
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(v) || /^tel:[+\d\s-]{5,20}$/i.test(v) || /^mailto:[^\s"'<>]+$/i.test(v)) return v;
+  if (/^[+\d][\d\s-]{6,18}$/.test(v)) return 'tel:' + v.replace(/\s|-/g, '');
+  return '';
+};
 const IS_LAN = typeof window !== 'undefined' && !!(window as any).__LAN_PRICE__;
 
 // صورة تقريبية للمادة: بحث في ويكيبيديا من جهاز الزبون مباشرة (لا يمر بسحابة المتجر ولا يُخزَّن منه شيء)؛ تُحفظ نتيجة كل اسم في جهاز الزبون فقط.
@@ -142,18 +149,19 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: (
   const approx = !lan && !!src && !tgSrc;
   useEffect(() => { if (!near || lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc]);
   return (
-    <div className="rounded-xl border border-slate-800 bg-[#070d18] overflow-hidden flex flex-col" data-testid="grid-tile">
+    <div className="rounded-2xl border border-slate-800 bg-[#0b1424] overflow-hidden flex flex-col shadow-md" data-testid="grid-tile">
       <div ref={boxRef} className="relative aspect-square w-full overflow-hidden bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
         {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" onError={() => setSrcErr(true)} /> : <span className="text-2xl opacity-30">🛒</span>}
         {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5">⤢</button>}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
         <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
       </div>
-      <button type="button" data-testid="tile-main" onClick={onAdd || onOpen} className="p-1.5 text-center space-y-0.5">
-        <div className="text-[10px] font-bold text-slate-100 leading-tight line-clamp-2 min-h-[2.2em]">{item.name}</div>
-        <div className="text-[10px] font-black text-emerald-400">{price}</div>
+      <button type="button" data-testid="tile-main" onClick={onOpen} className="p-2 text-right space-y-1 flex-1">
+        <div className="text-xs font-bold text-slate-100 leading-snug line-clamp-2 min-h-[2.4em]">{item.name}</div>
+        <div className="text-sm font-black text-emerald-400">{price}</div>
       </button>
-      {onAdd && <button type="button" onClick={onAdd} className="text-[10px] font-bold bg-emerald-600/80 text-white py-1">+ أضف</button>}
+      {onAdd ? <button type="button" data-testid="tile-add" onClick={onAdd} className="text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white py-2 flex items-center justify-center gap-1"><ShoppingCart className="w-3.5 h-3.5" /> أضف للسلة</button>
+        : <button type="button" onClick={onOpen} className="text-xs font-bold bg-slate-700 text-slate-100 py-2">عرض</button>}
     </div>
   );
 };
@@ -227,9 +235,13 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [cartOpen, setCartOpen] = useState(false);
   const [cartNote, setCartNote] = useState('');
   const [cartMsg, setCartMsg] = useState<string | null>(null);
-  // حجز للمتجر (قارئ الأسعار المتقدم، أونلاين فقط)
+  // طلب للمتجر (قارئ الأسعار المتقدم، أونلاين فقط)
   const [plusStore, setPlusStore] = useState<string | null>(null);
   const [gridOn, setGridOn] = useState(false);
+  // قائمة الموقع (للزبائن): يكتبها صاحب المحل من الإعدادات
+  const [site, setSite] = useState<{ contact: string; about: string; location: string; services: string }>(() => { try { const r = localStorage.getItem(`cache_site_${decodeStoreToken(initialStoreId || parseCheckerToken(window.location.hash).token)}`); if (r) return JSON.parse(r); } catch {} return { contact: '', about: '', location: '', services: '' }; });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [infoKey, setInfoKey] = useState<'' | 'about' | 'location' | 'services'>('');
   /** عرض التصنيفات للزبون (في القارئ المتقدم): لا تظهر المواد إلا بعد اختيار تصنيف */
   const [catsOn, setCatsOn] = useState(false);
   const [cat, setCat] = useState('');
@@ -253,8 +265,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     try {
       await submitReservation(plusStore, { name: rsvName.trim(), phone: rsvPhone.trim(), address: rsvAddr.trim(), note: cartNote.trim(), code: hasCode ? rsvCode.trim() : '', total: cart.reduce((n, l) => n + l.qty * l.price, 0), items: cart.map(l => ({ id: l.key, name: l.name + (unitName(l) ? ` (${unitName(l)})` : ''), barcode: l.barcode, price: l.price, qty: l.qty })) });
       try { localStorage.setItem('rsv_name', rsvName.trim()); localStorage.setItem('rsv_phone', rsvPhone.trim()); localStorage.setItem('rsv_addr', rsvAddr.trim()); } catch {}
-      setCart([]); setCartOpen(false); setCartMsg('✓ أُرسل حجزك إلى المتجر'); setTimeout(() => setCartMsg(null), 3500);
-    } catch (e: any) { setRsvInfo({ ok: false, text: /disabled/.test(String(e?.message)) ? 'الحجز غير مفعّل لهذا المتجر' : 'تعذّر إرسال الحجز، حاول مجدداً' }); }
+      setCart([]); setCartOpen(false); setCartMsg('✓ أُرسل طلبك إلى المتجر'); setTimeout(() => setCartMsg(null), 3500);
+    } catch (e: any) { setRsvInfo({ ok: false, text: /disabled/.test(String(e?.message)) ? 'الطلب غير مفعّل لهذا المتجر' : 'تعذّر إرسال الطلب، حاول مجدداً' }); }
     setRsvBusy(false);
   };
   useEffect(() => { try { localStorage.setItem(cartKey, JSON.stringify(cart)); } catch {} }, [cart, cartKey]);
@@ -404,8 +416,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         cloudImgBase = r2b || (typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '');
         listUnits = st.checkerListUnits && typeof st.checkerListUnits === 'object' ? st.checkerListUnits : {};
         if (st.checkerImgSource === 'telegram') { cloudImgMap = {}; cloudImgBase = ''; imgAuto = false; } // تليجرام: الصور لا تنزل إلا عند الضغط
-        // الحجز: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
+        // الطلب: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
+        { const si = { contact: String(st.checkerContactUrl || ''), about: String(st.checkerAbout || ''), location: String(st.checkerLocation || ''), services: String(st.checkerServices || '') }; setSite(si); try { localStorage.setItem(`cache_site_${resolvedStoreId}`, JSON.stringify(si)); } catch {} }
         try { localStorage.setItem(`cache_grid_${resolvedStoreId}`, st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false ? '1' : '0'); localStorage.setItem(`cache_units_${resolvedStoreId}`, JSON.stringify(listUnits)); } catch {}
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
         setPlusStore(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && foundDocId.startsWith('store_') ? foundDocId.replace(/^store_/, '') : null);
@@ -880,12 +893,51 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   // =========================================================================
   // حالة وجود متجر محدد (تم فك التشفير بنجاح وجلب المواد)
   // =========================================================================
+  const searchBox = (
+    <div className="relative flex-1 min-w-0">
+      <input
+        type="text"
+        placeholder={IS_LAN ? 'اكتب هنا...' : 'ابحث عن مادة...'}
+        value={searchTerm}
+        onChange={(e) => handleInputChange(e.target.value)}
+        className="w-full bg-[#060b13] border border-emerald-500/40 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400 font-medium"
+        style={{ fontFamily: "'Segoe UI', Tahoma, Arial, sans-serif" }}
+      />
+      {searchTerm ? (
+        <button onClick={() => { setSearchTerm(''); setScannedProduct(null); setNotFound(false); }} className="absolute left-3 top-2.5 text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
+      ) : (
+        <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+      )}
+    </div>
+  );
+  const contactHref = safeContactUrl(site.contact);
+  const menuItems: { key: string; label: string; icon: React.ReactNode; show: boolean; run: () => void }[] = [
+    { key: 'contact', label: 'اتصل بنا', icon: <Phone className="w-4 h-4" />, show: !!contactHref, run: () => { window.open(contactHref, '_blank', 'noopener,noreferrer'); setMenuOpen(false); } },
+    { key: 'about', label: 'نبذة عنا', icon: <Info className="w-4 h-4" />, show: !!site.about.trim(), run: () => { setInfoKey('about'); setMenuOpen(false); } },
+    { key: 'location', label: 'موقعنا', icon: <MapPin className="w-4 h-4" />, show: !!site.location.trim(), run: () => { setInfoKey('location'); setMenuOpen(false); } },
+    { key: 'services', label: 'خدماتنا', icon: <Store className="w-4 h-4" />, show: !!site.services.trim(), run: () => { setInfoKey('services'); setMenuOpen(false); } },
+  ];
+
   return (
     <div className="min-h-screen bg-[#060b13] text-white p-4 font-sans flex flex-col items-center selection:bg-emerald-500" dir="rtl">
-      <div className="w-full max-w-md space-y-4">
+      {!IS_LAN && (
+        <div className="sticky top-0 z-30 w-full max-w-5xl -mt-4 pt-3 pb-2 mb-2 bg-[#060b13]/95 backdrop-blur" data-testid="site-bar">
+          <div className="flex items-center gap-2">
+            <button type="button" aria-label="القائمة" data-testid="site-menu-btn" onClick={() => setMenuOpen(true)} className="shrink-0 w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 flex items-center justify-center"><Menu className="w-5 h-5" /></button>
+            {searchBox}
+            <button type="button" aria-label={scannerActive ? 'إغلاق الكاميرا' : 'فتح الكاميرا'} data-testid="site-cam-btn" onClick={scannerActive ? stopCamera : startCamera} className={`shrink-0 w-10 h-10 rounded-xl border flex items-center justify-center ${scannerActive ? 'bg-rose-600 border-rose-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-100'}`}><Camera className="w-5 h-5" /></button>
+            <button type="button" aria-label="السلة" onClick={() => setCartOpen(true)} className="relative shrink-0 w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center">
+              <ShoppingCart className="w-5 h-5" />
+              {cartCount > 0 && <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center">{cartCount}</span>}
+            </button>
+          </div>
+          <h1 className="text-center text-base font-black text-slate-100 mt-2">{storeName}</h1>
+        </div>
+      )}
+      <div className={`w-full ${IS_LAN ? 'max-w-md' : 'max-w-5xl'} space-y-4`}>
         
         {/* الترويسة العصرية */}
-        <div className="flex items-center justify-between pt-2 pb-1">
+        {IS_LAN && <div className="flex items-center justify-between pt-2 pb-1">
           <div>
             <h1 className="text-xl font-black text-slate-100 tracking-tight">{storeName}</h1>
             <p className="text-xs text-emerald-400 font-medium">فحص أسعار المواد بالباركود</p>
@@ -893,10 +945,10 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           <div className="px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
             محلي ({products.length} مادة)
           </div>
-        </div>
+        </div>}
 
         {/* الكاميرا */}
-        <div className="bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg">
+        <div className={`bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg ${!IS_LAN && !scannerActive ? 'hidden' : ''} ${!IS_LAN ? 'max-w-md w-full mx-auto' : ''}`}>
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-slate-200">كاميرا فحص الباركود</span>
             <button
@@ -940,6 +992,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
 
         {/* مربع البحث والنتائج */}
         <div className="bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg space-y-3">
+          {IS_LAN && (<>
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold text-slate-300">البحث بالاسم أو كتابة الباركود</div>
             <button
@@ -953,30 +1006,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             </button>
           </div>
           
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="اكتب هنا..."
-              value={searchTerm}
-              onChange={(e) => handleInputChange(e.target.value)}
-              className="w-full bg-[#060b13] border border-emerald-500/40 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400 font-medium"
-              style={{ fontFamily: "'Segoe UI', Tahoma, Arial, sans-serif" }}
-            />
-            {searchTerm ? (
-              <button
-                onClick={() => {
-                  setSearchTerm('');
-                  setScannedProduct(null);
-                  setNotFound(false);
-                }}
-                className="absolute left-3 top-2.5 text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            ) : (
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-            )}
-          </div>
+          <div className="flex">{searchBox}</div>
+          </>)}
 
           {/* بطاقة النتيجة الكبيرة عند مطابقة الباركود */}
           {scannedProduct && (
@@ -1042,7 +1073,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                   </div>
                 )}
                 {catsOn && cats.length > 0 && !cat && !searching && <div className="text-center text-xs text-slate-400 p-6">اختر تصنيفاً من الأعلى لعرض مواده، أو ابحث باسم المادة</div>}
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className={IS_LAN ? "grid grid-cols-4 gap-1.5" : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"}>
                   {src.slice(0, gridLimit).map((item, idx) => (
                     <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => { setBackY(window.scrollY); setScannedProduct(item); playBeep(); window.scrollTo({ top: 0 }); }} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
                   ))}
@@ -1121,6 +1152,34 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-bold shadow-xl">{cartMsg}</div>
       )}
 
+      {menuOpen && !IS_LAN && (
+        <div className="fixed inset-0 z-50 bg-black/60" dir="rtl" onClick={() => setMenuOpen(false)}>
+          <div className="absolute right-0 top-0 bottom-0 w-72 max-w-[80%] bg-[#0b1424] border-l border-slate-700 p-4 space-y-2 shadow-2xl" onClick={e => e.stopPropagation()} data-testid="site-menu">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <span className="text-sm font-black text-white">{storeName}</span>
+              <button type="button" onClick={() => setMenuOpen(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            {menuItems.filter(m => m.show).map(m => (
+              <button key={m.key} type="button" onClick={m.run} className="w-full flex items-center gap-3 px-3 py-3 rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-100 text-sm font-bold">{m.icon}<span>{m.label}</span></button>
+            ))}
+            {menuItems.every(m => !m.show) && <div className="text-xs text-slate-500 p-3">لا توجد معلومات بعد.</div>}
+          </div>
+        </div>
+      )}
+      {infoKey && !IS_LAN && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" dir="rtl" onClick={() => setInfoKey('')}>
+          <div className="bg-[#0b1424] border border-slate-700 rounded-2xl w-full max-w-md max-h-[85vh] overflow-y-auto p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <span className="text-base font-black text-white">{infoKey === 'about' ? 'نبذة عنا' : infoKey === 'location' ? 'موقعنا' : 'خدماتنا'}</span>
+              <button type="button" onClick={() => setInfoKey('')} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">{site[infoKey]}</p>
+            {infoKey === 'location' && /^https?:\/\/[^\s"'<>]+$/i.test(site.location.trim()) && (
+              <a href={site.location.trim()} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold"><MapPin className="w-4 h-4" /> فتح الموقع على الخريطة</a>
+            )}
+          </div>
+        </div>
+      )}
       {cartOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl" onClick={() => setCartOpen(false)}>
           <div className="bg-[#0b1424] border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
@@ -1164,13 +1223,13 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                 <div className="flex items-center justify-between text-sm font-bold text-white"><span>المجموع</span><span className="text-amber-400 font-black">{cartTotal.toLocaleString()} دينار</span></div>
                 {plusStore && (
                   <div className="space-y-2 rounded-xl border border-indigo-700/60 p-3 bg-indigo-950/30" data-testid="rsv-form">
-                    <div className="text-xs font-bold text-indigo-200">إرسال حجز للمتجر</div>
+                    <div className="text-xs font-bold text-indigo-200">إرسال طلب للمتجر</div>
                     <div className="flex gap-2"><input data-testid="rsv-code" value={rsvCode} onChange={e => setRsvCode(e.target.value)} placeholder="رمزك الخاص (إن وُجد)" className="flex-1 bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" /><button type="button" data-testid="rsv-code-ok" onClick={applyCode} className="px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold">تأكيد</button></div>
                     <input data-testid="rsv-name" value={rsvName} onChange={e => setRsvName(e.target.value)} placeholder="الاسم" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
                     <input data-testid="rsv-phone" value={rsvPhone} onChange={e => setRsvPhone(e.target.value)} placeholder="رقم الهاتف" inputMode="tel" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
                     <input value={rsvAddr} onChange={e => setRsvAddr(e.target.value)} placeholder="العنوان (اختياري)" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
                     {rsvInfo && <div className={`text-[11px] font-bold ${rsvInfo.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{rsvInfo.text}</div>}
-                    <button type="button" data-testid="rsv-send" disabled={rsvBusy} onClick={sendReservation} className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold disabled:opacity-50">{rsvBusy ? 'جارٍ الإرسال...' : '📥 إرسال الحجز'}</button>
+                    <button type="button" data-testid="rsv-send" disabled={rsvBusy} onClick={sendReservation} className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold disabled:opacity-50">{rsvBusy ? 'جارٍ الإرسال...' : '📥 إرسال الطلب'}</button>
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-2">
