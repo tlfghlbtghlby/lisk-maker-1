@@ -79,6 +79,7 @@ function SiteTheme() {
           </label>))}
       </div>
       <input value={th.bgImage || ''} onChange={e => set('bgImage', e.target.value.trim())} placeholder="رابط صورة الخلفية (https://...) - اتركه فارغاً بلا صورة" dir="ltr" className={inp + ' w-full'} />
+      <input value={th.defaultImg || ''} onChange={e => set('defaultImg', e.target.value.trim())} placeholder="صورة المادة الافتراضية (رابط https) تظهر للمواد بلا صورة بدل أيقونة السلة" dir="ltr" className={inp + ' w-full'} />
       <label className="block text-[11px] text-slate-300">تغويش الخلفية: {Number(th.bgBlur) || 0}
         <input type="range" min={0} max={24} value={Number(th.bgBlur) || 0} onChange={e => set('bgBlur', Number(e.target.value))} className="w-full" /></label>
       <label className="block text-[11px] text-slate-300">تعتيم الخلفية: {Number(th.bgDim) || 0}%

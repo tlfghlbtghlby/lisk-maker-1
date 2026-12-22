@@ -73,6 +73,8 @@ const safeContactUrl = (u: string): string => {
   if (/^[+\d][\d\s-]{6,18}$/.test(v)) return 'tel:' + v.replace(/\s|-/g, '');
   return '';
 };
+/** صورة المادة الافتراضية التي يحددها صاحب المحل (بدل أيقونة السلة) */
+let siteDefaultImg = '';
 const IS_LAN = typeof window !== 'undefined' && !!(window as any).__LAN_PRICE__;
 
 // صورة تقريبية للمادة: بحث في ويكيبيديا من جهاز الزبون مباشرة (لا يمر بسحابة المتجر ولا يُخزَّن منه شيء)؛ تُحفظ نتيجة كل اسم في جهاز الزبون فقط.
@@ -151,7 +153,7 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: (
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#0b1424] overflow-hidden flex flex-col shadow-md" data-testid="grid-tile">
       <div ref={boxRef} className="relative aspect-square w-full overflow-hidden bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
-        {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" onError={() => setSrcErr(true)} /> : <span className="text-2xl opacity-30">🛒</span>}
+        {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" onError={() => setSrcErr(true)} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" className="absolute inset-0 w-full h-full object-contain p-2" /> : <span className="text-2xl opacity-30">🛒</span>}
         {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5">⤢</button>}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
         <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
@@ -249,7 +251,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [infoKey, setInfoKey] = useState<'' | 'about' | 'location' | 'services'>('');
   /** عرض التصنيفات للزبون (في القارئ المتقدم): لا تظهر المواد إلا بعد اختيار تصنيف */
   const [catsOn, setCatsOn] = useState(false);
-  const [cat, setCat] = useState('');
+  // حالة العرض تُحفظ للجلسة: إن أُعيد تحميل الصفحة (مثلاً بعد التنقل بين التطبيقات) يرجع الزبون لنفس التصنيف والمادة
+  const viewKey = decodeStoreToken(initialStoreId || parseCheckerToken(window.location.hash).token) || 'x';
+  const [cat, setCat] = useState<string>(() => { try { return IS_LAN ? '' : sessionStorage.getItem(`ck_cat_${viewKey}`) || ''; } catch { return ''; } });
+  useEffect(() => { try { sessionStorage.setItem(`ck_cat_${viewKey}`, cat); } catch {} }, [cat]);
+  const restoredRef = useRef(false);
   const [gridLimit, setGridLimit] = useState(40);
   const [zoomImg, setZoomImg] = useState<{ src: string; approx: boolean } | null>(null);
   const [rsvName, setRsvName] = useState(() => { try { return localStorage.getItem('rsv_name') || ''; } catch { return ''; } });
@@ -904,21 +910,30 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     backYRef.current = window.scrollY; setBackY(window.scrollY); setScannedProduct(item); playBeep(); window.scrollTo({ top: 0 });
     if (!IS_LAN) { try { window.history.pushState({ ckProd: 1 }, ''); } catch {} }
   };
-  const closeProduct = () => { const y = backYRef.current; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); };
+  const closeProduct = () => { try { sessionStorage.removeItem(`ck_open_${viewKey}`); } catch {}
+    const y = backYRef.current; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); };
   const goBack = () => { if (!IS_LAN && (window.history.state as any)?.ckProd) window.history.back(); else closeProduct(); };
   useEffect(() => {
     if (IS_LAN) return;
-    const on = () => { setScannedProduct((prev) => { if (prev) { const y = backYRef.current; setTimeout(() => window.scrollTo({ top: y }), 30); } return null; }); setBackY(null); };
+    const on = () => { try { sessionStorage.removeItem(`ck_open_${viewKey}`); } catch {} setScannedProduct((prev) => { if (prev) { const y = backYRef.current; setTimeout(() => window.scrollTo({ top: y }), 30); } return null; }); setBackY(null); };
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
   }, []);
   const pageMode = !IS_LAN && !!scannedProduct;
+  useEffect(() => { if (IS_LAN || !scannedProduct) return; try { sessionStorage.setItem(`ck_open_${viewKey}`, scannedProduct.id); } catch {} }, [scannedProduct]);
+  useEffect(() => {
+    if (IS_LAN || restoredRef.current || !products.length) return;
+    restoredRef.current = true;
+    try { const id = sessionStorage.getItem(`ck_open_${viewKey}`); if (id) { const it = products.find((x) => x.id === id); if (it) { setScannedProduct(it); try { window.history.pushState({ ckProd: 1 }, ''); } catch {} } } } catch {}
+  }, [products]);
   useEffect(() => { if (pageMode && scannerActive) void stopCamera(); }, [pageMode]);
   // ألوان الموقع: تُطبَّق على الصفحة بالمتغيرات (لا تمسّ صفحة الموظف المحلية)
   const T = theme || {};
   const hexA = (h: string, a: number) => { const m = /^#([0-9a-f]{6})$/i.exec(h || ''); if (!m) return h; const n = parseInt(m[1], 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
   const okHex = (h: any, d: string) => (typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? h : d);
   const tBg = okHex(T.bg, '#060b13'), tBar = okHex(T.bar, '#060b13'), tCard = okHex(T.card, '#0b1424'), tText = okHex(T.text, '#f1f5f9'), tPrice = okHex(T.price, '#34d399'), tBtn = okHex(T.btn, '#059669');
+  const defImg = typeof T.defaultImg === 'string' && /^https:\/\/[^\s"'<>()]+$/i.test(T.defaultImg.trim()) ? T.defaultImg.trim() : '';
+  siteDefaultImg = IS_LAN ? '' : defImg;
   const cardA = Math.min(1, Math.max(0.3, (Number(T.cardOpacity) || 100) / 100));
   const bgImg = typeof T.bgImage === 'string' && /^https:\/\/[^\s"'<>()]+$/i.test(T.bgImage.trim()) ? T.bgImage.trim() : '';
   const bgBlur = Math.min(24, Math.max(0, Number(T.bgBlur) || 0));
@@ -1067,7 +1082,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
               {(() => {
                 // فتح التفاصيل = ضغط من الزبون: تظهر الصورة كبيرة فوق المعلومات، وإن لم توجد يبقى الشكل السابق
                 const d = IS_LAN ? (scannedProduct.img ? `/img/${encodeURIComponent(scannedProduct.id)}.jpg` : null) : (cloudImgUrl(scannedProduct.id) || tgImgUrl(scannedProduct.id));
-                return d ? <img src={d} alt="" className="w-full max-h-72 object-contain rounded-xl mb-3 bg-black/20" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />;
+                return d ? <img src={d} alt="" className="w-full max-h-72 object-contain rounded-xl mb-3 bg-black/20" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : (!IS_LAN && siteDefaultImg ? <img src={siteDefaultImg} alt="" className="w-full max-h-60 object-contain rounded-xl mb-3 bg-black/20" /> : <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />);
               })()}
               <div className="text-xs text-slate-400 mb-1">اسم المادة</div>
               <h2 className="text-xl font-bold text-white mb-4">{scannedProduct.name}</h2>
