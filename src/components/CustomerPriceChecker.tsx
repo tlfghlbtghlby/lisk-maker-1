@@ -3,7 +3,7 @@ import type { Html5Qrcode } from 'html5-qrcode';
 import { createScanConfirmer } from '../utils/barcodeValidate';
 import { sfResolve, SfConfig, SF_FONTS } from '../utils/storefrontTheme';
 import { sfCss, SfBar, SfHero, SfContact, SfFoot, SfSkeleton, SfEmptyCart, SfClose, SfMore } from './storefront';
-import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy, Menu, Phone, Info, MapPin, Store, ShoppingBag, Sparkles, LayoutGrid, ChevronDown } from 'lucide-react';
+import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy, Menu, Phone, Info, MapPin, Store, ShoppingBag, Sparkles, LayoutGrid, ChevronDown, Download } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
 import { submitReservation, lookupCustomerCode, setReservationsProxy } from '../utils/reservations';
@@ -113,6 +113,7 @@ let cloudImgMap: Record<string, number> = {};
 let cloudImgBase = '';
 let listUnits: Record<string, string> = {}; // وحدة السعر المعروض في القائمة لكل مستوى: piece | dozen | carton
 let sfC: SfConfig | null = null; // إعدادات تصميم الموقع (تُضبط عند كل عرض)
+const imgLoaded = new Set<string>(); // مواد ضغط الزبون على تنزيل صورتها (تبقى محمّلة)
 let imgAuto = false; // يضبطه المدير: الصور تنزل تلقائياً مع التمرير بدل زر ⬇
 const cloudImgUrl = (id: string): string | null => { const v = cloudImgMap[id]; return cloudImgBase && v ? `${cloudImgBase}${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.jpg?v=${v}` : null; };
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
@@ -171,7 +172,10 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?
   const direct = direct0 && tries > 0 ? `${direct0}${direct0.includes('?') ? '&' : '?'}r=${tries}` : direct0;
   // الصورة المرفوعة تُعاد محاولتها مرتين عند التعثر (ضغط الطلبات) ثم تظهر الصورة التقريبية بدل الاختفاء
   const onImgErr = () => { if (!lan && tries < 2) setTimeout(() => setTries((t) => t + 1), 1200 * (tries + 1)); else setSrcErr(true); };
-  const src = near ? (srcErr ? apxSrc : (direct || apxSrc)) : null;
+  const [pressed, setPressed] = useState(() => imgLoaded.has(item.id));
+  // التنزيل التلقائي مُوقَف من الإدارة: صورة المحل لا تُنزَّل إلا بضغط زر التنزيل (توفيراً للنقل)
+  const gated = !lan && !imgAuto && !!direct0 && !pressed;
+  const src = near ? (srcErr ? apxSrc : gated ? null : (direct || apxSrc)) : null;
   const approx = !lan && !!src && (!tgSrc || srcErr);
   useEffect(() => { if (!near || lan || ((tgSrc || cSrc) && !srcErr)) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc, srcErr]);
   if (!lan && sfC) {
@@ -182,6 +186,7 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?
           {src ? <img src={src} alt="" onError={onImgErr} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" /> : <span style={{ fontSize: 34, opacity: .25 }}>🛒</span>}
           {approx && <span style={{ position: 'absolute', top: 6, right: 6, fontSize: 10, background: 'rgba(0,0,0,.45)', color: '#fff', borderRadius: 99, padding: '2px 8px' }}>صورة تقريبية</span>}
           {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(src, approx); }} style={{ position: 'absolute', top: 6, left: 6, width: 26, height: 26, borderRadius: 99, background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 12 }}>⤢</button>}
+          {gated && near && <button type="button" data-testid="tile-dl" aria-label="تنزيل الصورة" title="تنزيل الصورة" className="sf-dl" onClick={(e) => { e.stopPropagation(); imgLoaded.add(item.id); setPressed(true); }}><Download size={17} /></button>}
           {badge}
         </div>
         <button type="button" data-testid="tile-main" onClick={onOpen} className="sf-bd">
