@@ -42,7 +42,7 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
   const setMeta = async (r: Reservation, meta: ReservationMeta) => { try { await updateReservationMeta(owner, r.id, meta); } catch { say('تعذّر حفظ التعديل في السحابة'); } await refreshReservations(); };
   const setStatus = async (r: Reservation, from: string[], to: string): Promise<boolean> => {
     setBusy(r.id);
-    try { const ok = await changeReservationStatus(owner, r.id, from, to); if (!ok) say('تغيّرت حالة هذا الحجز من جهاز آخر. تم التحديث.'); await refreshReservations(); setBusy(''); return ok; }
+    try { const ok = await changeReservationStatus(owner, r.id, from, to); if (!ok) say('تغيّرت حالة هذا الطلب من جهاز آخر. تم التحديث.'); await refreshReservations(); setBusy(''); return ok; }
     catch { say('تعذّر الاتصال بالسحابة'); setBusy(''); return false; }
   };
 
@@ -51,19 +51,19 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
     const c = r.meta?.customerId ? customers.find((x: any) => x.id === r.meta!.customerId) : null;
     const credit = r.meta?.saleType === 'credit';
     const items = (r.items || []).map((i: any) => { const p = products.find((x: any) => x.id === i.id); return { productId: i.id, productName: i.name, code: i.barcode || p?.code || '', unit: p?.unit || 'قطعة', priceType: 'retail', unitType: 'piece', costPrice: p?.costPrice || 0, unitPrice: i.price, quantity: i.qty, total: i.price * i.qty }; });
-    return { id: 'rsv_' + r.id, invoiceNumber: 'حجز-' + r.id.slice(0, 4).toUpperCase(), type: credit ? 'credit' : 'direct', customerId: c?.id, customerName: cName(r), customerPhone: cPhone(r), items, subtotal: r.total, discount: 0, total: r.total, paidAmount: 0, remainingAmount: r.total, previousDebt: c?.totalDebt || 0, currentTotalDebt: (c?.totalDebt || 0) + (credit ? r.total : 0), status: 'unpaid', notes: r.meta?.note2 || r.note || '', date: r.created_at, totalCost: 0, netProfit: 0, salesRepName: r.meta?.repName, showRepOnInvoice: !!r.meta?.repName };
+    return { id: 'rsv_' + r.id, invoiceNumber: 'طلب-' + r.id.slice(0, 4).toUpperCase(), type: credit ? 'credit' : 'direct', customerId: c?.id, customerName: cName(r), customerPhone: cPhone(r), items, subtotal: r.total, discount: 0, total: r.total, paidAmount: 0, remainingAmount: r.total, previousDebt: c?.totalDebt || 0, currentTotalDebt: (c?.totalDebt || 0) + (credit ? r.total : 0), status: 'unpaid', notes: r.meta?.note2 || r.note || '', date: r.created_at, totalCost: 0, netProfit: 0, salesRepName: r.meta?.repName, showRepOnInvoice: !!r.meta?.repName };
   };
   const confirmText = (r: Reservation, note2: string) => {
     const lines = (r.items || []).map((i, n) => `${n + 1}) ${i.name} × ${i.qty} = ${m(i.price * i.qty)}`);
-    return [`✅ تم تأكيد حجزك — ${settings.storeName || ''}`, '', ...lines, '', `المجموع: ${m(r.total)}`, note2 ? `\n📝 ${note2}` : ''].join('\n').trim();
+    return [`✅ تم تأكيد طلبك — ${settings.storeName || ''}`, '', ...lines, '', `المجموع: ${m(r.total)}`, note2 ? `\n📝 ${note2}` : ''].join('\n').trim();
   };
 
   // ===== قبول بعد تأكيد المعلومات =====
   const accept = async (r: Reservation, f: { name: string; phone: string; address: string; customerId: string; note2: string; sendTg: boolean; sendWa: boolean }) => {
     const short = (r.items || []).filter(i => { const p = products.find((x: any) => x.id === i.id); return p && p.stock < i.qty; }).map(i => i.name);
-    if (short.length && !confirm(`الكمية المتوفرة أقل من المطلوب في: ${short.join('، ')}\nهل تقبل الحجز رغم ذلك؟`)) return;
+    if (short.length && !confirm(`الكمية المتوفرة أقل من المطلوب في: ${short.join('، ')}\nهل تقبل الطلب رغم ذلك؟`)) return;
     const ok = await setStatus(r, ['new'], 'accepted'); if (!ok) { setConfirmR(null); return; }
-    deduct(r, -1, `حجز زبون (${f.name || r.id.slice(0, 4)})`);
+    deduct(r, -1, `طلب زبون (${f.name || r.id.slice(0, 4)})`);
     const meta: ReservationMeta = { customerId: f.customerId || undefined, cust: { name: f.name, phone: f.phone, address: f.address }, note2: f.note2 || undefined, acceptedAt: new Date().toISOString() };
     const r2: Reservation = { ...r, meta: { ...(r.meta || {}), ...meta } };
     await setMeta(r, meta); setConfirmR(null);
@@ -83,14 +83,14 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
       const credit = f.saleType === 'credit';
       const cid = r.meta?.customerId;
       const items = (r.items || []).map((i: any) => { const p = products.find((x: any) => x.id === i.id); return { productId: i.id, productName: i.name, code: i.barcode || p?.code || '', unit: p?.unit || 'قطعة', priceType: 'retail', unitType: 'piece', costPrice: p?.costPrice || 0, unitPrice: i.price, quantity: i.qty, total: i.price * i.qty, subtotal: i.price * i.qty, discount: 0 }; });
-      const inv = createInvoice({ type: credit ? 'credit' : 'direct', customerId: cid || undefined, customerName: cName(r), customerPhone: cPhone(r), items, discount: 0, paidAmount: credit ? 0 : r.total, notes: r.meta?.note2 || r.note || 'من حجز زبون', salesRepId: f.repId || r.meta?.repId || undefined, skipStock: true, reservationId: r.id } as any);
-      if (credit && !cid) say('تنبيه: الحجز آجل لكن غير مربوط بزبون مسجل، لذلك لم يُضف دين على أي حساب');
+      const inv = createInvoice({ type: credit ? 'credit' : 'direct', customerId: cid || undefined, customerName: cName(r), customerPhone: cPhone(r), items, discount: 0, paidAmount: credit ? 0 : r.total, notes: r.meta?.note2 || r.note || 'من طلب زبون', salesRepId: f.repId || r.meta?.repId || undefined, skipStock: true, reservationId: r.id } as any);
+      if (credit && !cid) say('تنبيه: الطلب آجل لكن غير مربوط بزبون مسجل، لذلك لم يُضف دين على أي حساب');
       else say(`✓ سُجّلت القائمة ${inv.invoiceNumber} في سجل القوائم${credit ? ' وأُضيف الدين على الزبون' : ''}`);
       return { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber };
-    } catch { say('تعذّر تسجيل قائمة البيع للحجز'); return {}; }
+    } catch { say('تعذّر تسجيل قائمة البيع للطلب'); return {}; }
   };
 
-  // الحجز نُسخ لنقطة البيع وبِيع من هناك: هنا تتغير الحالة فقط إلى «تم التجهيز» (بلا قائمة جديدة ولا خصم مخزون)
+  // الطلب نُسخ لنقطة البيع وبِيع من هناك: هنا تتغير الحالة فقط إلى «تم التجهيز» (بلا قائمة جديدة ولا خصم مخزون)
   const quickReady = async (r: Reservation) => {
     const ok = await setStatus(r, ['accepted'], 'ready');
     if (ok) await setMeta(r, { readyAt: new Date().toISOString() });
@@ -99,7 +99,7 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
   const toPOS = async (r: Reservation) => {
     const inv = toInvoice(r);
     openReservationInDraft(inv.items, cName(r), cPhone(r), inv.notes || undefined, { saleType: r.meta?.saleType === 'credit' ? 'credit' : 'direct', selectedCustomerId: r.meta?.customerId || '', selectedSalesRepId: r.meta?.repId || '' });
-    if (!r.meta?.inPos) { deduct(r, 1, 'نسخ الحجز إلى نقطة البيع (يُخصم عند البيع)'); await setMeta(r, { inPos: true }); }
+    if (!r.meta?.inPos) { deduct(r, 1, 'نسخ الطلب إلى نقطة البيع (يُخصم عند البيع)'); await setMeta(r, { inPos: true }); }
     setOpen(false); window.dispatchEvent(new CustomEvent('mufakir:goto', { detail: 'pos' }));
   };
 
@@ -137,9 +137,9 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
           {r.status === 'accepted' && <>
             <button onClick={() => setPreview({ r })} className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold">👁️ معاينة</button>
             <button data-testid="res-cashier" disabled={busy === r.id} onClick={() => toPOS(r)} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold">📋 نسخ إلى نقطة البيع</button>
-            {mt.inPos && <button data-testid="res-ready-pos" disabled={busy === r.id} title="الحجز بِيع من نقطة البيع: تغيير الحالة فقط" onClick={() => void quickReady(r)} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold">تم التجهيز لنقطة البيع</button>}
+            {mt.inPos && <button data-testid="res-ready-pos" disabled={busy === r.id} title="الطلب بِيع من نقطة البيع: تغيير الحالة فقط" onClick={() => void quickReady(r)} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold">تم التجهيز لنقطة البيع</button>}
             <button data-testid="res-ready" disabled={busy === r.id} onClick={() => setPrepR(r)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">تم التجهيز</button>
-            <button disabled={busy === r.id} onClick={() => { if (confirm('إلغاء الحجز؟' + (mt.inPos ? '' : ' وإرجاع المواد للمخزن'))) void setStatus(r, ['accepted'], 'cancelled').then(ok => { if (ok && !mt.inPos) deduct(r, 1, 'إلغاء حجز'); }); }} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold">إلغاء</button></>}
+            <button disabled={busy === r.id} onClick={() => { if (confirm('إلغاء الطلب؟' + (mt.inPos ? '' : ' وإرجاع المواد للمخزن'))) void setStatus(r, ['accepted'], 'cancelled').then(ok => { if (ok && !mt.inPos) deduct(r, 1, 'إلغاء طلب'); }); }} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold">إلغاء</button></>}
           {r.status === 'ready' && <button onClick={() => setPreview({ r })} className="px-3 py-1.5 rounded-lg bg-white border text-xs font-bold">👁️ معاينة / طباعة</button>}
         </div>
       </div>
@@ -197,7 +197,7 @@ function ConfirmModal({ r, customers, settings, tgOn, onClose, onOk, m }: any) {
   return (
     <div className="fixed inset-0 z-[150] bg-black/60 flex items-center justify-center p-3" dir="rtl" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-md max-h-[92vh] overflow-auto p-4 space-y-3" onClick={e => e.stopPropagation()} data-testid="rsv-confirm">
-        <div className="font-black text-base">تأكيد معلومات الحجز قبل القبول</div>
+        <div className="font-black text-base">تأكيد معلومات الطلب قبل القبول</div>
         {linked ? <div className="text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg p-2 flex justify-between"><span>✓ مرتبط بالزبون المعرّف: <b>{linked.name}</b>{linked.totalDebt > 0 && <> · دينه {m(linked.totalDebt)}</>}</span><button className="underline" onClick={() => setCid('')}>فك الربط</button></div>
           : <div className="text-xs bg-amber-50 border border-amber-300 text-amber-800 rounded-lg p-2">زبون غير معرّف — اختر من الاقتراحات أو أكمل كزبون جديد.</div>}
         <label className="text-xs font-bold block">الاسم<input data-testid="rc-name" className={inp} value={name} onChange={e => { setName(e.target.value); if (cid) setCid(''); }} /></label>
@@ -206,13 +206,13 @@ function ConfirmModal({ r, customers, settings, tgOn, onClose, onOk, m }: any) {
         {!cid && byPhone.length > 0 && <div className="flex gap-1.5 flex-wrap items-center text-xs" data-testid="rc-byphone">{byPhone.map((c: any) => <button key={c.id} onClick={() => pick(c)} className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold">معرّف: {c.name} — اضغط لملء بياناته</button>)}</div>}
         <label className="text-xs font-bold block">العنوان<input className={inp} value={address} onChange={e => setAddress(e.target.value)} /></label>
         {linked?.notes && <div className="text-[11px] bg-slate-50 rounded p-1.5 text-slate-600">ملاحظات الزبون المحفوظة: {linked.notes}</div>}
-        <label className="text-xs font-bold block">ملاحظة خاصة بهذا الحجز (تُرسل للزبون)<textarea data-testid="rc-note" className={inp} rows={2} placeholder="مثال: ستصلك غداً أو بعد غد" value={note2} onChange={e => setNote2(e.target.value)} /></label>
+        <label className="text-xs font-bold block">ملاحظة خاصة بهذا الطلب (تُرسل للزبون)<textarea data-testid="rc-note" className={inp} rows={2} placeholder="مثال: ستصلك غداً أو بعد غد" value={note2} onChange={e => setNote2(e.target.value)} /></label>
         <div className="space-y-1.5 rounded-xl bg-slate-50 p-2.5 text-xs">
           <div className="font-bold text-slate-700">إرسال رسالة التأكيد</div>
           <label className={`flex items-center gap-2 ${tgOn && cid ? '' : 'opacity-50'}`}><input type="checkbox" disabled={!(tgOn && cid)} checked={sendTg && tgOn && !!cid} onChange={e => setSendTg(e.target.checked)} />تليجرام تلقائياً {!cid ? '(يلزم زبون معرّف ومربوط)' : ''}</label>
           <label className={`flex items-center gap-2 ${normalizeWaPhone(phone) ? '' : 'opacity-50'}`}><input type="checkbox" disabled={!normalizeWaPhone(phone)} checked={sendWa && !!normalizeWaPhone(phone)} onChange={e => setSendWa(e.target.checked)} />واتساب (تظهر نافذة القائمة PDF لتضغط إرسال)</label>
         </div>
-        <div className="flex gap-2"><button data-testid="rc-ok" onClick={() => onOk({ name: name.trim(), phone: phone.trim(), address: address.trim(), customerId: cid, note2: note2.trim(), sendTg: sendTg && tgOn && !!cid, sendWa: sendWa && !!normalizeWaPhone(phone) })} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-sm">قبول الحجز</button><button onClick={onClose} className="px-4 rounded-xl bg-slate-100 font-bold text-sm">رجوع</button></div>
+        <div className="flex gap-2"><button data-testid="rc-ok" onClick={() => onOk({ name: name.trim(), phone: phone.trim(), address: address.trim(), customerId: cid, note2: note2.trim(), sendTg: sendTg && tgOn && !!cid, sendWa: sendWa && !!normalizeWaPhone(phone) })} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-sm">قبول الطلب</button><button onClick={onClose} className="px-4 rounded-xl bg-slate-100 font-bold text-sm">رجوع</button></div>
       </div>
     </div>
   );
@@ -278,7 +278,7 @@ function Companies({ list, companies, save, m }: any) {
         return (
           <div key={c.id} className="border rounded-2xl p-3 bg-white">
             <div className="flex justify-between items-center mb-2"><b>🚚 {c.name} <span className="text-xs font-normal text-slate-500">({rs.length} قائمة)</span></b><button onClick={() => { if (confirm('حذف الشركة من القائمة؟ (سجل قوائمها يبقى)')) save(companies.filter((x: any) => x.id !== c.id)); }} className="text-rose-600 text-xs">حذف</button></div>
-            {rs.map((r: Reservation) => <div key={r.id} className="text-xs border-t py-1.5 flex justify-between gap-2 flex-wrap"><span>{new Date(r.meta?.readyAt || r.created_at).toLocaleDateString('ar-IQ')} · حجز-{r.id.slice(0, 4).toUpperCase()} · {r.meta?.cust?.name || r.cust_name}</span><span className="text-slate-600">{r.meta?.delivery?.empName || '—'} {r.meta?.delivery?.empPhone && `(${r.meta.delivery.empPhone})`} · <b>{m(r.total)}</b></span></div>)}
+            {rs.map((r: Reservation) => <div key={r.id} className="text-xs border-t py-1.5 flex justify-between gap-2 flex-wrap"><span>{new Date(r.meta?.readyAt || r.created_at).toLocaleDateString('ar-IQ')} · طلب-{r.id.slice(0, 4).toUpperCase()} · {r.meta?.cust?.name || r.cust_name}</span><span className="text-slate-600">{r.meta?.delivery?.empName || '—'} {r.meta?.delivery?.empPhone && `(${r.meta.delivery.empPhone})`} · <b>{m(r.total)}</b></span></div>)}
             {!rs.length && <div className="text-xs text-slate-400">لا قوائم بعد.</div>}
           </div>); })}
       {!companies.length && <p className="text-center text-slate-400 text-sm p-6">لم تُضف شركات توصيل بعد. تُضاف هنا أو عند اختيار «شركة توصيل» في نافذة التجهيز.</p>}

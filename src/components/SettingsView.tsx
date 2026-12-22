@@ -2163,11 +2163,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
               </label>
               <label className="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" checked={rsvMsgWhatsApp} onChange={(e) => setRsvMsgWhatsApp(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
-                <span className="text-[11px] text-slate-600 dark:text-slate-300">عند قبول حجز زبون ولديه رقم واتساب: افتح نافذة قائمة الحجز (PDF بتنسيق قائمة البيع A4) لأرسلها له</span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-300">عند قبول طلب زبون ولديه رقم واتساب: افتح نافذة قائمة الطلب (PDF بتنسيق قائمة البيع A4) لأرسلها له</span>
               </label>
               <label className="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" checked={rsvMsgTelegram} onChange={(e) => setRsvMsgTelegram(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
-                <span className="text-[11px] text-slate-600 dark:text-slate-300">عند قبول حجز زبون مربوط بتليجرام: أرسل له رسالة تأكيد الحجز تلقائياً</span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-300">عند قبول طلب زبون مربوط بتليجرام: أرسل له رسالة تأكيد الطلب تلقائياً</span>
               </label>
               <label className="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" checked={waAttachPdf} onChange={(e) => setWaAttachPdf(e.target.checked)} className="mt-0.5 w-4 h-4 rounded text-emerald-600" />
