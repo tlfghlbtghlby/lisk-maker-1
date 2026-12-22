@@ -135,6 +135,22 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
   return url;
 }
 
+/** صورة المادة الكبيرة في صفحة المادة: صورة المحل، وإلا صورة تقريبية، وإلا الصورة الافتراضية (أو سلة) داخل مربع ثابت */
+const BigImage: React.FC<{ item: ProductItem; onZoom: (src: string, approx: boolean) => void }> = ({ item, onZoom }) => {
+  const direct = cloudImgUrl(item.id) || tgImgUrl(item.id);
+  const [err, setErr] = useState(false);
+  const [apx, setApx] = useState<string | null>(null);
+  useEffect(() => { setErr(false); setApx(null); if (direct) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApx(u); }); return () => { dead = true; }; }, [item.id, direct]);
+  const src = !err ? (direct || apx) : null;
+  return (
+    <div className="relative mx-auto mb-4 w-full max-w-sm aspect-square rounded-2xl overflow-hidden flex items-center justify-center" style={{ background: 'rgba(128,128,128,.12)' }} data-testid="big-image">
+      {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-contain bg-white cursor-zoom-in" onClick={() => onZoom(src, !direct)} onError={() => setErr(true)} />
+        : siteDefaultImg ? <img src={siteDefaultImg} alt="" className="absolute inset-0 w-full h-full object-contain p-3" /> : <span className="text-7xl opacity-30">🛒</span>}
+      {src && !direct && <span className="absolute bottom-2 inset-x-0 text-center text-[11px]"><span className="bg-black/45 text-white rounded-full px-3 py-1">صورة تقريبية</span></span>}
+    </div>
+  );
+};
+
 const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?: string; badge?: React.ReactNode; idx?: number; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, priceLbl, badge, idx = 0, onOpen, onAdd, onZoom }) => {
   const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر بلا مرور بسحابة POS
   const tgSrc = lan ? null : (cSrc || tgImgUrl(item.id)); // الصورة لا تُنزَّل إلا بزر ⬇ (توفيراً لحد النقل)، وبعد أول تنزيل يحفظها المتصفح
@@ -1113,11 +1129,10 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           {scannedProduct && (
             <div className="bg-[#06241b] border border-emerald-500/60 rounded-2xl p-6 text-center shadow-xl animate-in fade-in zoom-in-95 duration-150" data-testid="scanned-card">
               {IS_LAN && backY !== null && <button type="button" data-testid="scan-back" onClick={() => { const y = backY; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); }} className="mb-3 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-bold">← رجوع إلى مكاني</button>}
-              {(() => {
-                // فتح التفاصيل = ضغط من الزبون: تظهر الصورة كبيرة فوق المعلومات، وإن لم توجد يبقى الشكل السابق
-                const d = IS_LAN ? (scannedProduct.img ? `/img/${encodeURIComponent(scannedProduct.id)}.jpg` : null) : (cloudImgUrl(scannedProduct.id) || tgImgUrl(scannedProduct.id));
-                return d ? <img src={d} alt="" className="w-full max-h-72 object-contain rounded-xl mb-3 bg-black/20" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : (!IS_LAN && siteDefaultImg ? <img src={siteDefaultImg} alt="" className="w-full max-h-60 object-contain rounded-xl mb-3 bg-black/20" /> : <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />);
-              })()}
+              {IS_LAN ? (() => {
+                const d = scannedProduct.img ? `/img/${encodeURIComponent(scannedProduct.id)}.jpg` : null;
+                return d ? <img src={d} alt="" className="w-full max-h-72 object-contain rounded-xl mb-3 bg-black/20" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />;
+              })() : <BigImage key={scannedProduct.id} item={scannedProduct} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />}
               <div className="text-xs text-slate-400 mb-1">اسم المادة</div>
               <h2 className="text-xl font-bold text-white mb-4">{scannedProduct.name}</h2>
               <div className="text-xs text-slate-400 mb-1">
