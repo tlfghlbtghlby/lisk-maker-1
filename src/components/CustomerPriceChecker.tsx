@@ -140,13 +140,14 @@ const BigImage: React.FC<{ item: ProductItem; onZoom: (src: string, approx: bool
   const direct = cloudImgUrl(item.id) || tgImgUrl(item.id);
   const [err, setErr] = useState(false);
   const [apx, setApx] = useState<string | null>(null);
-  useEffect(() => { setErr(false); setApx(null); if (direct) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApx(u); }); return () => { dead = true; }; }, [item.id, direct]);
-  const src = !err ? (direct || apx) : null;
+  useEffect(() => { setErr(false); setApx(null); }, [item.id]);
+  useEffect(() => { if (direct && !err) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApx(u); }); return () => { dead = true; }; }, [item.id, direct, err]);
+  const src = err ? apx : (direct || apx);
   return (
     <div className="relative mx-auto mb-4 w-full max-w-sm aspect-square rounded-2xl overflow-hidden flex items-center justify-center" style={{ background: 'rgba(128,128,128,.12)' }} data-testid="big-image">
-      {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-contain bg-white cursor-zoom-in" onClick={() => onZoom(src, !direct)} onError={() => setErr(true)} />
+      {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-contain bg-white cursor-zoom-in" onClick={() => onZoom(src, !direct || err)} onError={() => { if (direct && !err) setErr(true); }} />
         : siteDefaultImg ? <img src={siteDefaultImg} alt="" className="absolute inset-0 w-full h-full object-contain p-3" /> : <span className="text-7xl opacity-30">🛒</span>}
-      {src && !direct && <span className="absolute bottom-2 inset-x-0 text-center text-[11px]"><span className="bg-black/45 text-white rounded-full px-3 py-1">صورة تقريبية</span></span>}
+      {src && (!direct || err) && <span className="absolute bottom-2 inset-x-0 text-center text-[11px]"><span className="bg-black/45 text-white rounded-full px-3 py-1">صورة تقريبية</span></span>}
     </div>
   );
 };
@@ -164,17 +165,21 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?
     io.observe(el); return () => io.disconnect();
   }, []);
   const [srcErr, setSrcErr] = useState(false);
+  const [tries, setTries] = useState(0);
   const [apxSrc, setApxSrc] = useState<string | null>(null);
-  const direct = lan ? (item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : null) : tgSrc;
-  const src = near && !srcErr ? (direct || apxSrc) : null;
-  const approx = !lan && !!src && !tgSrc;
-  useEffect(() => { if (!near || lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc]);
+  const direct0 = lan ? (item.img ? `/img/${encodeURIComponent(item.id)}_t.jpg` : null) : tgSrc;
+  const direct = direct0 && tries > 0 ? `${direct0}${direct0.includes('?') ? '&' : '?'}r=${tries}` : direct0;
+  // الصورة المرفوعة تُعاد محاولتها مرتين عند التعثر (ضغط الطلبات) ثم تظهر الصورة التقريبية بدل الاختفاء
+  const onImgErr = () => { if (!lan && tries < 2) setTimeout(() => setTries((t) => t + 1), 1200 * (tries + 1)); else setSrcErr(true); };
+  const src = near ? (srcErr ? apxSrc : (direct || apxSrc)) : null;
+  const approx = !lan && !!src && (!tgSrc || srcErr);
+  useEffect(() => { if (!near || lan || ((tgSrc || cSrc) && !srcErr)) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc, srcErr]);
   if (!lan && sfC) {
     const cc = (item.category || '').trim();
     return (
       <div className="sf-card" data-testid="grid-tile" style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}>
         <div ref={boxRef} className="sf-img" onClick={() => onOpen()}>
-          {src ? <img src={src} alt="" onError={() => setSrcErr(true)} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" /> : <span style={{ fontSize: 34, opacity: .25 }}>🛒</span>}
+          {src ? <img src={src} alt="" onError={onImgErr} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" /> : <span style={{ fontSize: 34, opacity: .25 }}>🛒</span>}
           {approx && <span style={{ position: 'absolute', top: 6, right: 6, fontSize: 10, background: 'rgba(0,0,0,.45)', color: '#fff', borderRadius: 99, padding: '2px 8px' }}>صورة تقريبية</span>}
           {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(src, approx); }} style={{ position: 'absolute', top: 6, left: 6, width: 26, height: 26, borderRadius: 99, background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 12 }}>⤢</button>}
           {badge}
@@ -191,7 +196,7 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#0b1424] overflow-hidden flex flex-col shadow-md" data-testid="grid-tile">
       <div ref={boxRef} className="relative aspect-square w-full overflow-hidden bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
-        {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" onError={() => setSrcErr(true)} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" className="absolute inset-0 w-full h-full object-contain p-2" /> : <span className="text-2xl opacity-30">🛒</span>}
+        {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" onError={onImgErr} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" className="absolute inset-0 w-full h-full object-contain p-2" /> : <span className="text-2xl opacity-30">🛒</span>}
         {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(lan ? `/img/${encodeURIComponent(item.id)}.jpg` : src, approx); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5">⤢</button>}
         {approx && <span className="absolute bottom-0 inset-x-0 text-[8px] text-center text-white/80 bg-black/30 py-0.5">صورة تقريبية</span>}
         <button type="button" data-testid="tile-info" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/55 text-white text-[10px] leading-5" title="تفاصيل المادة">i</button>
@@ -464,8 +469,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         const st = foundData.settings || {};
         const r2b = typeof foundData.r2Base === 'string' && /^https:\/\/[^\s"'<>]+\/$/.test(foundData.r2Base) ? foundData.r2Base : '';
         imgAuto = foundData.enableImageAutoLoad === true || !!r2b; // R2 بلا رسوم نقل: تلقائي دائماً
-        tgImgMap = st.tgImageMap && typeof st.tgImageMap === 'object' ? st.tgImageMap : {};
-        cloudImgMap = st.cloudImgMap && typeof st.cloudImgMap === 'object' ? st.cloudImgMap : {};
+        // لا نمسح خرائط الصور إن غابت من رد لاحق (وإلا اختفت كل الصور بعد التحديث التلقائي)
+        if (st.tgImageMap && typeof st.tgImageMap === 'object') tgImgMap = st.tgImageMap;
+        if (st.cloudImgMap && typeof st.cloudImgMap === 'object') cloudImgMap = st.cloudImgMap;
         cloudImgBase = r2b || (typeof st.cloudImgBase === 'string' && /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/pimg\/$/i.test(st.cloudImgBase) ? st.cloudImgBase : '');
         listUnits = st.checkerListUnits && typeof st.checkerListUnits === 'object' ? st.checkerListUnits : {};
         if (st.checkerImgSource === 'telegram') { cloudImgMap = {}; cloudImgBase = ''; imgAuto = false; } // تليجرام: الصور لا تنزل إلا عند الضغط
