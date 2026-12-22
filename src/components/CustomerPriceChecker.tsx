@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { Html5Qrcode } from 'html5-qrcode';
 import { createScanConfirmer } from '../utils/barcodeValidate';
 import { sfResolve, SfConfig, SF_FONTS } from '../utils/storefrontTheme';
-import { sfCss, SfBar, SfHero, SfContact, SfFoot, SfSkeleton, SfEmptyCart, SfClose } from './storefront';
+import { sfCss, SfBar, SfHero, SfContact, SfFoot, SfSkeleton, SfEmptyCart, SfClose, SfMore } from './storefront';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy, Menu, Phone, Info, MapPin, Store, ShoppingBag, Sparkles, LayoutGrid, ChevronDown } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
@@ -1205,7 +1205,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                 {camMode && catList.length > 0 && !cat && !searching && <div className="sf-note">اختر تصنيفاً حتى تظهر المواد، أو ابحث باسم المادة</div>}
                 {camMode && !catList.length && !searching && <div className="sf-note">أغلق الكاميرا لعرض المواد، أو ابحث باسم المادة</div>}
                 <div className="sf-grid" style={{ gridTemplateColumns: `repeat(${colsNow}, minmax(0, 1fr))` }}>{src.slice(0, gridLimit).map((item, idx) => tileOf(item, idx))}</div>
-                {src.length > gridLimit && <button type="button" className="sf-more" onClick={() => setGridLimit(gridLimit + 40)}>عرض المزيد ({src.length - gridLimit})</button>}
+                <SfMore remaining={src.length - gridLimit} total={src.length} onMore={() => setGridLimit((g) => g + 40)} />
                 {!src.length && !camMode && <div className="sf-note">لا توجد مواد</div>}
               </div>
             );
