@@ -63,7 +63,7 @@ background:var(--bg);color:var(--t);font-family:var(--f);min-height:100vh}
 .sf-search svg{color:#94a3b8;flex:none}
 .sf-search button{background:var(--btn);color:var(--bt);border-radius:99px;padding:11px 22px;font-weight:700;font-size:14px;flex:none;cursor:pointer;transition:transform .15s}
 .sf-search button:active{transform:scale(.93)}
-.sf-pop{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-top:14px;font-size:13px;color:rgba(255,255,255,.8)}
+.sf-pop{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-start;align-items:center;margin-top:14px;font-size:13px;color:rgba(255,255,255,.8);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.sf-pop::-webkit-scrollbar{display:none}.sf-pop>*{flex:none;white-space:nowrap}.sf-pop button.a{background:#fff;color:var(--h1);border-color:#fff}
 .sf-pop button{padding:7px 16px;border-radius:99px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:13px;font-weight:600;cursor:pointer;transition:background .2s,transform .15s}
 .sf-pop button:hover{background:rgba(255,255,255,.22)}.sf-pop button:active{transform:scale(.94)}
 .sf-stats{display:grid;gap:10px;margin-top:22px;grid-template-columns:repeat(var(--n,3),1fr)}
@@ -181,8 +181,8 @@ export const SfBar: React.FC<{
 
 export const SfHero: React.FC<{
   cfg: SfConfig; storeName: string; term: string; onTerm: (v: string) => void; onGo: () => void;
-  popular: { c: string; n: number }[]; onPick: (c: string) => void; stats: { v: number; l: string }[]; inputRef: React.RefObject<HTMLInputElement | null>;
-}> = ({ cfg, storeName, term, onTerm, onGo, popular, onPick, stats, inputRef }) => {
+  popular: { c: string; n: number }[]; activeCat: string; onPick: (c: string) => void; stats: { v: number; l: string }[]; inputRef: React.RefObject<HTMLInputElement | null>;
+}> = ({ cfg, storeName, term, onTerm, onGo, popular, activeCat, onPick, stats, inputRef }) => {
   const { t, on } = cfg;
   return (
     <section className="sf-hero sf-in" data-testid="sf-hero">
@@ -195,7 +195,7 @@ export const SfHero: React.FC<{
           <input ref={inputRef} type="text" value={term} onChange={(e) => onTerm(e.target.value)} placeholder={t.searchPh} />
           <button type="submit">{t.searchBtn}</button>
         </form>)}
-      {on('showPopular') && popular.length > 0 && <div className="sf-pop"><span>{t.popularLbl}</span>{popular.map(p => <button key={p.c} type="button" onClick={() => onPick(p.c)}>{p.c}</button>)}</div>}
+      {on('showPopular') && popular.length > 0 && <div className="sf-pop"><span>{t.popularLbl}</span><button type="button" className={!activeCat ? 'a' : ''} onClick={() => onPick('')}>{t.allLbl}</button>{popular.map(p => <button key={p.c} type="button" className={activeCat === p.c ? 'a' : ''} onClick={() => onPick(activeCat === p.c ? '' : p.c)}>{p.c}</button>)}</div>}
       {on('showStats') && stats.length > 0 && <div className="sf-stats" style={{ ['--n' as any]: stats.length }}>{stats.map(s => <div key={s.l}><b>{s.v.toLocaleString('en-US')}</b><span>{s.l}</span></div>)}</div>}
     </section>
   );

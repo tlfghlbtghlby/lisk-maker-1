@@ -319,6 +319,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     if (!plusStore || !cart.length) return;
     const hasCode = rsvCode.trim() && rsvInfo?.ok;
     if (!hasCode && (!rsvName.trim() || !rsvPhone.trim())) { setRsvInfo({ ok: false, text: 'اكتب اسمك ورقم هاتفك أو رمزك الخاص' }); return; }
+    if (!rsvAddr.trim()) { setRsvInfo({ ok: false, text: 'اكتب عنوانك، فهو مطلوب لإرسال الطلب' }); return; }
     setRsvBusy(true);
     try {
       await submitReservation(plusStore, { name: rsvName.trim(), phone: rsvPhone.trim(), address: rsvAddr.trim(), note: cartNote.trim(), code: hasCode ? rsvCode.trim() : '', total: cart.reduce((n, l) => n + l.qty * l.price, 0), items: cart.map(l => ({ id: l.key, name: l.name + (unitName(l) ? ` (${unitName(l)})` : ''), barcode: l.barcode, price: l.price, qty: l.qty })) });
@@ -1065,7 +1066,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         {!IS_LAN && view === 'contact' && !pageMode && <><SfContact cfg={cfg} storeName={storeName} about={site.about} services={site.services} location={site.location} contactHref={contactHref} />{cfg.on('showFooter') && <SfFoot cfg={cfg} storeName={storeName} />}</>}
         {!IS_LAN && view === 'home' && !pageMode && !scannerActive && cfg.on('showHero') && (
           <SfHero cfg={cfg} storeName={storeName} term={searchTerm} onTerm={handleInputChange} onGo={toProducts} inputRef={heroInput}
-            popular={catList.slice().sort((a, b) => b.n - a.n).slice(0, 4)} onPick={(c) => { setCat(c); setGridLimit(40); toProducts(); }}
+            popular={catList.slice().sort((a, b) => b.n - a.n)} activeCat={cat} onPick={(c) => { setCat(c); setGridLimit(40); toProducts(); }}
             stats={[{ v: products.length, l: 'منتج' }, ...(catList.length ? [{ v: catList.length, l: 'فئة' }] : []), ...(branchCount ? [{ v: branchCount, l: 'فرع' }] : [])].filter((x) => x.v > 0)} />)}
         {!IS_LAN && view === 'home' && !pageMode && !(!scannerActive && cfg.on('showHero') && cfg.on('showSearch')) && (
           <div className="sf-search alt">{searchBox}</div>)}
@@ -1382,7 +1383,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                     <div className="flex gap-2"><input data-testid="rsv-code" value={rsvCode} onChange={e => setRsvCode(e.target.value)} placeholder="رمزك الخاص (إن وُجد)" className="flex-1 bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" /><button type="button" data-testid="rsv-code-ok" onClick={applyCode} className="px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold">تأكيد</button></div>
                     <input data-testid="rsv-name" value={rsvName} onChange={e => setRsvName(e.target.value)} placeholder="الاسم" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
                     <input data-testid="rsv-phone" value={rsvPhone} onChange={e => setRsvPhone(e.target.value)} placeholder="رقم الهاتف" inputMode="tel" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
-                    <input value={rsvAddr} onChange={e => setRsvAddr(e.target.value)} placeholder="العنوان (اختياري)" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
+                    <input value={rsvAddr} onChange={e => setRsvAddr(e.target.value)} placeholder="العنوان (مطلوب)" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
                     {rsvInfo && <div className={`text-[11px] font-bold ${rsvInfo.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{rsvInfo.text}</div>}
                     <button type="button" data-testid="rsv-send" disabled={rsvBusy} onClick={sendReservation} className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold disabled:opacity-50">{rsvBusy ? 'جارٍ الإرسال...' : '📥 إرسال الطلب'}</button>
                   </div>
