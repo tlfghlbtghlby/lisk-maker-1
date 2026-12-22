@@ -1,7 +1,7 @@
 {
   "name": "almufakir-pos",
   "private": true,
-  "version": "2.7.46",
+  "version": "2.7.47",
   "type": "module",
   "main": "electron-main.js",
   "scripts": {
