@@ -1128,8 +1128,8 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             const searching = !!searchTerm.trim() && !scannedProduct;
             const camMode = !IS_LAN && scannerActive; // الكاميرا مفتوحة: لا تظهر المواد إلا بعد اختيار تصنيف
             const useCats = catsOn || camMode;
-            const cats = useCats ? Array.from(new Set(products.map((x) => (x.category || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar')) : [];
-            const src = searching ? filteredProducts : useCats && cats.length ? (cat ? products.filter((x) => (x.category || '').trim() === cat) : []) : (camMode ? [] : products);
+            const cats = useCats ? Array.from(new Set(products.map((x) => (x.category || '').trim()).filter((c) => c && c !== 'عام'))).sort((a, b) => a.localeCompare(b, 'ar')) : [];
+            const src = searching ? filteredProducts : cat && useCats && cats.includes(cat) ? products.filter((x) => (x.category || '').trim() === cat) : (camMode ? [] : products); // التصنيف اختياري: بلا اختيار تظهر كل المواد
             return (
               <div data-testid="product-grid" className="space-y-2">
                 {useCats && cats.length > 0 && (
@@ -1140,7 +1140,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                     ))}
                   </div>
                 )}
-                {useCats && cats.length > 0 && !cat && !searching && <div className="text-center text-xs text-slate-400 p-6">اختر تصنيفاً حتى تظهر المواد، أو ابحث باسم المادة</div>}
+                {camMode && cats.length > 0 && !cat && !searching && <div className="text-center text-xs text-slate-400 p-6">اختر تصنيفاً حتى تظهر المواد، أو ابحث باسم المادة</div>}
                 {camMode && !cats.length && !searching && <div className="text-center text-xs text-slate-400 p-6">أغلق الكاميرا لعرض المواد، أو ابحث باسم المادة</div>}
                 <div className={IS_LAN ? "grid grid-cols-4 gap-1.5" : "grid gap-3"} style={IS_LAN ? undefined : { gridTemplateColumns: `repeat(${wide ? colsD : colsM}, minmax(0, 1fr))` }}>
                   {src.slice(0, gridLimit).map((item, idx) => (
@@ -1148,7 +1148,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                   ))}
                 </div>
                 {src.length > gridLimit && <button type="button" onClick={() => setGridLimit(gridLimit + 40)} className="w-full py-2 text-xs font-bold rounded-xl bg-slate-800 text-slate-200">عرض المزيد ({src.length - gridLimit})</button>}
-                {!src.length && !camMode && !(catsOn && !cat && !searching) && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
+                {!src.length && !camMode && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
               </div>
             );
           })()}
