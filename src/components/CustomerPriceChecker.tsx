@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { Html5Qrcode } from 'html5-qrcode';
 import { createScanConfirmer } from '../utils/barcodeValidate';
-import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy, Menu, Phone, Info, MapPin, Store } from 'lucide-react';
+import { sfResolve, SfConfig, SF_FONTS } from '../utils/storefrontTheme';
+import { sfCss, SfBar, SfHero, SfContact, SfFoot, SfSkeleton, SfEmptyCart, SfClose } from './storefront';
+import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy, Menu, Phone, Info, MapPin, Store, ShoppingBag, Sparkles, LayoutGrid, ChevronDown } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
 import { submitReservation, lookupCustomerCode, setReservationsProxy } from '../utils/reservations';
@@ -110,6 +112,7 @@ let tgImgMap: Record<string, string> = {};
 let cloudImgMap: Record<string, number> = {};
 let cloudImgBase = '';
 let listUnits: Record<string, string> = {}; // وحدة السعر المعروض في القائمة لكل مستوى: piece | dozen | carton
+let sfC: SfConfig | null = null; // إعدادات تصميم الموقع (تُضبط عند كل عرض)
 let imgAuto = false; // يضبطه المدير: الصور تنزل تلقائياً مع التمرير بدل زر ⬇
 const cloudImgUrl = (id: string): string | null => { const v = cloudImgMap[id]; return cloudImgBase && v ? `${cloudImgBase}${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.jpg?v=${v}` : null; };
 const tgImgUrl = (id: string): string | null => { const f = tgImgMap[id]; return f ? `${SUPABASE_URL}/functions/v1/tg-image?f=${encodeURIComponent(f)}` : null; };
@@ -132,7 +135,7 @@ async function approxImage(name: string, barcode?: string): Promise<string | nul
   return url;
 }
 
-const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, onOpen, onAdd, onZoom }) => {
+const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?: string; badge?: React.ReactNode; idx?: number; onOpen: () => void; onAdd?: () => void; onZoom: (src: string, approx: boolean) => void }> = ({ item, lan, price, priceLbl, badge, idx = 0, onOpen, onAdd, onZoom }) => {
   const cSrc = lan ? null : cloudImgUrl(item.id); // سحابة المحل: رابط مباشر بلا مرور بسحابة POS
   const tgSrc = lan ? null : (cSrc || tgImgUrl(item.id)); // الصورة لا تُنزَّل إلا بزر ⬇ (توفيراً لحد النقل)، وبعد أول تنزيل يحفظها المتصفح
   // الصورة لا تُطلب إلا عندما تقترب البطاقة من الشاشة (قبلها بنحو شاشة واحدة) فتكون جاهزة حين يصل لها الزبون
@@ -150,6 +153,25 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; onOpen: (
   const src = near && !srcErr ? (direct || apxSrc) : null;
   const approx = !lan && !!src && !tgSrc;
   useEffect(() => { if (!near || lan || tgSrc || cSrc || Object.keys(tgImgMap).length > 0 || Object.keys(cloudImgMap).length > 0) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc]);
+  if (!lan && sfC) {
+    const cc = (item.category || '').trim();
+    return (
+      <div className="sf-card" data-testid="grid-tile" style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}>
+        <div ref={boxRef} className="sf-img" onClick={() => onOpen()}>
+          {src ? <img src={src} alt="" onError={() => setSrcErr(true)} /> : siteDefaultImg ? <img src={siteDefaultImg} alt="" /> : <span style={{ fontSize: 34, opacity: .25 }}>🛒</span>}
+          {approx && <span style={{ position: 'absolute', top: 6, right: 6, fontSize: 10, background: 'rgba(0,0,0,.45)', color: '#fff', borderRadius: 99, padding: '2px 8px' }}>صورة تقريبية</span>}
+          {src && <button type="button" title="تكبير الصورة" onClick={(e) => { e.stopPropagation(); onZoom(src, approx); }} style={{ position: 'absolute', top: 6, left: 6, width: 26, height: 26, borderRadius: 99, background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 12 }}>⤢</button>}
+          {badge}
+        </div>
+        <button type="button" data-testid="tile-main" onClick={onOpen} className="sf-bd">
+          {cc && cc !== 'عام' && <span className="sf-cat">{cc}</span>}
+          <span className="sf-nm">{item.name}</span>
+        </button>
+        <div className="sf-pb"><small>{priceLbl || ''}</small><b>{price}</b></div>
+        {onAdd && sfC.on('showAddBtn') && <button type="button" data-testid="tile-add" onClick={onAdd} className="sf-add"><ShoppingBag size={18} /> {sfC.t.addLbl}</button>}
+      </div>
+    );
+  }
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#0b1424] overflow-hidden flex flex-col shadow-md" data-testid="grid-tile">
       <div ref={boxRef} className="relative aspect-square w-full overflow-hidden bg-slate-900 flex items-center justify-center" onClick={() => onOpen()}>
@@ -257,6 +279,10 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   useEffect(() => { try { sessionStorage.setItem(`ck_cat_${viewKey}`, cat); } catch {} }, [cat]);
   const restoredRef = useRef(false);
   const [gridLimit, setGridLimit] = useState(40);
+  const [view, setView] = useState<'home' | 'contact'>('home');
+  const [sortBy, setSortBy] = useState<'new' | 'name' | 'low' | 'high'>('new');
+  const heroInput = useRef<HTMLInputElement>(null);
+  const prodRef = useRef<HTMLDivElement>(null);
   const [zoomImg, setZoomImg] = useState<{ src: string; approx: boolean } | null>(null);
   const [rsvName, setRsvName] = useState(() => { try { return localStorage.getItem('rsv_name') || ''; } catch { return ''; } });
   const [rsvPhone, setRsvPhone] = useState(() => { try { return localStorage.getItem('rsv_phone') || ''; } catch { return ''; } });
@@ -927,6 +953,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     try { const id = sessionStorage.getItem(`ck_open_${viewKey}`); if (id) { const it = products.find((x) => x.id === id); if (it) { setScannedProduct(it); try { window.history.pushState({ ckProd: 1 }, ''); } catch {} } } } catch {}
   }, [products]);
   useEffect(() => { if (pageMode && scannerActive) void stopCamera(); }, [pageMode]);
+  useEffect(() => {
+    if (IS_LAN) return; const f = SF_FONTS[(theme || {}).font]; if (!f || !f.gf) return;
+    const id = 'sf-font-' + (theme || {}).font; if (document.getElementById(id)) return;
+    const l = document.createElement('link'); l.id = id; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${f.gf}&display=swap`; document.head.appendChild(l);
+  }, [theme && theme.font]);
   // ألوان الموقع: تُطبَّق على الصفحة بالمتغيرات (لا تمسّ صفحة الموظف المحلية)
   const T = theme || {};
   const hexA = (h: string, a: number) => { const m = /^#([0-9a-f]{6})$/i.exec(h || ''); if (!m) return h; const n = parseInt(m[1], 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
@@ -940,12 +971,29 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const bgDim = Math.min(0.85, Math.max(0, (Number(T.bgDim) || 0) / 100));
   const colsM = [1, 2, 3].includes(Number(T.colsMobile)) ? Number(T.colsMobile) : 2;
   const colsD = [3, 4, 5, 6].includes(Number(T.colsDesktop)) ? Number(T.colsDesktop) : 4;
-  const themeCss = IS_LAN ? '' : `
-.ck-theme[class*="bg-[#060b13]"],.ck-theme [class*="bg-[#060b13]"]{background-color:${tBg} !important}
-.ck-theme [class*="bg-[#0b1424]"],.ck-theme [class*="bg-[#070d18]"],.ck-theme [class*="bg-[#06241b]"]{background-color:${hexA(tCard, cardA)} !important}
-.ck-theme [class*="text-slate-100"],.ck-theme [class*="text-slate-200"]{color:${tText} !important}
-.ck-theme [class*="text-emerald-400"],.ck-theme [class*="text-amber-400"],.ck-theme [class*="text-amber-300"]{color:${tPrice} !important}
-.ck-theme [class*="bg-emerald-600"],.ck-theme [class*="bg-emerald-500"]{background-color:${tBtn} !important}`;
+  const cfg = sfResolve(theme);
+  sfC = IS_LAN ? null : cfg;
+  const themeCss = IS_LAN ? '' : sfCss(cfg, cardA);
+  const catList = (() => { const m = new Map<string, number>(); for (const x of products) { const c = (x.category || '').trim(); if (c && c !== 'عام') m.set(c, (m.get(c) || 0) + 1); } return Array.from(m, ([c, n]) => ({ c, n })).sort((a, b) => a.c.localeCompare(b.c, 'ar')); })();
+  const branchCount = cfg.branches.split('\n').filter((l) => l.trim()).length;
+  const toProducts = () => setTimeout(() => prodRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+  const availBadge = (it: ProductItem) => {
+    if (!cfg.on('showAvail') || stockCfg.mode === 'none' || typeof it.stock !== 'number') return null;
+    if (stockCfg.mode === 'count') return <span className="sf-av">المتوفر: {Math.round(it.stock * 1000) / 1000}</span>;
+    const lv = stockLevelOf(it.stock, stockCfg.redMax, stockCfg.yellowMax);
+    return <span className="sf-av"><i style={{ background: { gray: '#94a3b8', red: '#ef4444', yellow: '#f59e0b', green: '#22c55e' }[lv] }} />{STOCK_BADGE[lv].label}</span>;
+  };
+  const priceLbl = priceLevel === 'retail' ? 'سعر المفرد' : CHECKER_LEVEL_LABELS[priceLevel];
+  const sortItems = (a: ProductItem[]) => {
+    if (sortBy === 'name') return [...a].sort((x, y) => x.name.localeCompare(y.name, 'ar'));
+    if (sortBy === 'low') return [...a].sort((x, y) => (priceOf(x) ?? 1e15) - (priceOf(y) ?? 1e15));
+    if (sortBy === 'high') return [...a].sort((x, y) => (priceOf(y) ?? -1) - (priceOf(x) ?? -1));
+    return [...a].reverse(); // الأحدث: آخر ما أُضيف في القائمة
+  };
+  const tileOf = (item: ProductItem, idx: number) => (
+    <Tile key={`${item.id}_${idx}`} item={item} lan={false} idx={idx} price={priceText(item)} priceLbl={priceLbl} badge={availBadge(item)} onOpen={() => openProduct(item)} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
+  );
+  const colsNow = wide ? colsD : colsM;
   const searchBox = (
     <div className="relative flex-1 min-w-0">
       <input
@@ -972,35 +1020,14 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   ];
 
   return (
-    <div className={`min-h-screen bg-[#060b13] text-white p-4 font-sans flex flex-col items-center selection:bg-emerald-500 relative ${IS_LAN ? '' : 'ck-theme'}`} dir="rtl">
+    <div className={IS_LAN ? 'min-h-screen bg-[#060b13] text-white p-4 font-sans flex flex-col items-center selection:bg-emerald-500 relative' : `sf ${cfg.on('anim') ? 'sf-anim' : ''} relative`} dir="rtl">
       {!IS_LAN && <style>{themeCss}</style>}
       {!IS_LAN && bgImg && <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none" style={{ backgroundImage: `url("${bgImg}")`, backgroundSize: 'cover', backgroundPosition: 'center', filter: bgBlur ? `blur(${bgBlur}px)` : undefined, transform: bgBlur ? 'scale(1.08)' : undefined }}><div className="absolute inset-0" style={{ background: `rgba(0,0,0,${bgDim})` }} /></div>}
-      {!IS_LAN && (
-        <div className="sticky top-0 z-30 w-full max-w-5xl -mt-4 pt-3 pb-2 mb-2 backdrop-blur" style={{ backgroundColor: hexA(tBar, 0.96) }} data-testid="site-bar">
-          {pageMode ? (
-            <div className="flex items-center gap-2">
-              <button type="button" data-testid="product-back" onClick={goBack} className="shrink-0 px-4 h-10 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm font-bold flex items-center gap-1.5">→ رجوع</button>
-              <div className="flex-1 min-w-0 text-center text-sm font-black text-slate-100 truncate">{storeName}</div>
-              <button type="button" aria-label="السلة" onClick={() => setCartOpen(true)} className="relative shrink-0 w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center">
-                <ShoppingCart className="w-5 h-5" />
-                {cartCount > 0 && <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center">{cartCount}</span>}
-              </button>
-            </div>
-          ) : (<>
-          <div className="flex items-center gap-2">
-            <button type="button" aria-label="القائمة" data-testid="site-menu-btn" onClick={() => setMenuOpen(true)} className="shrink-0 w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 flex items-center justify-center"><Menu className="w-5 h-5" /></button>
-            {searchBox}
-            <button type="button" aria-label={scannerActive ? 'إغلاق الكاميرا' : 'فتح الكاميرا'} data-testid="site-cam-btn" onClick={scannerActive ? stopCamera : startCamera} className={`shrink-0 w-10 h-10 rounded-xl border flex items-center justify-center ${scannerActive ? 'bg-rose-600 border-rose-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-100'}`}><Camera className="w-5 h-5" /></button>
-            <button type="button" aria-label="السلة" onClick={() => setCartOpen(true)} className="relative shrink-0 w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center">
-              <ShoppingCart className="w-5 h-5" />
-              {cartCount > 0 && <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center">{cartCount}</span>}
-            </button>
-          </div>
-          <h1 className="text-center text-base font-black text-slate-100 mt-2">{storeName}</h1>
-          </>)}
-        </div>
-      )}
-      <div className={`w-full ${IS_LAN ? 'max-w-md' : 'max-w-5xl relative z-10'} space-y-4`}>
+      {!IS_LAN && <SfBar cfg={cfg} storeName={storeName} cartCount={cartCount} camActive={scannerActive} view={view} pageMode={pageMode}
+        onCart={() => setCartOpen(true)} onCam={() => { if (scannerActive) void stopCamera(); else { setView('home'); void startCamera(); } }}
+        onSearch={() => { setView('home'); setTimeout(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); heroInput.current?.focus(); }, 50); }}
+        onView={(v) => { if (v === 'contact' && scannerActive) void stopCamera(); setView(v); window.scrollTo({ top: 0 }); }} onBack={goBack} />}
+      <div className={IS_LAN ? 'w-full max-w-md space-y-4' : 'sf-wrap sf-page relative z-10'} key={IS_LAN ? 'l' : view}>
         
         {/* الترويسة العصرية */}
         {IS_LAN && <div className="flex items-center justify-between pt-2 pb-1">
@@ -1013,8 +1040,15 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           </div>
         </div>}
 
+        {!IS_LAN && view === 'contact' && !pageMode && <><SfContact cfg={cfg} storeName={storeName} about={site.about} services={site.services} location={site.location} contactHref={contactHref} />{cfg.on('showFooter') && <SfFoot cfg={cfg} storeName={storeName} />}</>}
+        {!IS_LAN && view === 'home' && !pageMode && !scannerActive && cfg.on('showHero') && (
+          <SfHero cfg={cfg} storeName={storeName} term={searchTerm} onTerm={handleInputChange} onGo={toProducts} inputRef={heroInput}
+            popular={catList.slice().sort((a, b) => b.n - a.n).slice(0, 4)} onPick={(c) => { setCat(c); setGridLimit(40); toProducts(); }}
+            stats={[{ v: products.length, l: 'منتج' }, ...(catList.length ? [{ v: catList.length, l: 'فئة' }] : []), ...(branchCount ? [{ v: branchCount, l: 'فرع' }] : [])].filter((x) => x.v > 0)} />)}
+        {!IS_LAN && view === 'home' && !pageMode && !(!scannerActive && cfg.on('showHero') && cfg.on('showSearch')) && (
+          <div className="sf-search alt">{searchBox}</div>)}
         {/* الكاميرا */}
-        <div className={`bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg ${!IS_LAN && (!scannerActive || pageMode) ? 'hidden' : ''} ${!IS_LAN ? 'max-w-md w-full mx-auto' : ''}`}>
+        <div className={`bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg ${!IS_LAN && (!scannerActive || pageMode || view !== 'home') ? 'hidden' : ''} ${!IS_LAN ? 'max-w-md w-full mx-auto' : ''}`}>
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-slate-200">كاميرا فحص الباركود</span>
             <button
@@ -1057,7 +1091,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         </div>
 
         {/* مربع البحث والنتائج */}
-        <div className="bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg space-y-3">
+        <div className={IS_LAN ? 'bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg space-y-3' : `space-y-3 ${view !== 'home' ? 'hidden' : ''}`}>
           {IS_LAN && (<>
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold text-slate-300">البحث بالاسم أو كتابة الباركود</div>
@@ -1124,7 +1158,38 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           )}
 
           {/* القائمة المنسدلة عند البحث بالاسم */}
-          {gridOn && !pageMode && (() => {
+          {!IS_LAN && loading && products.length === 0 && !pageMode && <SfSkeleton cols={colsNow} n={colsNow * 2} />}
+          {!IS_LAN && gridOn && !pageMode && (() => {
+            const searching = !!searchTerm.trim() && !scannedProduct;
+            const camMode = scannerActive;
+            const showChips = (catsOn && cfg.on('showCats') || camMode) && catList.length > 0;
+            const base = searching ? filteredProducts : cat && catList.some((x) => x.c === cat) ? products.filter((x) => (x.category || '').trim() === cat) : (camMode ? [] : products);
+            const src = sortItems(base);
+            const fresh = !searching && !cat && !camMode && cfg.on('showNew') && products.length >= 2 ? products.slice(-8).reverse() : [];
+            return (
+              <div data-testid="product-grid">
+                {fresh.length > 0 && (<>
+                  <div className="sf-sh"><div><div className="sf-sq"><Sparkles size={22} /></div><div><h2>{cfg.t.newTitle}</h2><small>{cfg.t.newSub}</small></div></div><button type="button" onClick={toProducts}>{cfg.t.viewAll} ←</button></div>
+                  <div className="sf-car">{fresh.map((it, i) => tileOf(it, i))}</div>
+                </>)}
+                {showChips && (
+                  <div data-testid="checker-cats" className="sf-chips">
+                    <button type="button" data-testid="checker-cat" className={`sf-chip ${!cat ? 'a' : ''}`} onClick={() => { setCat(''); setGridLimit(40); }}><LayoutGrid size={17} />{cfg.t.allLbl}<i>{products.length}</i></button>
+                    {catList.map((x) => <button key={x.c} type="button" data-testid="checker-cat" className={`sf-chip ${cat === x.c ? 'a' : ''}`} onClick={() => { setCat(cat === x.c ? '' : x.c); setGridLimit(40); }}>{x.c}<i>{x.n}</i></button>)}
+                  </div>)}
+                <div className="sf-sh" ref={prodRef} style={{ scrollMarginTop: 80 }}>
+                  <div><div className="sf-sq"><LayoutGrid size={22} /></div><div><h2>{cfg.t.productsTitle}</h2><small>{src.length.toLocaleString('en-US')} منتج</small></div></div>
+                  {cfg.on('showSort') && <label className="sf-sort"><select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}><option value="new">{cfg.t.sortNew}</option><option value="name">{cfg.t.sortName}</option><option value="low">{cfg.t.sortLow}</option><option value="high">{cfg.t.sortHigh}</option></select><ChevronDown size={15} /></label>}
+                </div>
+                {camMode && catList.length > 0 && !cat && !searching && <div className="sf-note">اختر تصنيفاً حتى تظهر المواد، أو ابحث باسم المادة</div>}
+                {camMode && !catList.length && !searching && <div className="sf-note">أغلق الكاميرا لعرض المواد، أو ابحث باسم المادة</div>}
+                <div className="sf-grid" style={{ gridTemplateColumns: `repeat(${colsNow}, minmax(0, 1fr))` }}>{src.slice(0, gridLimit).map((item, idx) => tileOf(item, idx))}</div>
+                {src.length > gridLimit && <button type="button" className="sf-more" onClick={() => setGridLimit(gridLimit + 40)}>عرض المزيد ({src.length - gridLimit})</button>}
+                {!src.length && !camMode && <div className="sf-note">لا توجد مواد</div>}
+              </div>
+            );
+          })()}
+          {IS_LAN && gridOn && !pageMode && (() => {
             const searching = !!searchTerm.trim() && !scannedProduct;
             const camMode = !IS_LAN && scannerActive; // الكاميرا مفتوحة: لا تظهر المواد إلا بعد اختيار تصنيف
             const useCats = catsOn || camMode;
@@ -1153,7 +1218,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             );
           })()}
 
-          {!scannedProduct && !gridOn && filteredProducts.length > 0 && (
+          {!scannedProduct && !(gridOn && !IS_LAN) && !(IS_LAN && gridOn) && filteredProducts.length > 0 && (
             <div className="divide-y divide-slate-800/80 max-h-72 overflow-y-auto rounded-xl border border-slate-800/60 bg-[#070d18]">
               {filteredProducts.map((item, idx) => (
                 <div 
@@ -1201,7 +1266,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             </div>
           )}
 
-          {loading && products.length === 0 && (
+          {IS_LAN && loading && products.length === 0 && (
             <div className="flex items-center justify-center gap-2 text-xs text-slate-500 py-2">
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
               <span>جاري تحميل بيانات المواد...</span>
@@ -1250,14 +1315,14 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         </div>
       )}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl" onClick={() => setCartOpen(false)}>
-          <div className="bg-[#0b1424] border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between p-4 border-b border-slate-800">
+        <div className={IS_LAN ? 'fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4' : 'sf-bk'} dir="rtl" onClick={() => setCartOpen(false)}>
+          <div className={IS_LAN ? 'bg-[#0b1424] border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col' : 'sf-sheet'} onClick={e => e.stopPropagation()}>
+            {!IS_LAN ? <div className="sf-hd"><h3>{cfg.t.cartTitle}{cartCount > 0 ? ` (${cartCount})` : ''}</h3><SfClose onClick={() => setCartOpen(false)} /></div> : <div className="flex items-center justify-between p-4 border-b border-slate-800">
               <span className="text-sm font-bold text-white flex items-center gap-2"><ShoppingCart className="w-4 h-4 text-emerald-400" /> سلتي ({cartCount})</span>
               <button type="button" onClick={() => setCartOpen(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+            </div>}
             <div className="flex-1 overflow-y-auto divide-y divide-slate-800">
-              {cart.length === 0 && <div className="p-8 text-center text-xs text-slate-500">السلة فارغة. اضغط «أضف للقائمة» بجانب أي مادة.</div>}
+              {cart.length === 0 && (IS_LAN ? <div className="p-8 text-center text-xs text-slate-500">السلة فارغة. اضغط «أضف للقائمة» بجانب أي مادة.</div> : <SfEmptyCart cfg={cfg} onBrowse={() => { setCartOpen(false); setView('home'); toProducts(); }} />)}
               {cart.map(l => (
                 <div key={l.key} className="p-3 flex items-center justify-between gap-2">
                   <div className="min-w-0">
