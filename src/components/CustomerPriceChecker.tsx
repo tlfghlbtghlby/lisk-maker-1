@@ -240,6 +240,11 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [gridOn, setGridOn] = useState(false);
   // قائمة الموقع (للزبائن): يكتبها صاحب المحل من الإعدادات
   const [site, setSite] = useState<{ contact: string; about: string; location: string; services: string }>(() => { try { const r = localStorage.getItem(`cache_site_${decodeStoreToken(initialStoreId || parseCheckerToken(window.location.hash).token)}`); if (r) return JSON.parse(r); } catch {} return { contact: '', about: '', location: '', services: '' }; });
+  // تصميم الموقع (ألوان وخلفية وعدد المربعات): يحدده صاحب المحل
+  const [theme, setTheme] = useState<any>(() => { try { const r = localStorage.getItem(`cache_theme_${decodeStoreToken(initialStoreId || parseCheckerToken(window.location.hash).token)}`); if (r) return JSON.parse(r); } catch {} return {}; });
+  const [wide, setWide] = useState<boolean>(() => typeof window !== 'undefined' && window.innerWidth >= 640);
+  useEffect(() => { const f = () => setWide(window.innerWidth >= 640); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  const backYRef = useRef(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoKey, setInfoKey] = useState<'' | 'about' | 'location' | 'services'>('');
   /** عرض التصنيفات للزبون (في القارئ المتقدم): لا تظهر المواد إلا بعد اختيار تصنيف */
@@ -418,6 +423,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         if (st.checkerImgSource === 'telegram') { cloudImgMap = {}; cloudImgBase = ''; imgAuto = false; } // تليجرام: الصور لا تنزل إلا عند الضغط
         // الطلب: يلزم موافقة المدير + تفعيل المالك + سحابة المتجر الرئيسية
         setGridOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false);
+        { const th = st.checkerTheme && typeof st.checkerTheme === 'object' ? st.checkerTheme : {}; setTheme(th); try { localStorage.setItem(`cache_theme_${resolvedStoreId}`, JSON.stringify(th)); } catch {} }
         { const si = { contact: String(st.checkerContactUrl || ''), about: String(st.checkerAbout || ''), location: String(st.checkerLocation || ''), services: String(st.checkerServices || '') }; setSite(si); try { localStorage.setItem(`cache_site_${resolvedStoreId}`, JSON.stringify(si)); } catch {} }
         try { localStorage.setItem(`cache_grid_${resolvedStoreId}`, st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false ? '1' : '0'); localStorage.setItem(`cache_units_${resolvedStoreId}`, JSON.stringify(listUnits)); } catch {}
         setCatsOn(st.checkerPlus === true && (foundData.enableCheckerPlus === true || st.enableCheckerPlus === true) && st.enableCheckerPlus !== false && st.checkerShowCategories === true);
@@ -893,6 +899,38 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   // =========================================================================
   // حالة وجود متجر محدد (تم فك التشفير بنجاح وجلب المواد)
   // =========================================================================
+  // الدخول إلى المادة كصفحة كاملة (كالمتاجر): زر العودة (أو رجوع المتصفح) يرجع لمكانك
+  const openProduct = (item: ProductItem) => {
+    backYRef.current = window.scrollY; setBackY(window.scrollY); setScannedProduct(item); playBeep(); window.scrollTo({ top: 0 });
+    if (!IS_LAN) { try { window.history.pushState({ ckProd: 1 }, ''); } catch {} }
+  };
+  const closeProduct = () => { const y = backYRef.current; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); };
+  const goBack = () => { if (!IS_LAN && (window.history.state as any)?.ckProd) window.history.back(); else closeProduct(); };
+  useEffect(() => {
+    if (IS_LAN) return;
+    const on = () => { setScannedProduct((prev) => { if (prev) { const y = backYRef.current; setTimeout(() => window.scrollTo({ top: y }), 30); } return null; }); setBackY(null); };
+    window.addEventListener('popstate', on);
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+  const pageMode = !IS_LAN && !!scannedProduct;
+  useEffect(() => { if (pageMode && scannerActive) void stopCamera(); }, [pageMode]);
+  // ألوان الموقع: تُطبَّق على الصفحة بالمتغيرات (لا تمسّ صفحة الموظف المحلية)
+  const T = theme || {};
+  const hexA = (h: string, a: number) => { const m = /^#([0-9a-f]{6})$/i.exec(h || ''); if (!m) return h; const n = parseInt(m[1], 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+  const okHex = (h: any, d: string) => (typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? h : d);
+  const tBg = okHex(T.bg, '#060b13'), tBar = okHex(T.bar, '#060b13'), tCard = okHex(T.card, '#0b1424'), tText = okHex(T.text, '#f1f5f9'), tPrice = okHex(T.price, '#34d399'), tBtn = okHex(T.btn, '#059669');
+  const cardA = Math.min(1, Math.max(0.3, (Number(T.cardOpacity) || 100) / 100));
+  const bgImg = typeof T.bgImage === 'string' && /^https:\/\/[^\s"'<>()]+$/i.test(T.bgImage.trim()) ? T.bgImage.trim() : '';
+  const bgBlur = Math.min(24, Math.max(0, Number(T.bgBlur) || 0));
+  const bgDim = Math.min(0.85, Math.max(0, (Number(T.bgDim) || 0) / 100));
+  const colsM = [1, 2, 3].includes(Number(T.colsMobile)) ? Number(T.colsMobile) : 2;
+  const colsD = [3, 4, 5, 6].includes(Number(T.colsDesktop)) ? Number(T.colsDesktop) : 4;
+  const themeCss = IS_LAN ? '' : `
+.ck-theme[class*="bg-[#060b13]"],.ck-theme [class*="bg-[#060b13]"]{background-color:${tBg} !important}
+.ck-theme [class*="bg-[#0b1424]"],.ck-theme [class*="bg-[#070d18]"],.ck-theme [class*="bg-[#06241b]"]{background-color:${hexA(tCard, cardA)} !important}
+.ck-theme [class*="text-slate-100"],.ck-theme [class*="text-slate-200"]{color:${tText} !important}
+.ck-theme [class*="text-emerald-400"],.ck-theme [class*="text-amber-400"],.ck-theme [class*="text-amber-300"]{color:${tPrice} !important}
+.ck-theme [class*="bg-emerald-600"],.ck-theme [class*="bg-emerald-500"]{background-color:${tBtn} !important}`;
   const searchBox = (
     <div className="relative flex-1 min-w-0">
       <input
@@ -919,9 +957,21 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   ];
 
   return (
-    <div className="min-h-screen bg-[#060b13] text-white p-4 font-sans flex flex-col items-center selection:bg-emerald-500" dir="rtl">
+    <div className={`min-h-screen bg-[#060b13] text-white p-4 font-sans flex flex-col items-center selection:bg-emerald-500 relative ${IS_LAN ? '' : 'ck-theme'}`} dir="rtl">
+      {!IS_LAN && <style>{themeCss}</style>}
+      {!IS_LAN && bgImg && <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none" style={{ backgroundImage: `url("${bgImg}")`, backgroundSize: 'cover', backgroundPosition: 'center', filter: bgBlur ? `blur(${bgBlur}px)` : undefined, transform: bgBlur ? 'scale(1.08)' : undefined }}><div className="absolute inset-0" style={{ background: `rgba(0,0,0,${bgDim})` }} /></div>}
       {!IS_LAN && (
-        <div className="sticky top-0 z-30 w-full max-w-5xl -mt-4 pt-3 pb-2 mb-2 bg-[#060b13]/95 backdrop-blur" data-testid="site-bar">
+        <div className="sticky top-0 z-30 w-full max-w-5xl -mt-4 pt-3 pb-2 mb-2 backdrop-blur" style={{ backgroundColor: hexA(tBar, 0.96) }} data-testid="site-bar">
+          {pageMode ? (
+            <div className="flex items-center gap-2">
+              <button type="button" data-testid="product-back" onClick={goBack} className="shrink-0 px-4 h-10 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm font-bold flex items-center gap-1.5">→ رجوع</button>
+              <div className="flex-1 min-w-0 text-center text-sm font-black text-slate-100 truncate">{storeName}</div>
+              <button type="button" aria-label="السلة" onClick={() => setCartOpen(true)} className="relative shrink-0 w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 flex items-center justify-center">
+                <ShoppingCart className="w-5 h-5" />
+                {cartCount > 0 && <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center">{cartCount}</span>}
+              </button>
+            </div>
+          ) : (<>
           <div className="flex items-center gap-2">
             <button type="button" aria-label="القائمة" data-testid="site-menu-btn" onClick={() => setMenuOpen(true)} className="shrink-0 w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 flex items-center justify-center"><Menu className="w-5 h-5" /></button>
             {searchBox}
@@ -932,9 +982,10 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             </button>
           </div>
           <h1 className="text-center text-base font-black text-slate-100 mt-2">{storeName}</h1>
+          </>)}
         </div>
       )}
-      <div className={`w-full ${IS_LAN ? 'max-w-md' : 'max-w-5xl'} space-y-4`}>
+      <div className={`w-full ${IS_LAN ? 'max-w-md' : 'max-w-5xl relative z-10'} space-y-4`}>
         
         {/* الترويسة العصرية */}
         {IS_LAN && <div className="flex items-center justify-between pt-2 pb-1">
@@ -948,7 +999,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         </div>}
 
         {/* الكاميرا */}
-        <div className={`bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg ${!IS_LAN && !scannerActive ? 'hidden' : ''} ${!IS_LAN ? 'max-w-md w-full mx-auto' : ''}`}>
+        <div className={`bg-[#0b1424] border border-slate-800 rounded-2xl p-4 shadow-lg ${!IS_LAN && (!scannerActive || pageMode) ? 'hidden' : ''} ${!IS_LAN ? 'max-w-md w-full mx-auto' : ''}`}>
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-slate-200">كاميرا فحص الباركود</span>
             <button
@@ -1012,7 +1063,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           {/* بطاقة النتيجة الكبيرة عند مطابقة الباركود */}
           {scannedProduct && (
             <div className="bg-[#06241b] border border-emerald-500/60 rounded-2xl p-6 text-center shadow-xl animate-in fade-in zoom-in-95 duration-150" data-testid="scanned-card">
-              {backY !== null && <button type="button" data-testid="scan-back" onClick={() => { const y = backY; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); }} className="mb-3 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-bold">← رجوع إلى مكاني</button>}
+              {IS_LAN && backY !== null && <button type="button" data-testid="scan-back" onClick={() => { const y = backY; setBackY(null); setScannedProduct(null); setTimeout(() => window.scrollTo({ top: y }), 30); }} className="mb-3 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-bold">← رجوع إلى مكاني</button>}
               {(() => {
                 // فتح التفاصيل = ضغط من الزبون: تظهر الصورة كبيرة فوق المعلومات، وإن لم توجد يبقى الشكل السابق
                 const d = IS_LAN ? (scannedProduct.img ? `/img/${encodeURIComponent(scannedProduct.id)}.jpg` : null) : (cloudImgUrl(scannedProduct.id) || tgImgUrl(scannedProduct.id));
@@ -1051,20 +1102,22 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                   onClick={() => addToCart(scannedProduct)}
                   className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold"
                 >
-                  <Plus className="w-4 h-4" /> أضف للقائمة
+                  <Plus className="w-4 h-4" /> أضف للسلة
                 </button>
               )}
             </div>
           )}
 
           {/* القائمة المنسدلة عند البحث بالاسم */}
-          {gridOn && (() => {
+          {gridOn && !pageMode && (() => {
             const searching = !!searchTerm.trim() && !scannedProduct;
-            const cats = catsOn ? Array.from(new Set(products.map((x) => (x.category || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar')) : [];
-            const src = searching ? filteredProducts : catsOn && cats.length ? (cat ? products.filter((x) => (x.category || '').trim() === cat) : []) : products;
+            const camMode = !IS_LAN && scannerActive; // الكاميرا مفتوحة: لا تظهر المواد إلا بعد اختيار تصنيف
+            const useCats = catsOn || camMode;
+            const cats = useCats ? Array.from(new Set(products.map((x) => (x.category || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar')) : [];
+            const src = searching ? filteredProducts : useCats && cats.length ? (cat ? products.filter((x) => (x.category || '').trim() === cat) : []) : (camMode ? [] : products);
             return (
               <div data-testid="product-grid" className="space-y-2">
-                {catsOn && cats.length > 0 && (
+                {useCats && cats.length > 0 && (
                   <div data-testid="checker-cats" className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
                     {cats.map((c) => (
                       <button key={c} type="button" data-testid="checker-cat" onClick={() => { setCat(cat === c ? '' : c); setGridLimit(40); }}
@@ -1072,14 +1125,15 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
                     ))}
                   </div>
                 )}
-                {catsOn && cats.length > 0 && !cat && !searching && <div className="text-center text-xs text-slate-400 p-6">اختر تصنيفاً من الأعلى لعرض مواده، أو ابحث باسم المادة</div>}
-                <div className={IS_LAN ? "grid grid-cols-4 gap-1.5" : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"}>
+                {useCats && cats.length > 0 && !cat && !searching && <div className="text-center text-xs text-slate-400 p-6">اختر تصنيفاً حتى تظهر المواد، أو ابحث باسم المادة</div>}
+                {camMode && !cats.length && !searching && <div className="text-center text-xs text-slate-400 p-6">أغلق الكاميرا لعرض المواد، أو ابحث باسم المادة</div>}
+                <div className={IS_LAN ? "grid grid-cols-4 gap-1.5" : "grid gap-3"} style={IS_LAN ? undefined : { gridTemplateColumns: `repeat(${wide ? colsD : colsM}, minmax(0, 1fr))` }}>
                   {src.slice(0, gridLimit).map((item, idx) => (
-                    <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => { setBackY(window.scrollY); setScannedProduct(item); playBeep(); window.scrollTo({ top: 0 }); }} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
+                    <Tile key={`${item.id}_${idx}`} item={item} lan={IS_LAN} price={priceText(item)} onOpen={() => openProduct(item)} onAdd={priceOf(item) !== null ? () => { addToCart(item); playBeep(); } : undefined} onZoom={(s2, a) => setZoomImg({ src: s2, approx: a })} />
                   ))}
                 </div>
                 {src.length > gridLimit && <button type="button" onClick={() => setGridLimit(gridLimit + 40)} className="w-full py-2 text-xs font-bold rounded-xl bg-slate-800 text-slate-200">عرض المزيد ({src.length - gridLimit})</button>}
-                {!src.length && !(catsOn && !cat && !searching) && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
+                {!src.length && !camMode && !(catsOn && !cat && !searching) && <div className="text-center text-xs text-slate-500 p-6">لا توجد مواد</div>}
               </div>
             );
           })()}
