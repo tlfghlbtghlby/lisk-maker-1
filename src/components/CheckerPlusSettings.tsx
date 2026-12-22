@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { SF_COLORS, SF_FONTS, SF_RADII, SF_TEXTS, SF_TOGGLES, SF_COLOR_KEYS } from '../utils/storefrontTheme';
 
 /** هل ميزة «قارئ الأسعار المتقدم» مسموحة من المدير ومفعّلة من صاحب المتجر؟ */
 export function useCheckerPlus() {
@@ -30,7 +31,7 @@ export default function CheckerPlusSettings() {
       {on && <SiteTheme />}
       {on && (
         <div className="space-y-2" data-testid="site-info">
-          <div className="text-xs font-bold text-slate-200">قائمة الموقع للزبائن (تظهر من زر الثلاثة خطوط)</div>
+          <div className="text-xs font-bold text-slate-200">معلومات الموقع للزبائن (تظهر في صفحة «تواصل معنا»)</div>
           <p className="text-[11px] text-slate-400">اكتب ما تريد عرضه؛ وأي خانة تتركها فارغة لا يظهر بندها للزبون.</p>
           <input key={settings.checkerContactUrl || ''} defaultValue={settings.checkerContactUrl || ''} onBlur={e => { if (e.target.value.trim() !== (settings.checkerContactUrl || '')) updateSettings({ checkerContactUrl: e.target.value.trim() }); }} placeholder="رابط «اتصل بنا» (واتساب أو فيسبوك أو موقعك أو tel:07xxxxxxxxx)" dir="ltr" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
           <textarea key={settings.checkerAbout || ''} defaultValue={settings.checkerAbout || ''} onBlur={e => { if (e.target.value !== (settings.checkerAbout || '')) updateSettings({ checkerAbout: e.target.value }); }} rows={3} placeholder="نبذة عنا" className="w-full bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white" />
@@ -53,10 +54,7 @@ export default function CheckerPlusSettings() {
   );
 }
 
-const THEME_DEFAULTS: Record<string, string> = { bg: '#060b13', bar: '#060b13', card: '#0b1424', text: '#f1f5f9', price: '#34d399', btn: '#059669' };
-const THEME_LABELS: [string, string][] = [['bg', 'لون الخلفية'], ['bar', 'لون الشريط العلوي'], ['card', 'لون البطاقات'], ['text', 'لون النصوص'], ['price', 'لون الأسعار'], ['btn', 'لون الأزرار']];
-
-/** تصميم موقع الزبائن: ألوان، خلفية (مع تغويش وتعتيم)، وعدد المربعات في الصف */
+/** تصميم موقع الزبائن: كل لون ونص وزر قابل للتحكم، ويُحفظ كله في حساب المحل */
 function SiteTheme() {
   const { settings, updateSettings } = useApp() as any;
   const [th, setTh] = useState<any>(settings.checkerTheme || {});
@@ -68,31 +66,78 @@ function SiteTheme() {
   }, [th]);
   const set = (k: string, v: any) => setTh((p: any) => ({ ...p, [k]: v }));
   const inp = 'bg-[#060b13] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white';
+  const det = 'rounded-lg border border-slate-700/70 bg-slate-800/30 p-2.5';
+  const sum = 'text-xs font-bold text-slate-200 cursor-pointer';
+  const resetLook = () => setTh((p: any) => { const n = { ...p }; for (const k of SF_COLOR_KEYS) delete n[k]; return n; });
+  const resetTexts = () => setTh((p: any) => { const n = { ...p }; for (const k of Object.keys(n)) if (k.startsWith('t_') || k.startsWith('o_')) delete n[k]; return n; });
   return (
-    <div className="space-y-3" data-testid="site-theme">
+    <div className="space-y-2" data-testid="site-theme">
       <div className="text-xs font-bold text-slate-200">تصميم موقع الزبائن</div>
-      <div className="grid grid-cols-2 gap-2">
-        {THEME_LABELS.map(([k, label]) => (
-          <label key={k} className="flex items-center justify-between gap-2 text-[11px] text-slate-300 bg-slate-800/50 rounded-lg px-2.5 py-1.5">
-            <span>{label}</span>
-            <input type="color" value={th[k] || THEME_DEFAULTS[k]} onChange={e => set(k, e.target.value)} className="w-9 h-7 bg-transparent border-0 cursor-pointer" />
-          </label>))}
-      </div>
-      <input value={th.bgImage || ''} onChange={e => set('bgImage', e.target.value.trim())} placeholder="رابط صورة الخلفية (https://...) - اتركه فارغاً بلا صورة" dir="ltr" className={inp + ' w-full'} />
-      <input value={th.defaultImg || ''} onChange={e => set('defaultImg', e.target.value.trim())} placeholder="صورة المادة الافتراضية (رابط https) تظهر للمواد بلا صورة بدل أيقونة السلة" dir="ltr" className={inp + ' w-full'} />
-      <label className="block text-[11px] text-slate-300">تغويش الخلفية: {Number(th.bgBlur) || 0}
-        <input type="range" min={0} max={24} value={Number(th.bgBlur) || 0} onChange={e => set('bgBlur', Number(e.target.value))} className="w-full" /></label>
-      <label className="block text-[11px] text-slate-300">تعتيم الخلفية: {Number(th.bgDim) || 0}%
-        <input type="range" min={0} max={85} value={Number(th.bgDim) || 0} onChange={e => set('bgDim', Number(e.target.value))} className="w-full" /></label>
-      <label className="block text-[11px] text-slate-300">شفافية البطاقات: {Number(th.cardOpacity) || 100}%
-        <input type="range" min={30} max={100} value={Number(th.cardOpacity) || 100} onChange={e => set('cardOpacity', Number(e.target.value))} className="w-full" /></label>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="text-[11px] text-slate-300">مربعات في الصف (الهاتف)
-          <select value={Number(th.colsMobile) || 2} onChange={e => set('colsMobile', Number(e.target.value))} className={inp + ' w-full mt-1'}>{[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
-        <label className="text-[11px] text-slate-300">مربعات في الصف (الشاشة الكبيرة)
-          <select value={Number(th.colsDesktop) || 4} onChange={e => set('colsDesktop', Number(e.target.value))} className={inp + ' w-full mt-1'}>{[3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
-      </div>
-      <button type="button" onClick={() => setTh({})} className="text-[11px] text-slate-400 hover:text-rose-400">إعادة التصميم الافتراضي</button>
+      <details className={det} open>
+        <summary className={sum}>الألوان والخط والحواف</summary>
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          {SF_COLORS.map(([k, label, d]) => (
+            <label key={k} className="flex items-center justify-between gap-2 text-[11px] text-slate-300 bg-slate-800/50 rounded-lg px-2.5 py-1.5">
+              <span>{label}</span>
+              <input type="color" value={th[k] || d} onChange={e => set(k, e.target.value)} className="w-9 h-7 bg-transparent border-0 cursor-pointer" />
+            </label>))}
+        </div>
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <label className="text-[11px] text-slate-300">الخط
+            <select value={th.font || 'system'} onChange={e => set('font', e.target.value)} className={inp + ' w-full mt-1'}>{Object.entries(SF_FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}</select></label>
+          <label className="text-[11px] text-slate-300">استدارة الحواف
+            <select value={th.radius || 'lg'} onChange={e => set('radius', e.target.value)} className={inp + ' w-full mt-1'}>{Object.entries(SF_RADII).map(([k, r]) => <option key={k} value={k}>{r[0]}</option>)}</select></label>
+          <label className="text-[11px] text-slate-300">مربعات في الصف (الهاتف)
+            <select value={Number(th.colsMobile) || 2} onChange={e => set('colsMobile', Number(e.target.value))} className={inp + ' w-full mt-1'}>{[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label className="text-[11px] text-slate-300">مربعات في الصف (الشاشة الكبيرة)
+            <select value={Number(th.colsDesktop) || 4} onChange={e => set('colsDesktop', Number(e.target.value))} className={inp + ' w-full mt-1'}>{[3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+        </div>
+        <label className="block text-[11px] text-slate-300 mt-2">شفافية البطاقات: {Number(th.cardOpacity) || 100}%
+          <input type="range" min={30} max={100} value={Number(th.cardOpacity) || 100} onChange={e => set('cardOpacity', Number(e.target.value))} className="w-full" /></label>
+        <button type="button" data-testid="theme-reset" onClick={resetLook} className="mt-2 px-3 py-1.5 rounded-lg bg-slate-700 text-white text-[11px] font-bold">استعادة الافتراضيات (الألوان والخط والخلفية)</button>
+      </details>
+      <details className={det}>
+        <summary className={sum}>الصور والخلفية</summary>
+        <div className="space-y-2 mt-2">
+          <input value={th.logo || ''} onChange={e => set('logo', e.target.value.trim())} placeholder="شعار المحل (رابط https لصورة)" dir="ltr" className={inp + ' w-full'} />
+          <input value={th.bgImage || ''} onChange={e => set('bgImage', e.target.value.trim())} placeholder="رابط صورة الخلفية (https://...) - اتركه فارغاً بلا صورة" dir="ltr" className={inp + ' w-full'} />
+          <input value={th.defaultImg || ''} onChange={e => set('defaultImg', e.target.value.trim())} placeholder="صورة المادة الافتراضية (رابط https) للمواد بلا صورة" dir="ltr" className={inp + ' w-full'} />
+          <label className="block text-[11px] text-slate-300">تغويش الخلفية: {Number(th.bgBlur) || 0}
+            <input type="range" min={0} max={24} value={Number(th.bgBlur) || 0} onChange={e => set('bgBlur', Number(e.target.value))} className="w-full" /></label>
+          <label className="block text-[11px] text-slate-300">تعتيم الخلفية: {Number(th.bgDim) || 0}%
+            <input type="range" min={0} max={85} value={Number(th.bgDim) || 0} onChange={e => set('bgDim', Number(e.target.value))} className="w-full" /></label>
+        </div>
+      </details>
+      <details className={det}>
+        <summary className={sum}>إظهار وإخفاء الأزرار والأقسام</summary>
+        <div className="grid grid-cols-1 gap-1 mt-2">
+          {SF_TOGGLES.map(([k, label, d]) => (
+            <label key={k} className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={typeof th['o_' + k] === 'boolean' ? th['o_' + k] : d} onChange={e => set('o_' + k, e.target.checked)} className="w-4 h-4" /><span>{label}</span></label>))}
+        </div>
+      </details>
+      <details className={det}>
+        <summary className={sum}>النصوص وأسماء الأزرار</summary>
+        <div className="space-y-1.5 mt-2">
+          {SF_TEXTS.map(([k, label, d, multi]) => (
+            <label key={k} className="block text-[11px] text-slate-400">{label}
+              {multi
+                ? <textarea rows={2} value={th['t_' + k] ?? ''} onChange={e => set('t_' + k, e.target.value)} placeholder={d} className={inp + ' w-full mt-0.5'} />
+                : <input value={th['t_' + k] ?? ''} onChange={e => set('t_' + k, e.target.value)} placeholder={d} className={inp + ' w-full mt-0.5'} />}
+            </label>))}
+          <p className="text-[10px] text-slate-500">الخانة الفارغة تُظهر النص الافتراضي الظاهر بخط باهت.</p>
+          <button type="button" onClick={resetTexts} className="px-3 py-1.5 rounded-lg bg-slate-700 text-white text-[11px] font-bold">استعادة النصوص والأزرار الافتراضية</button>
+        </div>
+      </details>
+      <details className={det}>
+        <summary className={sum}>الفروع وحسابات التواصل (صفحة تواصل معنا)</summary>
+        <div className="space-y-2 mt-2">
+          <label className="block text-[11px] text-slate-400">الفروع: كل فرع بسطر هكذا: اسم الفرع | العنوان | رقم1، رقم2 | رابط الخريطة (ضع * قبل اسم المقر الرئيسي)
+            <textarea rows={4} dir="rtl" value={th.branches || ''} onChange={e => set('branches', e.target.value)} placeholder={'*فرع كربلاء | حي الحسين، شارع المصلحة | 07700000000، 07800000000 | https://maps.google.com/...'} className={inp + ' w-full mt-0.5'} /></label>
+          <label className="block text-[11px] text-slate-400">حسابات التواصل: كل حساب بسطر هكذا: النوع | الاسم الظاهر | الرابط (النوع: facebook أو instagram أو telegram أو youtube أو tiktok أو whatsapp أو website)
+            <textarea rows={3} dir="ltr" value={th.social || ''} onChange={e => set('social', e.target.value)} placeholder={'facebook | اسم الصفحة | https://facebook.com/...'} className={inp + ' w-full mt-0.5'} /></label>
+        </div>
+      </details>
     </div>
   );
 }
