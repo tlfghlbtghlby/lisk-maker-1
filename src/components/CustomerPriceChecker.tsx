@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { Html5Qrcode } from 'html5-qrcode';
+import { createScanConfirmer } from '../utils/barcodeValidate';
 import { Search, Camera, RefreshCw, CheckCircle, X, QrCode, AlertTriangle, ShoppingCart, Plus, Minus, Share2, Trash2, Copy } from 'lucide-react';
 
 import { supabaseUrl as SUPABASE_URL, supabaseAnonKey as SUPABASE_ANON_KEY } from '../supabaseConfig';
@@ -207,6 +208,14 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
   const [notFound, setNotFound] = useState(false);
   const [scannerActive, setScannerActive] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  // وضع الموظف (الشبكة المحلية): الكاميرا بديل قارئ الباركود — قراءة عند الاستقرار، وبلا تكرار حتى يبتعد الباركود ويعود، وتركيز ثابت، وخيار القراءة بالزر
+  const confirmerRef = useRef(createScanConfirmer());
+  const lastReadRef = useRef<{ code: string; seen: number }>({ code: '', seen: 0 });
+  const armedRef = useRef(false);
+  const armTimerRef = useRef<any>(null);
+  const [btnMode, setBtnMode] = useState<boolean>(() => { try { return localStorage.getItem('lan_scan_btn') === '1'; } catch { return false; } });
+  const btnModeRef = useRef(btnMode);
+  const [armed, setArmed] = useState(false);
 
   // سلة الزبون: يجمع فيها المواد التي يريدها ثم يشاركها مع صاحب المتجر
   interface CartLine { key: string; name: string; barcode: string; price: number; qty: number; pp?: number; perDozen?: number; perCarton?: number; dozenLabel?: string; unit?: 'piece' | 'dozen' | 'carton' }
@@ -606,18 +615,48 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
     }
   };
 
+  // تثبيت التركيز: لقطة تركيز واحدة تبقى ثابتة (لا يقرّب ويبعّد)؛ والضغط على الصورة يعيد التركيز على ما أمام الكاميرا
+  const lockFocus = async () => {
+    try {
+      const track: any = (document.querySelector('#barcode-reader video') as any)?.srcObject?.getVideoTracks?.()[0];
+      const caps = track?.getCapabilities?.() || {};
+      if (caps.focusMode?.includes('single-shot')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+      } else if (caps.focusMode?.includes('manual') && caps.focusDistance) {
+        const fd = caps.focusDistance;
+        const d = Math.min(fd.max, Math.max(fd.min, 0.2));
+        await track.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: d }] });
+      }
+    } catch { /* الجهاز لا يدعم التحكم بالتركيز */ }
+  };
+  const armRead = () => {
+    armedRef.current = true; setArmed(true);
+    if (armTimerRef.current) clearTimeout(armTimerRef.current);
+    armTimerRef.current = setTimeout(() => { armedRef.current = false; setArmed(false); }, 5000);
+  };
+  const toggleBtnMode = () => {
+    const v = !btnModeRef.current; btnModeRef.current = v; setBtnMode(v);
+    armedRef.current = false; setArmed(false);
+    try { localStorage.setItem('lan_scan_btn', v ? '1' : '0'); } catch {}
+  };
+
   const startCamera = async () => {
     if (IS_LAN && !window.isSecureContext) { window.location.href = secureUrl; return; }
     try {
-      const { Html5Qrcode } = await import('html5-qrcode');
-      const html5QrCode = new Html5Qrcode('barcode-reader');
+      const { Html5Qrcode, Html5QrcodeSupportedFormats: F } = await import('html5-qrcode');
+      const html5QrCode = IS_LAN
+        ? new Html5Qrcode('barcode-reader', { verbose: false, useBarCodeDetectorIfSupported: true, formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE] })
+        : new Html5Qrcode('barcode-reader');
       scannerRef.current = html5QrCode;
+      confirmerRef.current.reset(); lastReadRef.current = { code: '', seen: 0 }; armedRef.current = false; setArmed(false);
       setScannerActive(true);
 
       await html5QrCode.start(
         { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 180 } },
-        (decodedText) => {
+        IS_LAN
+          ? { fps: 15, qrbox: (vw: number, vh: number) => ({ width: Math.floor(Math.min(vw * 0.92, 520)), height: Math.floor(Math.min(vh * 0.5, 240)) }), videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } } as any
+          : { fps: 10, qrbox: { width: 250, height: 180 } },
+        (decodedText, result: any) => {
           if (!decodedText) return;
           const text = decodedText.trim();
 
@@ -641,6 +680,21 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             } catch {}
           }
 
+          if (IS_LAN) {
+            // قارئ باركود: نفس الباركود لا يُقرأ ثانية حتى يغيب عن الكاميرا ثم يعود
+            const now = Date.now();
+            const lr = lastReadRef.current;
+            if (lr.code === text && now - lr.seen < 1200) { lr.seen = now; return; }
+            if (lr.code === text) lastReadRef.current = { code: '', seen: 0 };
+            if (btnModeRef.current && !armedRef.current) return; // وضع الزر: لا قراءة إلا بعد الضغط
+            if (!confirmerRef.current.feed(text, result?.result?.format?.formatName)) return; // لا قبول إلا عند الاستقرار
+            lastReadRef.current = { code: text, seen: now };
+            armedRef.current = false; setArmed(false);
+            setSearchTerm(text);
+            handleInputChange(text);
+            return; // الكاميرا تبقى مفتوحة للمادة التالية
+          }
+
           // البحث العادي بالباركود لمادة في المتجر الحالي
           setSearchTerm(text);
           handleInputChange(text);
@@ -648,6 +702,7 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
         },
         () => {}
       );
+      if (IS_LAN) setTimeout(lockFocus, 600);
     } catch (err) {
       setScannerActive(false);
       if (IS_LAN) setCamHelp(true);
@@ -855,7 +910,14 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
             </button>
           </div>
 
-          <div id="barcode-reader" className={`${scannerActive ? 'block' : 'hidden'} w-full rounded-xl overflow-hidden border border-slate-700 bg-black mb-1`}></div>
+          <div id="barcode-reader" onClick={IS_LAN ? lockFocus : undefined} className={`${scannerActive ? 'block' : 'hidden'} w-full rounded-xl overflow-hidden border border-slate-700 bg-black mb-1`}></div>
+          {IS_LAN && scannerActive && (
+            <div className="flex items-center gap-2 mb-1" data-testid="lan-scan-controls">
+              <button type="button" onClick={toggleBtnMode} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${btnMode ? 'bg-amber-600/90 border-amber-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>القراءة بالزر: {btnMode ? 'مفعّلة' : 'متوقفة'}</button>
+              {btnMode && <button type="button" onClick={armRead} className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-bold ${armed ? 'bg-emerald-500 text-white animate-pulse' : 'bg-emerald-700 hover:bg-emerald-600 text-white'}`}>{armed ? 'جاري القراءة...' : 'اضغط للقراءة'}</button>}
+              <button type="button" onClick={lockFocus} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 border border-slate-700 text-slate-300">إعادة التركيز</button>
+            </div>
+          )}
 
           {!scannerActive && (
             <div 
