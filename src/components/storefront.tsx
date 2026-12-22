@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, Phone, Home, ShoppingBag, Camera, Copy, MapPin, Navigation, MessageCircle, Sparkles, Store, Globe, Facebook, Instagram, Send, Youtube, ArrowUpRight, Check, Building2, X } from 'lucide-react';
 import { SfConfig, parseBranches, parseSocial, waLink, phoneDigits } from '../utils/storefrontTheme';
 
@@ -274,3 +274,16 @@ export const SfEmptyCart: React.FC<{ cfg: SfConfig; onBrowse: () => void }> = ({
 );
 
 export const SfClose: React.FC<{ onClick: () => void }> = ({ onClick }) => <button type="button" aria-label="إغلاق" onClick={onClick} style={{ color: 'var(--mut)', cursor: 'pointer' }}><X size={24} /></button>;
+
+/** تحميل المزيد: تلقائياً قرب نهاية القائمة، وبزر ظاهر دائماً؛ وعند الانتهاء تظهر رسالة «تم عرض كل المواد» */
+export const SfMore: React.FC<{ remaining: number; total: number; onMore: () => void }> = ({ remaining, total, onMore }) => {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el || remaining <= 0 || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) onMore(); }, { rootMargin: '500px 0px' });
+    io.observe(el); return () => io.disconnect();
+  }, [remaining, total]);
+  if (total === 0) return null;
+  if (remaining <= 0) return <div className="sf-note">تم عرض كل المواد ({total.toLocaleString('en-US')})</div>;
+  return <button ref={ref} type="button" className="sf-more" onClick={onMore}>عرض المزيد ({remaining})</button>;
+};
