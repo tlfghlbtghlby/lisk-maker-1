@@ -142,7 +142,7 @@ const BigImage: React.FC<{ item: ProductItem; onZoom: (src: string, approx: bool
   const [err, setErr] = useState(false);
   const [apx, setApx] = useState<string | null>(null);
   useEffect(() => { setErr(false); setApx(null); }, [item.id]);
-  useEffect(() => { if (direct && !err) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApx(u); }); return () => { dead = true; }; }, [item.id, direct, err]);
+  useEffect(() => { if ((direct && !err) || (sfC && !sfC.on('approxImg'))) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApx(u); }); return () => { dead = true; }; }, [item.id, direct, err]);
   const src = err ? apx : (direct || apx);
   return (
     <div className="relative mx-auto mb-4 w-full max-w-sm aspect-square rounded-2xl overflow-hidden flex items-center justify-center" style={{ background: 'rgba(128,128,128,.12)' }} data-testid="big-image">
@@ -177,7 +177,7 @@ const Tile: React.FC<{ item: ProductItem; lan: boolean; price: string; priceLbl?
   const gated = !lan && !imgAuto && !!direct0 && !pressed;
   const src = near ? (srcErr ? apxSrc : gated ? null : (direct || apxSrc)) : null;
   const approx = !lan && !!src && (!tgSrc || srcErr);
-  useEffect(() => { if (!near || lan || ((tgSrc || cSrc) && !srcErr)) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc, srcErr]);
+  useEffect(() => { if (!near || lan || (sfC && !sfC.on('approxImg')) || ((tgSrc || cSrc) && !srcErr)) return; let dead = false; approxImage(item.name, item.barcode).then(u => { if (!dead) setApxSrc(u); }); return () => { dead = true; }; }, [near, item.name, item.barcode, lan, tgSrc, cSrc, srcErr]);
   if (!lan && sfC) {
     const cc = (item.category || '').trim();
     return (
