@@ -306,6 +306,16 @@ interface AppContextType {
 }
 
 /** قوائم داخل الإعدادات تُدمج بالمعرّف (اتحاد) بدل أن تستبدل نسخة جهاز نسخة الآخر؛ القيمة اسم قسم شواهد الحذف. */
+/** بيانات المحل (الاسم والمالك والهاتف والعنوان والعملة): تُحفظ على الحساب وعلى الجهاز للأبد، والأحدث تعديلاً يفوز (لا تمحوها نسخة سحابية أقدم) */
+const PROFILE_KEYS = ['storeName', 'ownerName', 'phone', 'address', 'currency'] as const;
+const profileTs = (x: any) => Date.parse(x?.profileAt || '') || 0;
+const keepNewerProfile = (local: any, cloud: any): Record<string, any> => {
+  if (!local || !cloud || profileTs(local) <= profileTs(cloud)) return {};
+  const o: Record<string, any> = { profileAt: local.profileAt };
+  for (const k of PROFILE_KEYS) if (local[k] !== undefined) o[k] = local[k];
+  return o;
+};
+const profileKey = (uid?: string) => `pos_store_profile_${uid || 'x'}`;
 const SETTINGS_MERGE: Record<string, string> = { customerDebtEntries: 'debts', expenses: 'expenses', incomes: 'incomes', supplierTxns: 'supplierTxns' };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -1717,6 +1727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
       ...prev,
       ...(takeSettings || {}),
+      ...keepNewerProfile(prev, takeSettings),
       ...imgMapOf(prev, takeSettings),
       ...(ownerNow ? { _ownerUid: ownerNow } : {}),
       salesReps: r.reps,
@@ -1729,7 +1740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...stateRef.current,
       products: r.products, customers: r.customers, invoices: r.invoices, payments: r.payments,
       shifts: r.shifts, trash: r.trash, tombstones: r.tombstones,
-      settings: { ...stateRef.current.settings, ...(takeSettings || {}), ...imgMapOf(stateRef.current.settings, takeSettings), salesReps: r.reps, customerDebtEntries: (r as any).debts, ...(r as any).setExtra },
+      settings: { ...stateRef.current.settings, ...(takeSettings || {}), ...keepNewerProfile(stateRef.current.settings, takeSettings), ...imgMapOf(stateRef.current.settings, takeSettings), salesReps: r.reps, customerDebtEntries: (r as any).debts, ...(r as any).setExtra },
     };
     try {
       localStorage.setItem('cached_pos_products', JSON.stringify(r.products));
@@ -3735,16 +3746,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       old.forEach((x: any) => { if (x?.id && !keep.has(String(x.id))) (gone[SETTINGS_MERGE[k]] ||= {})[String(x.id)] = new Date().toISOString(); });
     });
     if (Object.keys(gone).length) setTombstones(t => { const n: any = { ...(t as any) }; Object.entries(gone).forEach(([sec, ids]) => { n[sec] = { ...(n[sec] || {}), ...ids }; }); return n; });
+    const profTouched = PROFILE_KEYS.some(k => (newSettings as any)[k] !== undefined && (newSettings as any)[k] !== (stateRef.current.settings as any)?.[k]);
     setSettings(prev => {
-      const u = { ...prev, ...newSettings };
+      const u: any = { ...prev, ...newSettings };
+      if (profTouched) {
+        u.profileAt = new Date().toISOString();
+        try { const pr: any = { profileAt: u.profileAt }; for (const k of PROFILE_KEYS) pr[k] = u[k]; localStorage.setItem(profileKey(currentUser?.uid), JSON.stringify(pr)); } catch {}
+      }
       try {
         localStorage.setItem('cached_pos_settings', JSON.stringify(u));
       } catch {}
-      saveStoreToCloud({ settings: u });
+      saveStoreToCloud({ settings: u }, profTouched);
       broadcastSyncEvent('SETTINGS_UPDATED', { settings: u }, currentSessionId, currentUser?.uid);
       return u;
     });
   };
+
+  // نسخة بيانات المحل المحفوظة على هذا الجهاز للأبد: إن كانت أحدث مما في الإعدادات (مثلاً بعد مسح الكاش أو نسخة سحابية قديمة) تُعاد وتُرفع للحساب
+  useEffect(() => {
+    const uid = currentUser?.uid; if (!uid) return;
+    const t = setTimeout(() => {
+      try {
+        const r = localStorage.getItem(profileKey(uid)); if (!r) return;
+        const pr = JSON.parse(r); const cur: any = stateRef.current.settings;
+        if (profileTs(pr) > profileTs(cur)) { setSettings(prev => ({ ...prev, ...pr })); saveStoreToCloud({ settings: { ...cur, ...pr } }, true); }
+      } catch {}
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [currentUser?.uid]);
 
   const resetToDemo = () => {};
 
