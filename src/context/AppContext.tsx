@@ -1376,8 +1376,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {}
   };
 
+  const keepStashRef = useRef(false);
   const logout = async () => {
     const prevUid = currentUser?.uid;
+    // خروج حقيقي: تُمسح النسخ المحلية المحفوظة للفروع أيضاً (التبديل بين الفروع يحتفظ بها)
+    if (!keepStashRef.current) { try { Object.keys(localStorage).filter(k => k.startsWith('stash_')).forEach(k => localStorage.removeItem(k)); } catch {} }
     // إزالة سجل جلسة هذا الجهاز من السحابة حتى لا يظهر كجلسة مفتوحة
     try { if (prevUid) await sessDelete(currentSessionId); } catch (e) {}
     try { clearShopTokens(); } catch (e) {}
@@ -4541,15 +4544,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const switchAccount = async (record: any, parent: any | null, perm: 'full' | 'read'): Promise<{ success: boolean; error?: string }> => {
     await syncNow(); // لا نترك تغييرات غير مرفوعة للمحل الحالي
     if (uploadFailedRef.current) return { success: false, error: 'تعذّر رفع تغييرات هذا المحل للسحابة. تحقق من الاتصال ثم حاول مرة ثانية.' };
+    // نحفظ نسخة محلية لهذا الحساب قبل الخروج منه، ونعيد نسخة الحساب الهدف إن وُجدت لتظهر بياناته فوراً قبل المزامنة
+    const STASH_KEYS = ['cached_pos_products', 'cached_pos_customers', 'cached_pos_invoices', 'cached_pos_settings', 'cached_pos_payments', 'cached_pos_trash', 'cached_pos_tombstones', 'cached_pos_features', 'last_sync_ms'];
+    const outUid = currentUser?.uid;
+    if (outUid) {
+      try { STASH_KEYS.forEach(k => { const v = localStorage.getItem(k); if (v !== null) localStorage.setItem(`stash_${outUid}_${k}`, v); }); }
+      catch { try { STASH_KEYS.forEach(k => localStorage.removeItem(`stash_${outUid}_${k}`)); } catch {} } // المساحة ممتلئة: نترك الجلب من السحابة
+    }
     try {
       if (parent) localStorage.setItem(PARENT_KEY, JSON.stringify(parent)); else localStorage.removeItem(PARENT_KEY);
       localStorage.setItem('branch_perm', perm);
     } catch {}
     setParentSession(parent);
     setBranchPerm(perm);
-    await logout();
+    keepStashRef.current = true;
+    try { await logout(); } finally { keepStashRef.current = false; }
     setShopCloudRequired(record.uid, record.requiresCloud === true);
     if (record.cloud) setShopCloudCfg(record.uid, record.cloud);
+    try {
+      const get = (k: string) => localStorage.getItem(`stash_${record.uid}_${k}`);
+      const sp = get('cached_pos_products'), ss = get('cached_pos_settings');
+      if (sp || ss) {
+        STASH_KEYS.forEach(k => { const v = get(k); if (v !== null) localStorage.setItem(k, v); });
+        localStorage.setItem('cached_pos_owner_uid', record.uid);
+        const j = (k: string) => { const v = get(k); return v ? JSON.parse(v) : null; };
+        const pr = j('cached_pos_products'), cu = j('cached_pos_customers'), iv = j('cached_pos_invoices'), pa = j('cached_pos_payments'), tr = j('cached_pos_trash'), tb = j('cached_pos_tombstones'), st = j('cached_pos_settings'), ft = j('cached_pos_features');
+        if (Array.isArray(pr)) setProducts(pr);
+        if (Array.isArray(cu)) setCustomers(cu);
+        if (Array.isArray(iv)) setInvoices(iv);
+        if (Array.isArray(pa)) setPayments(pa);
+        if (Array.isArray(tr)) setTrash(tr);
+        if (tb && typeof tb === 'object') setTombstones(tb);
+        if (st) setSettings(st);
+        if (ft) setStoreFeatures(ft);
+        const ls = Number(get('last_sync_ms')); if (ls) lastSyncMsRef.current = ls;
+      }
+    } catch {}
     await loginUser(storeSessionFromRecord(record));
     return { success: true };
   };
