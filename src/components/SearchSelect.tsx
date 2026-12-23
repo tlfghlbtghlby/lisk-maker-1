@@ -15,7 +15,8 @@ export const SearchSelect: React.FC<{
   placeholder?: string;
   className?: string;
   testId?: string;
-}> = ({ value, onChange, options, emptyLabel, placeholder, className, testId }) => {
+  autoFocus?: boolean;
+}> = ({ value, onChange, options, emptyLabel, placeholder, className, testId, autoFocus }) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
@@ -47,6 +48,7 @@ export const SearchSelect: React.FC<{
   return (
     <div ref={box} className="relative" data-testid={testId}>
       <input
+        autoFocus={autoFocus}
         value={open ? q : (sel?.label ?? (value ? value : ''))}
         onFocus={() => { setOpen(true); setHi(0); }}
         onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(0); }}

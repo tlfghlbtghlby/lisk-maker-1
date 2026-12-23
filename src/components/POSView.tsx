@@ -381,6 +381,9 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
   const [isSelectRepModalOpen, setIsSelectRepModalOpen] = useState(false);
   const [pendingPrintAfterRepSelect, setPendingPrintAfterRepSelect] = useState(false);
+  // البيع الآجل بلا زبون: نسأل عن الزبون عند ضغط «حفظ/حفظ وطباعة» (نافذة بحث) ثم نكمل الحفظ
+  const [custPrompt, setCustPrompt] = useState<{ andPrint: boolean } | null>(null);
+  const [pendingCustSave, setPendingCustSave] = useState<{ id: string; andPrint: boolean } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   // وضع Enter ولوحة الإدخال (كرتون / قطعة / عدد)
@@ -1328,7 +1331,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     if (!kbMode || kbZone !== 'list' || entry) return;
     const onKey = (ev: KeyboardEvent) => {
       if (isOverlayOpen()) return;
-      if (scanChoice || showQuickAddModal || isScannerOpen || unfoundBarcodePrompt || productForPriceEdit || isSelectRepModalOpen || showClearConfirmModal || showChangeCalc || giftMenu || noteDlg) return;
+      if (scanChoice || showQuickAddModal || isScannerOpen || unfoundBarcodePrompt || productForPriceEdit || isSelectRepModalOpen || custPrompt || showClearConfirmModal || showChangeCalc || giftMenu || noteDlg) return;
       const t = ev.target as HTMLElement;
       if (t && (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(t.tagName) || t.isContentEditable)) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -1414,6 +1417,14 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     handleSaveInvoiceRef.current = handleSaveInvoice;
     if (loyGo) { const g = loyGo; setLoyGo(null); loySkipRef.current = true; setTimeout(() => handleSaveInvoiceRef.current(g.andPrint), 0); }
   });
+
+  useEffect(() => {
+    if (!pendingCustSave) return;
+    if (selectedCustomerId === pendingCustSave.id) {
+      const a = pendingCustSave.andPrint; setPendingCustSave(null);
+      handleSaveInvoiceRef.current(a);
+    }
+  }, [pendingCustSave, selectedCustomerId]);
 
   // بعد أن تُطبَّق حالة (آجل + الزبون المختار) على المسودة نحفظ القائمة مرة واحدة
   useEffect(() => {
@@ -2203,7 +2214,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       if (settings.enableChangeCalculator === false) return;
       e.preventDefault();
       if (isOverlayOpen()) return;
-      if (scanChoice || showQuickAddModal || isScannerOpen || unfoundBarcodePrompt || productForPriceEdit || isSelectRepModalOpen || showClearConfirmModal || showChangeCalc) return;
+      if (scanChoice || showQuickAddModal || isScannerOpen || unfoundBarcodePrompt || productForPriceEdit || isSelectRepModalOpen || custPrompt || showClearConfirmModal || showChangeCalc) return;
       openChangeCalc();
     };
     window.addEventListener('keydown', onF5);
@@ -2242,6 +2253,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   }, []);
 
   const handleSaveInvoice = (andPrint: boolean) => {
+    if (saleType === 'credit' && !selectedCustomerId && cartItems.length > 0) { setCustPrompt({ andPrint }); return; }
     if (sessionRole === 'employee' && !activeShift) {
       setCartErrorNotice('⚠️ عذراً، لا يمكن إتمام البيع في جلسة الموظف إلا بعد بدء شفت عمل جارٍ ومعد مسبقاً.');
       setTimeout(() => setCartErrorNotice(null), 5000);
@@ -4173,7 +4185,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                   <button
                     type="button"
-                    disabled={cartItems.length === 0 || (saleType === 'credit' && !selectedCustomerId)}
+                    disabled={cartItems.length === 0}
                     onClick={() => handleSaveInvoice(true)}
                     className={`py-2 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer ${
                       sessionRole === 'employee' && !activeShift 
@@ -4188,7 +4200,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
                   <button
                     type="button"
-                    disabled={cartItems.length === 0 || (saleType === 'credit' && !selectedCustomerId)}
+                    disabled={cartItems.length === 0}
                     onClick={() => handleSaveInvoice(false)}
                     className="py-2 px-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                     title={`حفظ القائمة فقط دون طباعة (اضغط ${settings.invertEnterShortcuts ? "Enter" : "Ctrl + Enter"})`}
@@ -4216,9 +4228,9 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     <label><span>الواصل</span><input type="number" min="0" value={saleType === 'direct' ? finalTotal : (paidAmount || '')} readOnly={saleType === 'direct'} placeholder="0" onChange={(e) => setPaidAmount(Math.max(0, parseFloat(e.target.value) || 0))} /></label>
                     <label><span>الباقي</span><input readOnly value={formatMoney(remainingDebt)} /></label>
                     <button type="button" onClick={handleAddNewDraft}><Plus className="w-4 h-4" /><span>جديد</span></button>
-                    <button type="button" disabled={cartItems.length === 0 || (saleType === 'credit' && !selectedCustomerId)} onClick={() => handleSaveInvoice(false)}><Save className="w-4 h-4" /><span>حفظ</span></button>
+                    <button type="button" disabled={cartItems.length === 0} onClick={() => handleSaveInvoice(false)}><Save className="w-4 h-4" /><span>حفظ</span></button>
                     <button type="button" disabled={cartItems.length === 0} onClick={clearCart}><X className="w-4 h-4" /><span>إلغاء</span></button>
-                    <button type="button" className="ck-blue" disabled={cartItems.length === 0 || (saleType === 'credit' && !selectedCustomerId)} onClick={() => handleSaveInvoice(true)}><Printer className="w-4 h-4" /><span>حفظ وطباعة</span></button>
+                    <button type="button" className="ck-blue" disabled={cartItems.length === 0} onClick={() => handleSaveInvoice(true)}><Printer className="w-4 h-4" /><span>حفظ وطباعة</span></button>
                   </div>
                   <div data-testid="ck-iconstrip" className="ck-iconstrip">
                     <button type="button" title="قائمة جديدة" onClick={handleAddNewDraft}><Plus className="w-5 h-5" /></button>
@@ -4240,7 +4252,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
         <ChangeCalculatorModal
           total={finalTotal}
           formatMoney={formatMoney}
-          canSave={cartItems.length > 0 && !(saleType === 'credit' && !selectedCustomerId)}
+          canSave={cartItems.length > 0}
           onClose={() => setShowChangeCalc(false)}
           onSave={(print) => {
             setShowChangeCalc(false);
@@ -4673,6 +4685,25 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
             setTimeout(() => executeFinalizeInvoice(m.rep, m.print), 0);
           }}
         />
+      )}
+      {custPrompt && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" dir="rtl" onMouseDown={(e) => { if (e.target === e.currentTarget) setCustPrompt(null); }}>
+          <div className="bg-white rounded-2xl border border-amber-200 shadow-2xl max-w-md w-full p-5 space-y-3" data-testid="cust-prompt">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-slate-900">اختر الزبون لإتمام القائمة بالدين</h3>
+              <button type="button" onClick={() => setCustPrompt(null)} className="text-slate-400 hover:text-slate-600 text-lg leading-none">×</button>
+            </div>
+            <SearchSelect
+              value=""
+              onChange={(id) => { if (!id) return; const a = custPrompt.andPrint; setCustPrompt(null); handleSelectCustomer(id); setPendingCustSave({ id, andPrint: a }); }}
+              autoFocus
+              placeholder="اكتب اسم الزبون أو رقمه للبحث…"
+              options={customers.map((c) => ({ value: c.id, label: c.name, hint: [c.phone, c.totalDebt > 0 ? `دين: ${formatMoney(c.totalDebt)}` : ''].filter(Boolean).join(' · ') }))}
+              className="w-full text-sm bg-white border border-slate-300 rounded-lg px-3 py-2 font-bold focus:outline-none"
+            />
+            <button type="button" onClick={() => { setCustPrompt(null); handleOpenQuickAddCustomer(customCustomerName.trim() || undefined); }} className="w-full py-2 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300">+ زبون جديد</button>
+          </div>
+        </div>
       )}
       {isSelectRepModalOpen && (
         <div 
