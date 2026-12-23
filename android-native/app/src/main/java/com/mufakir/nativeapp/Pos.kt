@@ -87,6 +87,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
     var lastNo by remember { mutableStateOf<String?>(null) }
     var showReceipt by remember { mutableStateOf<Inv?>(null) }
     var pickCust by remember { mutableStateOf(false) }
+    var sellAfterPick by remember { mutableStateOf(false) }
     var discount by remember { mutableStateOf("") }
     var paid by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -325,6 +326,16 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
                 busy = false
             }
         }
+        fun startSell() {
+            val needs = if (sm?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true) serialNeedsOf(cart.toList()) else emptyList()
+            if (credit && customer == null) { sellAfterPick = true; pickCust = true }
+            else if (needs.isEmpty()) sell(emptyMap())
+            else if (sm?.offline == true) err = "البيع بأرقام تسلسلية يحتاج اتصالاً بالإنترنت."
+            else serialAsk = needs
+        }
+        androidx.compose.runtime.LaunchedEffect(sellAfterPick, customer, pickCust) {
+            if (sellAfterPick && !pickCust) { sellAfterPick = false; if (customer != null && !busy) startSell() }
+        }
         serialAsk?.let { nd -> SerialDialog(nd, onConfirm = { m -> serialAsk = null; sell(m) }, onClose = { serialAsk = null }) }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(22.dp)).background(cs.surface).padding(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -356,12 +367,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
             }
             if (credit && total > 0) Text("الباقي دين: " + money(Math.max(0.0, total - Math.min(paidNum, total))) + " د.ع", fontSize = 12.sp, color = cs.onSurfaceVariant)
             Button(
-                onClick = {
-                    val needs = if (sm?.settingsRaw?.optBoolean("enableSerialNumbers", false) == true) serialNeedsOf(cart.toList()) else emptyList()
-                    if (needs.isEmpty()) sell(emptyMap())
-                    else if (sm?.offline == true) err = "البيع بأرقام تسلسلية يحتاج اتصالاً بالإنترنت."
-                    else serialAsk = needs
-                },
+                onClick = { startSell() },
                 enabled = !busy && cart.isNotEmpty(),
                 shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(52.dp),
             ) {
@@ -386,7 +392,7 @@ fun PosScreen(session: Session, sm: StoreSummary?, all: List<Prod>, customers: L
         val list = customers.filter { cq.isBlank() || it.name.contains(cq, true) || it.phone.contains(cq) }.take(40)
         AlertDialog(
             onDismissRequest = { pickCust = false },
-            title = { Text("اختر الزبون", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text(if (sellAfterPick) "اختر الزبون لإتمام القائمة بالدين" else "اختر الزبون", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     OutlinedTextField(cq, { cq = it }, singleLine = true, placeholder = { Text("بحث بالاسم أو الهاتف") }, modifier = Modifier.fillMaxWidth())

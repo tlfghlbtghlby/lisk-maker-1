@@ -180,14 +180,14 @@ object Ops {
     private fun cur(st: JSONObject) = st.optString("currency", "د.ع").ifEmpty { "د.ع" }
 
     /** دفعة عامة على الزبون كله. */
-    suspend fun recordPayment(s: Session, customer: Cust, amount: Double, notes: String): String {
+    suspend fun recordPayment(s: Session, customer: Cust, amount: Double, notes: String, employee: String = ""): String {
         if (!(amount > 0)) throw CloudException("أدخل مبلغاً صحيحاً.")
         val tx = Tx(s).init()
         val c = tx.find("customers", customer.id) ?: throw CloudException("الزبون لم يعد موجوداً.")
         val iso = isoNow(); val ts = System.currentTimeMillis(); val rec = "REC-$ts"
         custDebt(c, -amount, iso); tx.touch("customers", c)
         tx.add("payments", JSONObject().put("id", "pay_$ts").put("customerId", customer.id).put("customerName", customer.name)
-            .put("amount", amount).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec).also { o -> if (Audit.actor != "—") o.put("employee", Audit.actor) })
+            .put("amount", amount).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec).also { o -> if (employee.isNotBlank()) o.put("employee", employee.trim().take(80)) else if (Audit.actor != "—") o.put("employee", Audit.actor) })
         tx.commit()
         val st = tx.settings(); val cu = cur(st); val left = c.optDouble("totalDebt", 0.0)
         val body = listOf(Tg.head(s, "💵 <b>تسديد دين</b>"), "👤 الزبون: ${Tg.e(customer.name)}", "المبلغ المسدَّد: <b>${fm(amount)} $cu</b>",
@@ -197,7 +197,7 @@ object Ops {
     }
 
     /** تسديد قوائم محددة: المبلغ يُوزَّع على كل قائمة. */
-    suspend fun payInvoices(s: Session, customer: Cust, allocs: List<Pair<Inv, Double>>, notes: String): String {
+    suspend fun payInvoices(s: Session, customer: Cust, allocs: List<Pair<Inv, Double>>, notes: String, employee: String = ""): String {
         if (allocs.isEmpty()) throw CloudException("اختر قائمة واحدة على الأقل.")
         val tx = Tx(s).init()
         val c = tx.find("customers", customer.id) ?: throw CloudException("الزبون لم يعد موجوداً.")
@@ -223,7 +223,7 @@ object Ops {
         custDebt(c, -total, iso); tx.touch("customers", c)
         tx.add("payments", JSONObject().put("id", "pay_$ts").put("customerId", customer.id).put("customerName", customer.name)
             .put("amount", total).put("date", iso).put("notes", listOf(label, notes.trim()).filter { it.isNotEmpty() }.joinToString(" — "))
-            .put("receiptNumber", rec).put("allocations", al).also { o -> if (Audit.actor != "—") o.put("employee", Audit.actor) })
+            .put("receiptNumber", rec).put("allocations", al).also { o -> if (employee.isNotBlank()) o.put("employee", employee.trim().take(80)) else if (Audit.actor != "—") o.put("employee", Audit.actor) })
         tx.commit()
         Audit.log(s, "تسديد عدة قوائم", customer.name + " · " + total.toLong() + " · " + allocs.joinToString(",") { it.first.number })
         val st = tx.settings(); val cu = cur(st)
@@ -257,7 +257,7 @@ object Ops {
     }
 
     /** دين يدوي: يزيد دين الزبون ويُسجَّل في إعدادات المتجر كما في تطبيق الويب. */
-    suspend fun addManualDebt(s: Session, customer: Cust, amount: Double, notes: String): String {
+    suspend fun addManualDebt(s: Session, customer: Cust, amount: Double, notes: String, employee: String = ""): String {
         val amt = r3(amount)
         if (!(amt > 0)) throw CloudException("أدخل مبلغاً صحيحاً.")
         val tx = Tx(s).init()
@@ -268,7 +268,7 @@ object Ops {
         val old = st.optJSONArray("customerDebtEntries") ?: JSONArray()
         val na = JSONArray()
         na.put(JSONObject().put("id", "dbt_" + ts.toString(36) + (1000..9999).random()).put("customerId", customer.id).put("customerName", customer.name)
-            .put("amount", amt).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec).also { o -> if (Audit.actor != "—") o.put("employee", Audit.actor) })
+            .put("amount", amt).put("date", iso).put("notes", notes.trim()).put("receiptNumber", rec).also { o -> if (employee.isNotBlank()) o.put("employee", employee.trim().take(80)) else if (Audit.actor != "—") o.put("employee", Audit.actor) })
         for (i in 0 until old.length()) na.put(old.get(i))
         st.put("customerDebtEntries", na); tx.settingsChanged()
         tx.commit()

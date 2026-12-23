@@ -154,10 +154,14 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
     val picked = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    var emp by remember { mutableStateOf("") }
+    var empCfg by remember { mutableStateOf<EmpConfig?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { empCfg = loadEmpConfig(session) }
     val kbD = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     val open = invs.filter { it.remaining > 0 && it.status != "returned" }
 
     fun run(block: suspend () -> Unit) {
+        if ((mode == "pay" || mode == "manual" || mode == "alloc") && empCfg != null && empCfg!!.mode != "off" && emp.isBlank()) { err = "اختر أو اكتب اسم الموظف"; return }
         busy = true; err = null
         scope.launch { try { block(); onDone() } catch (e: Exception) { err = e.msg }; busy = false }
     }
@@ -221,10 +225,12 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
                 }
                 if (mode == "pay") {
                     OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ الدفعة") }, singleLine = true, keyboardOptions = kbD, modifier = Modifier.fillMaxWidth())
+                    EmployeeField(empCfg, "اسم الموظف المستلم", emp) { emp = it }
                     OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 if (mode == "manual") {
                     OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ الدين") }, singleLine = true, keyboardOptions = kbD, modifier = Modifier.fillMaxWidth())
+                    EmployeeField(empCfg, "اسم الموظف الذي أضاف الدين", emp) { emp = it }
                     OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 if (mode == "alloc") {
@@ -240,6 +246,7 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
                             if (on) OutlinedTextField(picked[iv.id] ?: "", { picked[iv.id] = it }, singleLine = true, keyboardOptions = kbD, modifier = Modifier.width(110.dp))
                         }
                     }
+                    EmployeeField(empCfg, "اسم الموظف المستلم", emp) { emp = it }
                     OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 if (mode == "stmt") {
@@ -268,12 +275,12 @@ private fun CustomerDialog(session: Session, c: Cust, invs: List<Inv>, pays: Lis
         },
         confirmButton = {
             when (mode) {
-                "pay" -> TextButton(enabled = !busy, onClick = { run { Ops.recordPayment(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes) } }) { Text(if (busy) "جارٍ الحفظ…" else "تسجيل الدفعة") }
-                "manual" -> TextButton(enabled = !busy, onClick = { run { Ops.addManualDebt(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes) } }) { Text(if (busy) "جارٍ الحفظ…" else "إضافة الدين") }
+                "pay" -> TextButton(enabled = !busy, onClick = { run { Ops.recordPayment(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes, emp) } }) { Text(if (busy) "جارٍ الحفظ…" else "تسجيل الدفعة") }
+                "manual" -> TextButton(enabled = !busy, onClick = { run { Ops.addManualDebt(session, c, amount.replace(",", "").toDoubleOrNull() ?: 0.0, notes, emp) } }) { Text(if (busy) "جارٍ الحفظ…" else "إضافة الدين") }
                 "alloc" -> TextButton(enabled = !busy && picked.isNotEmpty(), onClick = {
                     run {
                         val al = open.filter { picked.containsKey(it.id) }.map { it to (picked[it.id]!!.replace(",", "").toDoubleOrNull() ?: 0.0) }
-                        Ops.payInvoices(session, c, al, notes)
+                        Ops.payInvoices(session, c, al, notes, emp)
                     }
                 }) { Text(if (busy) "جارٍ الحفظ…" else "تسديد") }
                 else -> TextButton(onClick = onClose) { Text("إغلاق") }
