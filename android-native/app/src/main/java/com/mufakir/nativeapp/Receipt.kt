@@ -86,7 +86,7 @@ object ReceiptRenderer {
             val q = it.qty - it.returned
             if (q <= 0 || it.hidden) return@forEach
             add(it.name + (if (it.gift) " (هدية)" else ""), base, true, gap = 0)
-            val qs = if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()
+            val qs = (if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()) + (if (it.unitType == "carton") " " + it.packLabel.ifEmpty { "كرتون" } else "")
             if (it.serials.isNotEmpty()) add("S/N: " + it.serials.joinToString(" , "), base * 0.8f, gap = 0)
             if (it.gift) add(qs + " مجاناً", base * 0.95f, gap = 6)
             else {

@@ -141,9 +141,10 @@ object SettingsRepo {
         val tx = Tx(s).init(); tx.settings().put(key, v); tx.settingsChanged(); tx.commit()
     }
 
-    suspend fun saveStore(s: Session, name: String, currency: String, footer: String) {
+    suspend fun saveStore(s: Session, name: String, currency: String, footer: String, phone: String, address: String) {
         val tx = Tx(s).init(); val st = tx.settings()
         st.put("storeName", name.trim()).put("currency", currency.trim().ifEmpty { "د.ع" }).put("invoiceFooterNote", footer.trim())
+            .put("phone", phone.trim()).put("address", address.trim()).put("profileAt", isoNow()) // ختم الوقت: ويندوز يعتمد الأحدث
         tx.settingsChanged(); tx.commit()
     }
 
@@ -173,6 +174,8 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
     var name by remember(st) { mutableStateOf(st.optString("storeName").ifEmpty { session.storeName }) }
     var currency by remember(st) { mutableStateOf(st.optString("currency", "د.ع").ifEmpty { "د.ع" }) }
     var footer by remember(st) { mutableStateOf(st.optString("invoiceFooterNote")) }
+    var shopPhone by remember(st) { mutableStateOf(st.optString("phone")) }
+    var shopAddr by remember(st) { mutableStateOf(st.optString("address")) }
     var pName by remember { mutableStateOf("") }
     var pCode by remember { mutableStateOf("") }
     var pCashier by remember { mutableStateOf("") }
@@ -204,8 +207,10 @@ fun SettingsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onCh
         Card3("بيانات المتجر") {
             OutlinedTextField(name, { name = it }, label = { Text("اسم المتجر (يظهر على الوصل)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(currency, { currency = it }, label = { Text("العملة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(shopPhone, { shopPhone = it }, label = { Text("هاتف المحل") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(shopAddr, { shopAddr = it }, label = { Text("عنوان المحل") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(footer, { footer = it }, label = { Text("ملاحظة أسفل الوصل") }, modifier = Modifier.fillMaxWidth())
-            Button(enabled = !busy, onClick = { run { SettingsRepo.saveStore(session, name, currency, footer) } }, shape = RoundedCornerShape(14.dp)) { Text("حفظ") }
+            Button(enabled = !busy, onClick = { run { SettingsRepo.saveStore(session, name, currency, footer, shopPhone, shopAddr) } }, shape = RoundedCornerShape(14.dp)) { Text("حفظ") }
         }
         UsdRateCard(session, sm, onChanged)
         Card3("الشفتات المعدّة") {

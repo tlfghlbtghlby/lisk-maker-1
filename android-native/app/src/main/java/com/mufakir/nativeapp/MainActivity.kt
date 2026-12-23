@@ -50,6 +50,15 @@ class MainActivity : FragmentActivity() {
                             val cur = session
                             val ns = if (cur == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Features.refreshSession(applicationContext, cur) }
                             val ok = ns != null
+                            // الحساب عُطّل أو انتهى اشتراكه أثناء الاستخدام: نخرج منه ونُظهر السبب
+                            Features.blockedMsg?.let { why ->
+                                Features.blockedMsg = null
+                                android.widget.Toast.makeText(applicationContext, why, android.widget.Toast.LENGTH_LONG).show()
+                                val old = session
+                                SessionStore.clear(applicationContext); session = null
+                                if (old != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { SessionRepo.remove(applicationContext, old) }
+                                return@LaunchedEffect
+                            }
                             // إعداد السحابة (مثل نظام التغييرات) يُطبَّق فوراً دون خروج ودخول
                             if (ns != null && ns.cloud != session?.cloud) { SessionStore.save(applicationContext, ns); session = ns }
                             featTick++

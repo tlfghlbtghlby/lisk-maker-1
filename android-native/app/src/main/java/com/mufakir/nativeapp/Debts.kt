@@ -58,7 +58,10 @@ fun DebtsScreen(session: Session, customers: List<Cust>, invoices: List<Inv>, pa
     var onlyDebt by remember { mutableStateOf(true) }
     var sel by remember { mutableStateOf<Cust?>(null) }
     var adding by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf("debt") }
+    val sortCtx = androidx.compose.ui.platform.LocalContext.current
+    // ترتيب الزبائن خاص بهذا الجهاز ويُحفظ محلياً
+    var sort by remember { mutableStateOf(sortCtx.getSharedPreferences("mufakir_local", 0).getString("cust_sort", "debt") ?: "debt") }
+    androidx.compose.runtime.LaunchedEffect(sort) { sortCtx.getSharedPreferences("mufakir_local", 0).edit().putString("cust_sort", sort).apply() }
     val shown = remember(customers, invoices, q, onlyDebt, sort) {
         val t = q.trim().lowercase()
         val l = customers.filter { (!onlyDebt || it.debt > 0) && (t.isEmpty() || it.name.lowercase().contains(t) || it.phone.contains(t)) }
@@ -407,9 +410,17 @@ private fun ReturnDialog(session: Session, iv: Inv, onDone: () -> Unit, onClose:
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(it.name, fontSize = 12.sp, maxLines = 2)
-                            Text("المتاح للإرجاع: " + (if (left % 1.0 == 0.0) left.toLong().toString() else left.toString()), fontSize = 10.sp, color = cs.onSurfaceVariant)
+                            Text("المتاح للإرجاع: " + it.fmt(left), fontSize = 10.sp, color = cs.onSurfaceVariant)
                         }
-                        if (left > 0) OutlinedTextField(qs[it.idx] ?: "", { v -> qs[it.idx] = v }, singleLine = true, placeholder = { Text("0") },
+                        if (left > 0 && it.cap > 0) {
+                            // مادة بكراتين: حقلان (كرتون | قطعة) والمجموع يُحوَّل لوحدة السطر
+                            val sp = it.split(qs[it.idx]?.toDoubleOrNull() ?: 0.0)
+                            val kbi = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            fun put(c: Long, pc: Long) { val v = Math.min(it.join(c, pc), left); qs[it.idx] = if (v <= 0.0) "" else v.toString() }
+                            OutlinedTextField(if (sp.first > 0) sp.first.toString() else "", { v -> put(v.toLongOrNull() ?: 0L, sp.second) }, singleLine = true, placeholder = { Text("كرتون") }, keyboardOptions = kbi, modifier = Modifier.width(76.dp))
+                            Spacer(Modifier.width(4.dp))
+                            OutlinedTextField(if (sp.second > 0) sp.second.toString() else "", { v -> put(sp.first, v.toLongOrNull() ?: 0L) }, singleLine = true, placeholder = { Text("قطعة") }, keyboardOptions = kbi, modifier = Modifier.width(76.dp))
+                        } else if (left > 0) OutlinedTextField(qs[it.idx] ?: "", { v -> qs[it.idx] = v }, singleLine = true, placeholder = { Text("0") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.width(90.dp))
                     }
                 }

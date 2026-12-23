@@ -123,6 +123,69 @@ object Csv {
 }
 
 object DataIo {
+    private fun digits(t: String): String = t.map { c -> if (c in '٠'..'٩') ('0' + (c - '٠')) else if (c in '۰'..'۹') ('0' + (c - '۰')) else c }.joinToString("")
+    /** يوحّد رقم الهاتف: أرقام إنجليزية، حذف الرموز، +964 / 00964 تصير 0 */
+    fun cleanPhone(raw: String): String {
+        var d = digits(raw).filter { it.isDigit() || it == '+' }
+        if (d.startsWith("+")) d = d.substring(1)
+        if (d.startsWith("00")) d = d.substring(2)
+        if (d.startsWith("964")) d = "0" + d.substring(3) else if (Regex("^7\\d{9}$").matches(d)) d = "0$d"
+        return d
+    }
+    private val CW = mapOf(
+        "name" to listOf("الاسم", "اسم", "اسم الزبون", "الزبون", "العميل", "اسم العميل", "name", "customer", "client"),
+        "phone" to listOf("الهاتف", "هاتف", "رقم الهاتف", "الموبايل", "موبايل", "الجوال", "جوال", "رقم", "تلفون", "phone", "mobile", "tel"),
+        "address" to listOf("العنوان", "عنوان", "المنطقة", "المحافظة", "address", "city"),
+        "debt" to listOf("الدين", "دين", "المبلغ", "الرصيد", "الباقي", "المتبقي", "عليه", "debt", "balance"),
+        "notes" to listOf("ملاحظات", "ملاحظة", "notes", "note"),
+    )
+    private fun nt(t: String) = digits(t).trim().lowercase().removePrefix("\uFEFF").replace(Regex("\\s+"), " ")
+
+    /** استيراد زبائن بذكاء من CSV (احفظ ملف Excel كـ CSV): كشف الأعمدة، توحيد الهاتف، تخطّي المكرر. يرجع (جديد، متخطّى). */
+    suspend fun importCustomers(s: Session, rows0: List<List<String>>, existing: List<Cust>, withDebt: Boolean): Pair<Int, Int> {
+        val rows = rows0.filter { r -> r.any { it.isNotBlank() } }
+        if (rows.isEmpty()) throw CloudException("الملف فارغ.")
+        var hdr = -1; var map = HashMap<String, Int>(); var best = 0
+        rows.take(15).forEachIndexed { ri, r ->
+            val m = HashMap<String, Int>(); var sc = 0
+            r.forEachIndexed { ci, cell -> val t = nt(cell); if (t.isNotEmpty()) for ((f, ws) in CW) if (!m.containsKey(f) && ws.any { nt(it) == t }) { m[f] = ci; sc++ } }
+            if (sc > best) { best = sc; hdr = ri; map = m }
+        }
+        if (hdr < 0 || !map.containsKey("name")) {
+            map = HashMap(); hdr = -1
+            val width = rows.take(40).maxOf { it.size }
+            for (c in 0 until width) {
+                val vals = rows.take(40).mapNotNull { it.getOrNull(c)?.trim()?.takeIf { v -> v.isNotEmpty() } }
+                if (vals.isEmpty()) continue
+                val phoneLike = vals.count { cleanPhone(it).length >= 10 }.toDouble() / vals.size
+                val textLike = vals.count { digits(it).replace(",", "").toDoubleOrNull() == null }.toDouble() / vals.size
+                if (phoneLike > 0.6 && !map.containsKey("phone")) map["phone"] = c else if (textLike > 0.7 && !map.containsKey("name")) map["name"] = c
+            }
+            if (!map.containsKey("name")) throw CloudException("لم أجد عمود الأسماء. اجعل الصف الأول عناوين: الاسم، الهاتف، العنوان، الدين.")
+        }
+        val data = rows.drop(hdr + 1)
+        if (data.size > 5000) throw CloudException("الحد الأقصى 5000 زبون في الاستيراد الواحد.")
+        val tx = Tx(s).init(); val iso = isoNow()
+        val seenPhone = HashSet<String>(); val seenName = HashSet<String>()
+        existing.forEach { c -> cleanPhone(c.phone).takeIf { it.isNotEmpty() }?.let { seenPhone.add(it) }; seenName.add(nt(c.name)) }
+        fun cell(r: List<String>, k: String) = map[k]?.let { r.getOrNull(it) }?.trim() ?: ""
+        var added = 0; var skipped = 0
+        data.forEachIndexed { i, r ->
+            val name = cell(r, "name"); val phone = cleanPhone(cell(r, "phone"))
+            if (name.isEmpty()) { skipped++; return@forEachIndexed }
+            if ((phone.isNotEmpty() && phone in seenPhone) || (phone.isEmpty() && nt(name) in seenName)) { skipped++; return@forEachIndexed }
+            if (phone.isNotEmpty()) seenPhone.add(phone); seenName.add(nt(name))
+            val debt = if (withDebt) (digits(cell(r, "debt")).replace(",", "").replace("٫", ".").toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0) else 0.0
+            val c = JSONObject().put("id", "cust_" + System.currentTimeMillis().toString(36) + (1000..9999).random() + i).put("name", name).put("phone", phone)
+                .put("address", cell(r, "address")).put("totalDebt", debt).put("notes", cell(r, "notes")).put("createdAt", iso).put("updatedAt", iso)
+            tx.add("customers", c); added++
+        }
+        if (added == 0) throw CloudException("كل الزبائن في الملف موجودون مسبقاً أو بلا أسماء.")
+        tx.commit()
+        Audit.log(s, "استيراد زبائن من CSV", "جديد $added · متخطّى $skipped")
+        return added to skipped
+    }
+
     /** استيراد مواد من CSV: المادة الموجودة (بالباركود) تُحدَّث، والجديدة تُضاف. لا يُحذف شيء. يرجع (جديدة، محدَّثة، متخطّاة). */
     suspend fun importProducts(s: Session, rows: List<List<String>>, existing: List<Prod>): Triple<Int, Int, Int> {
         if (rows.size < 2) throw CloudException("الملف فارغ.")
@@ -172,6 +235,16 @@ fun DataIoScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChan
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<List<String>>?>(null) }
+    var pendingCust by remember { mutableStateOf<List<List<String>>?>(null) }
+    val custPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }
+                val rows = Csv.parse(text)
+                if (rows.isEmpty()) msg = "الملف فارغ أو غير صالح." else { pendingCust = rows; msg = "جاهز: ${rows.size} صف. اضغط «استيراد»." }
+            } catch (e: Exception) { msg = "تعذّر قراءة الملف." }
+        }
+    }
     val perms = LocalPerms.current
     val canCost = perms.can("canViewCostPrice")
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -219,6 +292,20 @@ fun DataIoScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChan
                     busy = false
                 }
             }) { Text("استيراد (${(pending?.size ?: 1) - 1} صف)") }
+        }
+        if (perms.can("canViewCustomers")) {
+            Spacer(Modifier.height(6.dp))
+            Text("استيراد زبائن من Excel / CSV", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onBackground)
+            Text("احفظ ملف Excel بصيغة CSV ثم اختره. يتعرّف التطبيق على أعمدة الاسم والهاتف والعنوان والدين بنفسه، ويوحّد الأرقام، ويتخطّى الزبون المكرر.", fontSize = 11.sp, color = cs.onSurfaceVariant)
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { custPicker.launch("*/*") }) { Text("اختيار ملف الزبائن") }
+            if (pendingCust != null) Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+                busy = true; msg = "جارٍ الاستيراد… لا تغلق الشاشة."
+                scope.launch {
+                    try { val (a, k) = DataIo.importCustomers(session, pendingCust!!, sm?.customersList ?: emptyList(), true); msg = "تم: أُضيف $a زبون" + (if (k > 0) "، وتُخطّي $k (مكرر أو بلا اسم)" else ""); pendingCust = null; onChanged() }
+                    catch (e: Exception) { msg = e.msg }
+                    busy = false
+                }
+            }) { Text("استيراد (${pendingCust?.size ?: 0} صف)") }
         }
         if (msg != null) Text(msg!!, color = cs.primary, fontSize = 12.sp)
     }

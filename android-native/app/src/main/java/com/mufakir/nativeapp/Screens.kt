@@ -106,6 +106,7 @@ fun AppRoot(session: Session, theme: AppTheme, onTheme: (AppTheme) -> Unit, onLo
         AppFlags.expiryWarnDays = st?.optInt("expiryWarnDays", 30)?.takeIf { it > 0 } ?: 30
         AppFlags.usdOn = st?.optBoolean("enableUsdPricing", false) == true
         AppFlags.usdRate = st?.optDouble("usdRate", 0.0) ?: 0.0
+        AppFlags.invoices = summary?.invoicesList ?: emptyList()
     }
     var preload by remember { mutableStateOf<Preload?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current

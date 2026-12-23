@@ -370,7 +370,7 @@ object Auth {
         return Session(uid, user.optString("role", "client"), user.optString("displayName", id), user.optString("storeName", ""), priv, user.optBoolean("enableTelegram", true), user.optBoolean("enableShifts", true), user.optBoolean("enableCheckerPlus", false), pwHash = user.optString("passwordHash", ""))
     }
 
-    private fun parseIso(s: String): Long = try {
+    internal fun parseIso(s: String): Long = try {
         val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
         f.timeZone = TimeZone.getTimeZone("UTC")
         f.parse(s.take(19))?.time ?: 0L
@@ -414,7 +414,16 @@ data class Inv(
     val due: String = "", val debtApplied: Boolean = true,
 )
 
-data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0, val disc: Double = 0.0, val gift: Boolean = false, val hidden: Boolean = false, val serials: List<String> = emptyList())
+data class InvItem(val idx: Int, val productId: String, val name: String, val qty: Double, val returned: Double, val unitPrice: Double, val cost: Double = 0.0, val disc: Double = 0.0, val gift: Boolean = false, val hidden: Boolean = false, val serials: List<String> = emptyList(),
+    val unitType: String = "", val ppc: Double = 0.0, val packLabel: String = "") {
+    /** عدد القطع في الكرتون لهذا السطر (0 = لا كرتون) */
+    val cap: Int get() = if (ppc >= 2.0) ppc.toInt() else 0
+    /** تقسيم كمية السطر إلى كراتين وقطع */
+    fun split(q: Double): Pair<Long, Long> { val c = cap; if (c == 0) return 0L to Math.round(q); val pcs = if (unitType == "carton") Math.round(q * c) else Math.round(q); return (pcs / c) to (pcs % c) }
+    /** دمج كراتين وقطع إلى كمية بوحدة السطر */
+    fun join(c: Long, pc: Long): Double { val n = Math.max(0L, c) * cap + Math.max(0L, pc); return if (unitType == "carton") n.toDouble() / cap else n.toDouble() }
+    fun fmt(q: Double): String { if (cap == 0) return if (q % 1.0 == 0.0) q.toLong().toString() else q.toString(); val (c, pc) = split(q); return if (c > 0 && pc > 0) "$c كرتون و $pc قطعة" else if (c > 0) "$c كرتون" else "$pc قطعة" }
+}
 
 /** أقرب تاريخ انتهاء للمادة (من تاريخها أو من دفعاتها)، وفارغ إن لم يوجد. */
 fun nearestExpiry(p: JSONObject): String {
@@ -431,6 +440,7 @@ object AppFlags {
     @Volatile var expiryWarnDays: Int = 30
     @Volatile var usdOn: Boolean = false
     @Volatile var usdRate: Double = 0.0
+    @Volatile var invoices: List<Inv> = emptyList()
 }
 
 /** الأرقام التسلسلية المتاحة لمادة (قائمة نصوص). */
@@ -451,7 +461,8 @@ data class Prod(val id: String, val code: String, val extra: List<String>, val n
     val wholesale: Double = 0.0, val superW: Double = 0.0, val special: Double = 0.0,
     val perCarton: Double = 0.0, val perDozen: Double = 0.0, val unit: String = "",
     val trackSerials: Boolean = false, val serials: List<String> = emptyList(),
-    val expiry: String = "", val usdOn: Boolean = false, val usdCost: Double = 0.0, val usdRetail: Double = 0.0, val usdWholesale: Double = 0.0)
+    val expiry: String = "", val usdOn: Boolean = false, val usdCost: Double = 0.0, val usdRetail: Double = 0.0, val usdWholesale: Double = 0.0,
+    val purchaseLog: String = "")
 
 /** حقول المادة القابلة للتعديل (0 في الأسعار/الأعداد الاختيارية = غير مفعّل). */
 data class ProdFields(
@@ -494,8 +505,9 @@ object StoreRepo {
         if (cfg.delta) {
             // سحابة بنظام التغييرات: كل مادة صف مستقل r_products
             val o = (if (id != null) Cloud.getDoc(cfg, "r_products", id) else null) ?: JSONObject().put("id", newId)
-            val before = priceSig(o)
+            val before = priceSig(o); val bSt = o.optDouble("stock", 0.0); val bCost = o.optDouble("costPrice", 0.0); val bRet = o.optDouble("retailPrice", 0.0)
             apply(o, f)
+            logChange(o, bSt, bCost, bRet, id == null)
             if (id != null) auditPrices(s, o, before)
             Cloud.upsertDoc(cfg, "r_products", newId, o)
             return newId
@@ -510,11 +522,31 @@ object StoreRepo {
         }
         val isNew = target == null
         if (target == null) { target = JSONObject().put("id", newId); arr.put(target) }
-        val before = priceSig(target)
+        val before = priceSig(target); val bSt = target.optDouble("stock", 0.0); val bCost = target.optDouble("costPrice", 0.0); val bRet = target.optDouble("retailPrice", 0.0)
         apply(target, f)
+        logChange(target, bSt, bCost, bRet, isNew)
         if (!isNew) auditPrices(s, target, before)
         Cloud.upsertDoc(cfg, "stores", docId, doc)
         return newId
+    }
+
+    /** سجل حركة المادة (مثل ويندوز): تغيّر المخزون = إضافة/تنقيص، وتغيّر السعر بلا كمية = حركة سعر بكمية صفر. */
+    private fun logChange(o: JSONObject, beforeStock: Double, beforeCost: Double, beforeRetail: Double, isNew: Boolean, note: String = "تعديل المادة") {
+        val st = o.optDouble("stock", 0.0); val cost = o.optDouble("costPrice", 0.0); val retail = o.optDouble("retailPrice", 0.0)
+        val diff = st - beforeStock
+        val costCh = !isNew && cost != beforeCost; val retCh = !isNew && retail != beforeRetail
+        val e = JSONObject().put("id", "sl_" + System.currentTimeMillis() + "_" + (1000..9999).random()).put("date", isoNow())
+        if (isNew) { if (st <= 0) return; e.put("qty", st).put("type", "purchase").put("note", "رصيد أولي").put("costPrice", cost) }
+        else if (diff != 0.0) { e.put("qty", Math.abs(diff)).put("type", if (diff > 0) "purchase" else "adjust").put("note", note).put("costPrice", cost); if (costCh) e.put("prevCostPrice", beforeCost) }
+        else if (costCh || retCh) {
+            e.put("qty", 0).put("type", "price").put("note", if (costCh && retCh) "تغيير سعر التكلفة والبيع" else if (costCh) "تغيير سعر التكلفة" else "تغيير سعر البيع").put("costPrice", cost)
+            if (costCh) e.put("prevCostPrice", beforeCost)
+            if (retCh) e.put("salePrice", retail).put("prevSalePrice", beforeRetail)
+        } else return
+        val old = o.optJSONArray("purchaseLog") ?: JSONArray()
+        val out = JSONArray(); val start = Math.max(0, old.length() - 499)
+        for (i in start until old.length()) out.put(old.get(i))
+        out.put(e); o.put("purchaseLog", out)
     }
 
     private fun priceSig(o: JSONObject) = listOf("costPrice", "retailPrice", "wholesalePrice", "superWholesalePrice", "specialPrice").map { o.optDouble(it, 0.0) }
@@ -901,7 +933,8 @@ object StoreRepo {
                 p.optDouble("piecesPerCarton", 0.0), p.optDouble("piecesPerDozen", 0.0), p.optString("unit", ""),
                 p.optBoolean("trackSerials", false), serialsOf(p), nearestExpiry(p),
                 p.optString("priceCurrency") == "USD" && p.optJSONObject("usdPrices") != null,
-                p.optJSONObject("usdPrices")?.optDouble("cost", 0.0) ?: 0.0, p.optJSONObject("usdPrices")?.optDouble("retail", 0.0) ?: 0.0, p.optJSONObject("usdPrices")?.optDouble("wholesale", 0.0) ?: 0.0))
+                p.optJSONObject("usdPrices")?.optDouble("cost", 0.0) ?: 0.0, p.optJSONObject("usdPrices")?.optDouble("retail", 0.0) ?: 0.0, p.optJSONObject("usdPrices")?.optDouble("wholesale", 0.0) ?: 0.0,
+                p.optJSONArray("purchaseLog")?.toString() ?: ""))
         }
         var debtors = 0
         var debt = 0.0
@@ -942,7 +975,8 @@ object StoreRepo {
                 v.optString("type") == "credit", total, v.optDouble("paidAmount", 0.0), v.optDouble("remainingAmount", 0.0), v.optDouble("discount", 0.0), lines,
                 status, (0 until its.length()).mapNotNull { k -> its.optJSONObject(k)?.let { o ->
                     InvItem(k, o.optString("productId"), o.optString("productName", o.optString("name", "")), o.optDouble("quantity", 0.0), o.optDouble("returnedQuantity", 0.0), o.optDouble("unitPrice", 0.0), o.optDouble("costPrice", 0.0),
-                        o.optDouble("discount", 0.0), o.optBoolean("isGift", false), o.optBoolean("hiddenFromPrint", false), serialsOf(o)) } },
+                        o.optDouble("discount", 0.0), o.optBoolean("isGift", false), o.optBoolean("hiddenFromPrint", false), serialsOf(o),
+                        o.optString("unitType"), o.optDouble("piecesPerCarton", 0.0), o.optString("packLabel")) } },
                 v.optDouble("totalReturnedAmount", 0.0), v.optDouble("previousDebt", 0.0), v.optDouble("currentTotalDebt", 0.0),
                 v.optDouble("netProfit", total - v.optDouble("totalCost", 0.0)), v.optString("shiftId"), d, v.optString("salesRepId"), v.optDouble("salesRepCommission", 0.0), v.optString("seal"),
                 if (v.optBoolean("showRepOnInvoice", true)) v.optString("salesRepName") else "", v.optString("paymentDueDate"), v.optBoolean("debtApplied", true)))

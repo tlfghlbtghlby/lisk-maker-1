@@ -223,6 +223,8 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
     }
     val mediaName = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
+    var showMv by remember { mutableStateOf(false) }
+    if (showMv) ProductMovementDialog(p, AppFlags.invoices, onClose = { showMv = false })
     if (confirmDel) AlertDialog(
         onDismissRequest = { confirmDel = false },
         title = { Text("حذف «" + p.name + "»؟") },
@@ -241,6 +243,7 @@ private fun ProductDialog(session: Session, p: Prod, version: Int, onChanged: ()
         confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
         dismissButton = { Row {
             if (role == Roles.ADMIN) TextButton(onClick = { confirmDel = true }) { Text("حذف المادة", color = cs.error) }
+            TextButton(onClick = { showMv = true }) { Text("سجل الحركة") }
             if (LocalPerms.current.can("canEditProductPrice")) TextButton(onClick = onEdit) { Text("تعديل") }
         } },
         title = { Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
@@ -355,7 +358,11 @@ internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: 
                 if (looking) Text("جارٍ البحث في الكتالوج والبيانات العالمية…", fontSize = 12.sp, color = cs.primary)
                 else if (lookupMsg != null) Text(lookupMsg!!, fontSize = 12.sp, color = cs.primary)
                 OutlinedTextField(cat, { cat = it }, label = { Text("الفئة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(extra, { extra = it }, label = { Text("باركودات إضافية (واحد بكل سطر)") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(extra, { extra = it }, label = { Text("باركودات إضافية (واحد بكل سطر)") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = { IconButton(onClick = {
+                        try { GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { b: Barcode -> b.rawValue?.let { v -> if (!extra.split("\n").map { x -> x.trim() }.contains(v)) extra = if (extra.isBlank()) v else extra.trimEnd() + "\n" + v } } }
+                        catch (e: Exception) { err = "تعذر تشغيل الماسح." }
+                    }) { Icon(Icons.Filled.QrCodeScanner, "مسح") } })
                 if (usdAvail || usdOn) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(checked = usdOn, onCheckedChange = { usdOn = it })
@@ -392,7 +399,11 @@ internal fun EditDialog(session: Session, p: Prod?, serialsOn: Boolean, onDone: 
                         Text("تتبّع بالأرقام التسلسلية (IMEI / Serial)", fontSize = 13.sp)
                     }
                     if (track) {
-                        OutlinedTextField(serialsTxt, { serialsTxt = it }, label = { Text("الأرقام المتاحة (رقم في كل سطر)") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(serialsTxt, { serialsTxt = it }, label = { Text("الأرقام المتاحة (رقم في كل سطر)") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
+                            trailingIcon = { IconButton(onClick = {
+                                try { GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { b: Barcode -> b.rawValue?.let { v -> if (!serialsTxt.split("\n").map { x -> x.trim() }.contains(v)) serialsTxt = if (serialsTxt.isBlank()) v else serialsTxt.trimEnd() + "\n" + v } } }
+                                catch (e: Exception) { err = "تعذر تشغيل الماسح." }
+                            }) { Icon(Icons.Filled.QrCodeScanner, "مسح") } })
                         Text("المتاح للبيع: " + serialsTxt.split("\n", ",", ";", "،").map { it.trim() }.filter { it.isNotEmpty() }.distinct().size, fontSize = 11.sp, color = cs.onSurfaceVariant)
                     }
                 }

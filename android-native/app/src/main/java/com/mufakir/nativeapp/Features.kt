@@ -91,9 +91,17 @@ object Features {
      * يجلب الحساب ويحدّث الميزات، ويرجع الجلسة بإعداد السحابة الجديد (مثل تفعيل نظام التغييرات) إن تغيّر.
      * يرجع null إن تعذّر الجلب (دون إنترنت) فتبقى الجلسة كما هي.
      */
+    /** سبب إيقاف الحساب أثناء الاستخدام (معطّل أو منتهي الاشتراك) ويُملأ عند الفحص الدوري؛ null = الحساب سليم. */
+    @Volatile var blockedMsg: String? = null
+
     suspend fun refreshSession(ctx: Context, s: Session): Session? = try {
         val u = Cloud.getOwnAccount(s.uid, s.pwHash)
         if (u == null) null else {
+            blockedMsg = when {
+                u.has("isActive") && !u.optBoolean("isActive", true) -> "هذا الحساب معطّل من قبل الإدارة."
+                !u.optBoolean("isPermanent", false) && u.optString("trialExpiresAt", "").let { e -> e.isNotEmpty() && Auth.parseIso(e).let { ms -> ms in 1 until System.currentTimeMillis() } } -> "انتهت صلاحية هذا الحساب. راجع الإدارة لتجديد الاشتراك."
+                else -> null
+            }
             save(ctx, s.uid, u)
             val cc = u.optJSONObject("cloud")
             val priv = if (cc != null && cc.optBoolean("enabled", false) && cc.optString("url").isNotEmpty() && cc.optString("anonKey").isNotEmpty())

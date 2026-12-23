@@ -232,7 +232,11 @@ fun ReservationsScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, 
                                     onToPos(Preload(lines, mt.optString("saleType") == "credit", mt.optString("customerId")))
                                 }
                             }) { Text("إلى البيع", fontSize = 12.sp) }
-                            FilledTonalButton(enabled = !dis, onClick = { prepR = r }) { Text("تم التجهيز", fontSize = 12.sp) }
+                            if (mt.optBoolean("inPos", false)) FilledTonalButton(enabled = !dis, onClick = {
+                                // الحجز بِيع من نقطة البيع: تتغير الحالة فقط (بلا قائمة جديدة ولا خصم مخزون)
+                                act(r) { if (status(r, listOf("accepted"), "ready")) { RsvRepo.setMeta(session, r.id, JSONObject().put("readyAt", isoNow())); onChanged() } }
+                            }) { Text("تم التجهيز لنقطة البيع", fontSize = 12.sp) }
+                            else FilledTonalButton(enabled = !dis, onClick = { prepR = r }) { Text("تم التجهيز", fontSize = 12.sp) }
                             TextButton(enabled = !dis, onClick = {
                                 act(r) { if (status(r, listOf("accepted"), "cancelled") && !mt.optBoolean("inPos", false)) { Ops.adjustStock(session, stock(r, 1.0)); onChanged() } }
                             }) { Text("إلغاء", fontSize = 12.sp) }
