@@ -813,7 +813,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // نشر قائمة الموظفين لبرنامج «تسجيل الموظفين» تلقائياً عند تغييرها (فقط إن أُنشئ مفتاح للبرنامج)
   const staffEmps = (settings as any)?.accounting?.employees;
   useEffect(() => {
-    if (!staffEmps || !currentUser?.uid) return;
+    // لا ننشر قائمة فارغة أو غير مؤكدة من السحابة تلقائياً (كانت تمحو موظفي برنامج الحضور)
+    if (!Array.isArray(staffEmps) || staffEmps.length === 0 || !currentUser?.uid || cloudLoadedRef.current !== currentUser.uid) return;
     const t = setTimeout(() => { void autoPublishStaffEmployees(staffEmps).catch(() => {}); }, 5000);
     return () => clearTimeout(t);
   }, [staffEmps, currentUser?.uid]);
@@ -1765,8 +1766,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
   };
 
+  const cloudLoadedRef = useRef<string>('');
   const applyCloudData = (cloud: any) => {
     if (!cloud) return;
+    cloudLoadedRef.current = currentUser?.uid || '';
     const r = computeMerge(stateRef.current, cloud);
     applyMergeResult(r, cloud.settings);
     markSynced();
@@ -1825,6 +1828,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // اقرأ النسخة السحابية الحالية وادمجها قبل الكتابة حتى لا نمحو تعديلات الأجهزة الأخرى
         let result: ReturnType<typeof computeMerge>;
+        let cloudNow: any = null;
         if (forceReplace) {
           result = {
             products: snap.products, customers: snap.customers, invoices: snap.invoices,
@@ -1832,7 +1836,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             trash: snap.trash, tombstones: snap.tombstones,
           } as any;
         } else {
-          let cloudNow: any = null;
           try {
             cloudNow = await getDocument('stores', storeDocId);
           } catch {}
@@ -1851,7 +1854,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invoices: result.invoices,
           shifts: storeShifts,
           payments: result.payments,
-          settings: { ...snap.settings, salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts, ...(result as any).setExtra } : {}) },
+          settings: { ...(((snap.settings as any)?._ownerUid !== currentUser.uid && cloudNow?.settings) ? { ...snap.settings, ...cloudNow.settings } : snap.settings), salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts, ...(result as any).setExtra } : {}) },
           trash: result.trash,
           tombstones: result.tombstones,
           offers: [],
@@ -3779,8 +3782,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let tries = 0; let t: any;
     const run = () => {
       // لا نرفع إعدادات قبل أن تصل نسخة السحابة (وإلا رُفعت إعدادات ناقصة فمحت العروض): ننتظر مزامنة حديثة
-      if (Date.now() - lastSyncMsRef.current > 90_000 && tries++ < 12) { t = setTimeout(run, 10_000); return; }
-      if (tries >= 12 && Date.now() - lastSyncMsRef.current > 90_000) return;
+      if (cloudLoadedRef.current !== uid) { if (tries++ < 18) t = setTimeout(run, 10_000); return; }
       try {
         const r = localStorage.getItem(profileKey(uid)); if (!r) return;
         const pr = JSON.parse(r); const cur: any = stateRef.current.settings;
