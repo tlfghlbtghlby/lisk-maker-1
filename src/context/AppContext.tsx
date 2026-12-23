@@ -241,6 +241,8 @@ interface AppContextType {
   exportDataJSON: () => string;
   exportCustomBackup: (options: CustomBackupOptions) => string;
   importDataJSON: (jsonStr: string) => { success: boolean; error?: string };
+  /** استعادة أقسام محددة من إعدادات نسخة احتياطية (العروض، الموظفون، الموردون…) بإضافة غير الموجود فقط دون مسح شيء */
+  restoreSettingsSections: (backupSettings: any, keys: string[]) => Record<string, { added: number; skipped: number }>;
   /** يُخرج فواتير من المزامنة السحابية (بدون سلة محذوفات ولا تعديل مخزون/دين). الأرشفة المحلية مسؤولية المستدعي. */
   archiveInvoicesByIds: (ids: string[]) => number;
   stateSnapshot: () => any;
@@ -316,7 +318,9 @@ const keepNewerProfile = (local: any, cloud: any): Record<string, any> => {
   return o;
 };
 const profileKey = (uid?: string) => `pos_store_profile_${uid || 'x'}`;
-const SETTINGS_MERGE: Record<string, string> = { customerDebtEntries: 'debts', expenses: 'expenses', incomes: 'incomes', supplierTxns: 'supplierTxns', promotions: 'promotions' };
+const SETTINGS_MERGE: Record<string, string> = { customerDebtEntries: 'debts', expenses: 'expenses', incomes: 'incomes', supplierTxns: 'supplierTxns', promotions: 'promotions', suppliers: 'suppliers', deliveryCompanies: 'deliveryCompanies', ePayMethods: 'ePayMethods', fixedExpenses: 'fixedExpenses', stocktakes: 'stocktakes', supervisors: 'supervisors', presetShifts: 'presetShifts', looseReturns: 'looseReturns' };
+/** قوائم تُدمج بالمعرّف مع حفظ ترتيب هذا الجهاز (لا ترتيب بالتاريخ) */
+const KEEP_ORDER_LISTS = ['promotions', 'suppliers', 'deliveryCompanies', 'ePayMethods', 'fixedExpenses', 'stocktakes', 'supervisors', 'presetShifts', 'looseReturns'] as const;
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -1682,15 +1686,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return Array.from(m.values()).sort((x: any, y: any) => String(y.date || y.createdAt || '').localeCompare(String(x.date || x.createdAt || '')));
     };
     const debts = mergeById('customerDebtEntries');
-    // العروض: اتحاد بالمعرّف مع حفظ ترتيب هذا الجهاز؛ العرض الغائب عن نسخة جهاز لا يحذفه الرفع (الحذف يتم بشاهد حذف فقط)
-    const mergePromos = (): any[] => {
-      const tomb = (tombs as any).promotions || {};
-      const local: any[] = (snap.settings?.promotions || []).filter((x: any) => x && !(x.id && tomb[String(x.id)]));
+    // قوائم الإعدادات الأخرى (العروض، الموردون، المشرفون…): اتحاد بالمعرّف مع حفظ ترتيب هذا الجهاز؛ العنصر الغائب عن نسخة جهاز لا يحذفه الرفع (الحذف بشاهد حذف فقط)
+    const mergeKeep = (key: string, lc?: any[], cc?: any[], tomb0?: Record<string, string>): any[] => {
+      const tomb = tomb0 || (tombs as any)[SETTINGS_MERGE[key]] || {};
+      const local: any[] = (lc ?? snap.settings?.[key] ?? []).filter((x: any) => x && !(x.id && tomb[String(x.id)]));
       const seen = new Set(local.map((x: any) => String(x?.id)));
-      const extra = (cloud?.settings?.promotions || []).filter((x: any) => x && x.id && !tomb[String(x.id)] && !seen.has(String(x.id)));
+      const extra = (cc ?? cloud?.settings?.[key] ?? []).filter((x: any) => x && x.id && !tomb[String(x.id)] && !seen.has(String(x.id)));
       return [...local, ...extra];
     };
-    const setExtra: Record<string, any[]> = { expenses: mergeById('expenses'), incomes: mergeById('incomes'), supplierTxns: mergeById('supplierTxns'), promotions: mergePromos() };
+    const setExtra: Record<string, any[]> = { expenses: mergeById('expenses'), incomes: mergeById('incomes'), supplierTxns: mergeById('supplierTxns') };
+    KEEP_ORDER_LISTS.forEach(k => { if (Array.isArray(snap.settings?.[k]) || Array.isArray(cloud?.settings?.[k])) setExtra[k] = mergeKeep(k); });
+    // موظفو المحاسبة (داخل settings.accounting): اتحاد بالمعرّف أيضاً
+    const lEmp = snap.settings?.accounting?.employees, cEmp = cloud?.settings?.accounting?.employees;
+    const empMerged: any[] | undefined = (Array.isArray(lEmp) || Array.isArray(cEmp)) ? mergeKeep('employees', Array.isArray(lEmp) ? lEmp : [], Array.isArray(cEmp) ? cEmp : [], (tombs as any).employees || {}) : undefined;
 
     // الدفعات: إضافة فقط (دمج بالاتحاد)
     const payMap = new Map<string, any>();
@@ -1714,7 +1722,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const shifts = mergeShifts(localShifts, cleanCloudShifts).filter((sh: any) => !shiftTomb[String(sh.id)]);
 
     const trashMerged = mergeTrash(snap.trash, cloud?.trash, conflicts);
-    return { products: prod.merged, customers: cust.merged, invoices: inv.merged, reps: reps.merged, debts, setExtra, payments, shifts, trash: trashMerged, tombstones: tombs };
+    return { products: prod.merged, customers: cust.merged, invoices: inv.merged, reps: reps.merged, debts, setExtra, empMerged, payments, shifts, trash: trashMerged, tombstones: tombs };
   };
 
   // تطبيق نتيجة الدمج على الحالة والتخزين المحلي
@@ -1745,6 +1753,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       salesReps: r.reps,
       customerDebtEntries: (r as any).debts,
       ...(r as any).setExtra,
+      ...((r as any).empMerged ? { accounting: { ...((takeSettings as any)?.accounting ?? (prev as any).accounting ?? {}), employees: (r as any).empMerged } } : {}),
       invoiceSecret: (takeSettings?.invoiceSecret as string) || prev.invoiceSecret,
       };
     });
@@ -1752,7 +1761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...stateRef.current,
       products: r.products, customers: r.customers, invoices: r.invoices, payments: r.payments,
       shifts: r.shifts, trash: r.trash, tombstones: r.tombstones,
-      settings: { ...stateRef.current.settings, ...(takeSettings || {}), ...keepNewerProfile(stateRef.current.settings, takeSettings), ...imgMapOf(stateRef.current.settings, takeSettings), salesReps: r.reps, customerDebtEntries: (r as any).debts, ...(r as any).setExtra },
+      settings: { ...stateRef.current.settings, ...(takeSettings || {}), ...keepNewerProfile(stateRef.current.settings, takeSettings), ...imgMapOf(stateRef.current.settings, takeSettings), salesReps: r.reps, customerDebtEntries: (r as any).debts, ...(r as any).setExtra, ...((r as any).empMerged ? { accounting: { ...((takeSettings as any)?.accounting ?? (stateRef.current.settings as any)?.accounting ?? {}), employees: (r as any).empMerged } } : {}) },
     };
     try {
       localStorage.setItem('cached_pos_products', JSON.stringify(r.products));
@@ -1854,7 +1863,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invoices: result.invoices,
           shifts: storeShifts,
           payments: result.payments,
-          settings: { ...(((snap.settings as any)?._ownerUid !== currentUser.uid && cloudNow?.settings) ? { ...snap.settings, ...cloudNow.settings } : snap.settings), salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts, ...(result as any).setExtra } : {}) },
+          settings: { ...(((snap.settings as any)?._ownerUid !== currentUser.uid && cloudNow?.settings) ? { ...snap.settings, ...cloudNow.settings } : snap.settings), salesReps: result.reps, ...((result as any).debts ? { customerDebtEntries: (result as any).debts, ...(result as any).setExtra } : {}), ...((result as any).empMerged ? { accounting: { ...((snap.settings as any)?.accounting || {}), employees: (result as any).empMerged } } : {}) },
           trash: result.trash,
           tombstones: result.tombstones,
           offers: [],
@@ -3759,6 +3768,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const keep = new Set(nu.map((x: any) => String(x?.id)));
       old.forEach((x: any) => { if (x?.id && !keep.has(String(x.id))) (gone[SETTINGS_MERGE[k]] ||= {})[String(x.id)] = new Date().toISOString(); });
     });
+    {
+      const nuE = (newSettings as any)?.accounting?.employees, oldE = (stateRef.current.settings as any)?.accounting?.employees;
+      if (Array.isArray(nuE) && Array.isArray(oldE)) {
+        const keep = new Set(nuE.map((x: any) => String(x?.id)));
+        oldE.forEach((x: any) => { if (x?.id && !keep.has(String(x.id))) (gone['employees'] ||= {})[String(x.id)] = new Date().toISOString(); });
+      }
+    }
     if (Object.keys(gone).length) setTombstones(t => { const n: any = { ...(t as any) }; Object.entries(gone).forEach(([sec, ids]) => { n[sec] = { ...(n[sec] || {}), ...ids }; }); return n; });
     const profTouched = PROFILE_KEYS.some(k => (newSettings as any)[k] !== undefined && (newSettings as any)[k] !== (stateRef.current.settings as any)?.[k]);
     setSettings(prev => {
@@ -3837,6 +3853,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (incSettings) payload.settings = settings;
 
     return JSON.stringify(payload, null, 2);
+  };
+
+  const restoreSettingsSections = (backupSettings: any, keys: string[]): Record<string, { added: number; skipped: number }> => {
+    const out: Record<string, { added: number; skipped: number }> = {};
+    const cur: any = stateRef.current.settings || {};
+    const patch: any = {};
+    const cleaned: Record<string, string[]> = {};
+    for (const k of keys) {
+      const nested = k === 'employees';
+      const from: any[] = (nested ? backupSettings?.accounting?.employees : backupSettings?.[k]) || [];
+      const have: any[] = (nested ? cur.accounting?.employees : cur[k]) || [];
+      const ids = new Set(have.map((x: any) => String(x?.id)));
+      const fresh = from.filter((x: any) => x && x.id && !ids.has(String(x.id)));
+      out[k] = { added: fresh.length, skipped: from.length - fresh.length };
+      if (!fresh.length) continue;
+      (cleaned[nested ? 'employees' : SETTINGS_MERGE[k] || k] ||= []).push(...fresh.map((x: any) => String(x.id)));
+      if (nested) patch.accounting = { ...(patch.accounting || cur.accounting || {}), employees: [...have, ...fresh] };
+      else patch[k] = [...have, ...fresh];
+    }
+    if (Object.keys(cleaned).length) setTombstones((t: any) => { const n: any = { ...t }; Object.entries(cleaned).forEach(([sec, ids]) => { const m = { ...(n[sec] || {}) }; ids.forEach(i => delete m[i]); n[sec] = m; }); return n; });
+    if (Object.keys(patch).length) {
+      updateSettings(patch);
+      try { logAudit('استعادة أقسام من نسخة', Object.entries(out).filter(([, v]) => v.added).map(([k, v]) => `${k}: ${v.added}`).join('، '), getActorLabel()); } catch {}
+    }
+    return out;
   };
 
   const importDataJSON = (jsonStr: string) => {
@@ -4726,6 +4767,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportDataJSON,
         exportCustomBackup,
         importDataJSON,
+        restoreSettingsSections,
         archiveInvoicesByIds,
         stateSnapshot,
         archiveRecords,
