@@ -79,6 +79,7 @@ import { registerBiometric, biometricSupported } from '../utils/biometric';
 import { QuickAddItemsSection } from './QuickAddItemsSection';
 import { ExportBackupModal } from './ExportBackupModal';
 import { readBackupFileText } from '../utils/backupFile';
+import SettingsRestoreCard from './SettingsRestoreCard';
 import { InvoiceArchiveModal } from './InvoiceArchiveModal';
 import { AuditLogCard } from './AuditLogCard';
 import { DeviceNamesCard } from './DeviceNamesCard';
@@ -2818,6 +2819,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
               <ArchiveRetentionCard />
               <LoyaltySettingsCard />
+              <SettingsRestoreCard />
 
               <div className="col-span-full"><LocalBackupSection /></div>
 
