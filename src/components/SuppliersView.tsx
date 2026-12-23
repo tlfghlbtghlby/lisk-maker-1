@@ -10,6 +10,7 @@ import { SupplierReceiptsTab, SupplierProductSearch, EditReceiptModal } from './
 import { SupplierReturnModal } from './SupplierReturnModal';
 import VoucherPrint, { VoucherData } from './VoucherPrint';
 import { SupplierFormModal, SupplierPaymentModal, ReceiveGoodsModal } from './SupplierModals';
+import { SearchSelect } from './SearchSelect';
 
 /** الموردون: استلام البضاعة وتسجيل الدين علينا والتسديد، مع تبويب خاص بمندوبي الشركات */
 export function SuppliersView() {
@@ -169,10 +170,7 @@ export function SuppliersView() {
         </div>
         {tab === 'receipts' && (
           <>
-            <select value={supFilter} onChange={(e) => setSupFilter(e.target.value)} className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white">
-              <option value="">كل الموردين والشركات</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
-            </select>
+            <div className="w-56"><SearchSelect value={supFilter} onChange={setSupFilter} emptyLabel="كل الموردين والشركات" options={suppliers.map((s) => ({ value: s.id, label: s.company }))} className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white" /></div>
             <select value={payFilter} onChange={(e) => setPayFilter(e.target.value as any)} className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white">
               <option value="all">الكل (مدفوعة وغير مدفوعة)</option>
               <option value="paid">مدفوعة بالكامل</option>

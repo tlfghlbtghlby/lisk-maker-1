@@ -60,6 +60,7 @@ import { SessionBadgeButton } from './SessionBadgeButton';
 import SerialPickerModal, { SerialNeed } from './SerialPickerModal';
 import { useDeskMode, isCashMode } from '../utils/uiMode';
 import { cdPost, cdChannel, openCustomerDisplay } from '../utils/customerDisplay';
+import { SearchSelect } from './SearchSelect';
 
 interface POSViewProps {
   onInvoiceCreated: (invoice: Invoice, andPrint: boolean) => void;
@@ -3962,17 +3963,14 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                 </div>
 
                 {settings.quickCreditButton === true && (
-                  <select
-                    data-testid="quick-customer-bar"
+                  <SearchSelect
+                    testId="quick-customer-bar"
                     value={selectedCustomerId}
-                    onChange={(e) => handleSelectCustomer(e.target.value)}
+                    onChange={handleSelectCustomer}
+                    emptyLabel="-- الزبون (اختياري) --"
+                    options={customers.map((c) => ({ value: c.id, label: c.name, hint: c.totalDebt > 0 ? `دين: ${formatMoney(c.totalDebt)}` : (c.phone || '') }))}
                     className="w-full text-[11px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 font-bold text-slate-800 focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="">-- الزبون (اختياري) --</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}{c.totalDebt > 0 ? ` · دين: ${formatMoney(c.totalDebt)}` : ''}</option>
-                    ))}
-                  </select>
+                  />
                 )}
                 {settings.quickCreditButton !== true && (
 <div className={`p-1.5 rounded-lg border text-[11px] flex flex-col gap-1 transition ${
@@ -3996,22 +3994,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                     </button>
                   </div>
 
-                  <select
+                  <SearchSelect
                     value={selectedCustomerId}
-                    onChange={(e) => handleSelectCustomer(e.target.value)}
+                    onChange={handleSelectCustomer}
+                    emptyLabel={saleType === 'credit' ? '-- اضغط لاختيار الزبون المسجل --' : '-- زبون نقدي مباشر --'}
+                    options={customers.map((c) => ({ value: c.id, label: c.name, hint: [c.phone, c.totalDebt > 0 ? `دين: ${formatMoney(c.totalDebt)}` : ''].filter(Boolean).join(' · ') }))}
                     className="w-full text-[11px] bg-white border border-slate-300 rounded px-1.5 py-1 font-bold focus:outline-none"
-                  >
-                    <option value="">
-                      {saleType === 'credit'
-                        ? '-- اضغط لاختيار الزبون المسجل --'
-                        : '-- زبون نقدي مباشر --'}
-                    </option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} {c.phone ? `(${c.phone})` : ''} {c.totalDebt > 0 ? `· دين: ${formatMoney(c.totalDebt)}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  />
 
                   {saleType === 'credit' && !selectedCustomerId && (
                     <div className="text-[10px] text-amber-900 font-bold bg-amber-100 px-1.5 py-0.5 rounded">
@@ -4096,18 +4085,13 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                       )}
                     </div>
 
-                    <select
+                    <SearchSelect
                       value={selectedSalesRepId}
-                      onChange={(e) => setSelectedSalesRepId(e.target.value)}
+                      onChange={setSelectedSalesRepId}
+                      emptyLabel="-- بيع مباشر (بدون مندوب) --"
+                      options={(settings.salesReps || []).filter(r => r.isActive !== false).map(r => ({ value: r.id, label: r.name, hint: `${r.commissionRate}% ${r.commissionType === 'percentage_sales' ? 'مبيعات' : 'أرباح'}` }))}
                       className="w-full text-[11px] bg-white border border-indigo-300 rounded px-1.5 py-1 font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    >
-                      <option value="">-- بيع مباشر (بدون مندوب) --</option>
-                      {(settings.salesReps || []).filter(r => r.isActive !== false).map(r => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} ({r.commissionRate}% {r.commissionType === 'percentage_sales' ? 'مبيعات' : 'أرباح'})
-                        </option>
-                      ))}
-                    </select>
+                    />
 
                     {selectedRepObj && canViewCost && (
                       <div className="text-[10px] bg-white/90 p-1.5 rounded border border-indigo-200 flex items-center justify-between font-bold text-indigo-950">

@@ -7,6 +7,7 @@ import { generateInternalBarcode } from '../utils/barcodeGen';
 import { addBatch } from '../utils/expiry';
 import { newId, todayIso, nextReceiptNo } from '../utils/suppliers';
 import { MANUAL_SCAN_PROMPT, MANUAL_AI_LINKS, parseManualReply } from '../utils/manualScan';
+import { SearchSelect } from './SearchSelect';
 
 type RowUnit = 'piece' | 'dozen' | 'carton' | 'kg';
 
@@ -590,10 +591,7 @@ export function AiScanModal({ onClose }: { onClose: () => void }) {
                         <div className="sm:col-span-5">
                           <label className={lbl}>المادة في المخزون</label>
                           <div className="flex gap-1">
-                            <select value={r.choice} onChange={(e) => setChoice(r, e.target.value)} className={input}>
-                              {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                              <option value="new">＋ مادة جديدة</option>
-                            </select>
+                            <div className="flex-1 min-w-0"><SearchSelect value={r.choice} onChange={(v) => setChoice(r, v)} options={[...options.map((o) => ({ value: o.id, label: o.name })), { value: 'new', label: '＋ مادة جديدة' }]} className={input} /></div>
                             <button type="button" onClick={() => { setSearchRow(searchRow === r.key ? null : r.key); setSearchQ(''); }} className="px-2 rounded-lg border border-slate-300 hover:bg-slate-100 shrink-0" title="بحث عن مادة أخرى"><Search className="w-4 h-4" /></button>
                           </div>
                           {searchRow === r.key && (
@@ -669,11 +667,7 @@ export function AiScanModal({ onClose }: { onClose: () => void }) {
                 <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-2.5 space-y-2">
                   <div className="text-xs font-extrabold text-violet-900">المورد / صاحب الجملة / الشركة {detectedSupplier ? <span className="font-bold text-slate-600">(قُرئ من الصورة: «{detectedSupplier}»)</span> : <span className="font-bold text-amber-700">(لم يُقرأ اسم مورد من الصورة، اخترْه أو اكتبه)</span>}</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select value={supplierChoice} onChange={(e) => changeSupplier(e.target.value)} className={input}>
-                      <option value="">— بدون مورد —</option>
-                      {suppliers.map((x) => <option key={x.id} value={x.id}>{x.company}</option>)}
-                      <option value="new">＋ مورد جديد</option>
-                    </select>
+                    <SearchSelect value={supplierChoice} onChange={changeSupplier} emptyLabel="— بدون مورد —" options={[...suppliers.map((x) => ({ value: x.id, label: x.company })), { value: 'new', label: '＋ مورد جديد' }]} className={input} />
                     {supplierChoice === 'new' && <input value={newSupplierName} onChange={(e) => setNewSupplierName(e.target.value)} placeholder="اسم المورد الجديد" className={input} />}
                   </div>
                   {supplierChoice !== '' && (

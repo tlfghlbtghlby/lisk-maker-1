@@ -132,9 +132,9 @@ function MultiProductPicker({
     const t = q.trim().toLowerCase();
     if (!t) return [];
     return products
-      .filter((p) => !values.includes(p.id) && (p.name.toLowerCase().includes(t) || String(p.code || '').toLowerCase().includes(t)))
-      .slice(0, 8);
-  }, [q, products, values]);
+      .filter((p) => p.name.toLowerCase().includes(t) || String(p.code || '').toLowerCase().includes(t))
+      .slice(0, 40);
+  }, [q, products]);
 
   return (
     <div>
@@ -166,9 +166,10 @@ function MultiProductPicker({
               <button
                 key={p.id}
                 type="button"
-                onClick={() => { onChange([...values, p.id]); setQ(''); }}
-                className="w-full text-right px-3 py-2 text-sm hover:bg-slate-100 text-slate-900 border-b border-slate-100 last:border-0"
+                onClick={() => onChange(values.includes(p.id) ? values.filter((x) => x !== p.id) : [...values, p.id])}
+                className={`w-full text-right px-3 py-2 text-sm hover:bg-slate-100 text-slate-900 border-b border-slate-100 last:border-0 flex items-center gap-2 ${values.includes(p.id) ? 'bg-emerald-50 font-bold' : ''}`}
               >
+                <span className="w-4 text-emerald-600 font-black">{values.includes(p.id) ? '✓' : ''}</span>
                 {p.name}
                 {p.code ? <span className="text-slate-400 text-xs mr-2 font-mono">{p.code}</span> : null}
               </button>

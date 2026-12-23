@@ -5,6 +5,7 @@ import { similarCustomers, phoneKey } from '../utils/similar';
 import { normalizeWaPhone } from '../utils/whatsapp';
 import { tgNotify } from '../utils/telegram';
 import InvoicePrintModal from './InvoicePrintModal';
+import { SearchSelect } from './SearchSelect';
 
 type Tab = 'approval' | 'prep' | 'done' | 'all' | 'companies';
 const ST: Record<string, [string, string]> = {
@@ -254,9 +255,9 @@ function PrepareModal({ r, list, reps, companies, addCompany, onClose, onOk }: a
         <div className="flex gap-2">{(['cash', 'credit'] as const).map(t => <button key={t} type="button" onClick={() => setSaleType(t)} className={`px-3 py-2 rounded-xl text-xs font-bold border ${saleType === t ? 'bg-slate-800 text-white' : 'bg-white border-slate-300'}`}>{t === 'cash' ? 'نقدي' : 'آجل (دين)'}</button>)}</div>
         <div className="text-xs font-bold">كيف وصلت للزبون؟</div>
         <div className="flex gap-1.5 flex-wrap"><Opt id="hand" label="أخذها الزبون بيده" />{reps.length > 0 && <Opt id="rep" label="بواسطة مندوب" />}<Opt id="company" label="شركة توصيل" /><Opt id="other" label="أخرى…" /></div>
-        {method === 'rep' && <select data-testid="pp-rep" className={inp} value={repId} onChange={e => setRepId(e.target.value)}><option value="">اختر المندوب</option>{reps.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+        {method === 'rep' && <SearchSelect testId="pp-rep" className={inp} value={repId} onChange={setRepId} emptyLabel="اختر المندوب" options={reps.map((x: any) => ({ value: x.id, label: x.name }))} />}
         {method === 'company' && <div className="space-y-2 rounded-xl bg-slate-50 p-2.5">
-          <select data-testid="pp-co" className={inp} value={companyId} onChange={e => setCompanyId(e.target.value)}><option value="">— اختر شركة —</option>{companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <SearchSelect testId="pp-co" className={inp} value={companyId} onChange={setCompanyId} emptyLabel="— اختر شركة —" options={companies.map((c: any) => ({ value: c.id, label: c.name }))} />
           {!companyId && <input data-testid="pp-newco" className={inp} placeholder="أو أضف شركة توصيل جديدة (تُحفظ في القائمة)" value={newCo} onChange={e => setNewCo(e.target.value)} />}
           {simCo.length > 0 && <div data-testid="pp-sim-co" className="text-[11px] bg-amber-50 border border-amber-300 rounded-lg p-1.5">💡 هل تقصد شركة موجودة؟ {simCo.map((c: any) => <button key={c.id} type="button" onClick={() => { setCompanyId(c.id); setNewCo(''); }} className="mx-0.5 px-2 py-0.5 rounded-full bg-white border border-amber-400 font-bold">{c.name}</button>)}</div>}
           <div className="grid grid-cols-2 gap-2"><input data-testid="pp-emp" className={inp} placeholder="اسم الموظف الذي أخذها" value={empName} onChange={e => setEmpName(e.target.value)} /><input className={inp} placeholder="رقمه" dir="ltr" value={empPhone} onChange={e => setEmpPhone(e.target.value)} /></div>

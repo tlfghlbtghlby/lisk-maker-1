@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import type { Employee } from '../types';
+import { SearchSelect } from './SearchSelect';
 
 export type EmpMode = 'off' | 'template' | 'manual' | 'both';
 /** الوضع الفعلي: الافتراضي «كتابة باليد»؛ ولو اختير القالب ولا موظفين فعّالين يرجع للكتابة. */
@@ -26,18 +27,11 @@ export const PaymentEmployeeField: React.FC<{ value: string; onChange: (v: strin
       <label className="block text-xs font-bold text-slate-700 mb-1">{label} <span className="text-rose-600">*</span></label>
       {mode === 'both' ? (
         <div className="space-y-1.5">
-          <select value={typing ? '__other__' : value} onChange={(e) => { if (e.target.value === '__other__') { setTyping(true); onChange(''); } else { setTyping(false); onChange(e.target.value); } }} className={cls}>
-            <option value="">— اختر الموظف —</option>
-            {emps.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
-            <option value="__other__">كتابة اسم آخر…</option>
-          </select>
+          <SearchSelect value={typing ? '__other__' : value} onChange={(v) => { if (v === '__other__') { setTyping(true); onChange(''); } else { setTyping(false); onChange(v); } }} emptyLabel="— اختر الموظف —" options={[...emps.map((e) => ({ value: e.name, label: e.name })), { value: '__other__', label: 'كتابة اسم آخر…' }]} className={cls} />
           {typing && <input value={value} onChange={(e) => onChange(e.target.value)} maxLength={80} placeholder="اكتب اسم الموظف" className={cls} />}
         </div>
       ) : mode === 'template' ? (
-        <select value={value} onChange={(e) => onChange(e.target.value)} className={cls}>
-          <option value="">— اختر الموظف —</option>
-          {emps.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
-        </select>
+        <SearchSelect value={value} onChange={onChange} emptyLabel="— اختر الموظف —" options={emps.map((e) => ({ value: e.name, label: e.name }))} className={cls} />
       ) : (
         <input value={value} onChange={(e) => onChange(e.target.value)} maxLength={80} placeholder="اكتب اسم الموظف" className={cls} />
       )}
