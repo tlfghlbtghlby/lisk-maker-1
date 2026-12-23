@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { Invoice, InvoiceItem, Product, SaleType } from '../types';
 import { getPiecePrice } from '../utils/pricing';
 import { capOfItem, splitQty, joinQty } from '../utils/cartonQty';
+import { SearchSelect } from './SearchSelect';
 
 interface Row {
   key: string;
@@ -177,10 +178,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
             </div>
             <div>
               <label className={lbl}>الزبون المسجّل</label>
-              <select value={customerId} onChange={e => (e.target.value ? pickCustomer(e.target.value) : setCustomerId(''))} className={inp}>
-                <option value="">— بدون (نقدي / غير مسجّل) —</option>
-                {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <SearchSelect value={customerId} onChange={(v) => (v ? pickCustomer(v) : setCustomerId(''))} emptyLabel="— بدون (نقدي / غير مسجّل) —" options={customers.map(c => ({ value: c.id, label: c.name, hint: c.phone || '' }))} className={inp} />
             </div>
             <div>
               <label className={lbl}>اسم الزبون على القائمة</label>
@@ -193,10 +191,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
             {reps.length > 0 && (
               <div>
                 <label className={lbl}>المندوب</label>
-                <select value={repId} onChange={e => setRepId(e.target.value)} className={inp}>
-                  <option value="">— بدون مندوب —</option>
-                  {reps.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
+                <SearchSelect value={repId} onChange={setRepId} emptyLabel="— بدون مندوب —" options={reps.map(r => ({ value: r.id, label: r.name }))} className={inp} />
               </div>
             )}
           </div>

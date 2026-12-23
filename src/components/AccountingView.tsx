@@ -7,6 +7,7 @@ import type { Account, AccountType, JournalEntry, JournalLine } from '../types';
 import { OrdersTab, AttendanceTab, VarCostTab, LinkTab } from './AccountingExtras2';
 import { ChecksTab, AssetsTab, CentersTab } from './AccountingExtras';
 import { SOURCE_GROUPS, ACCOUNT_TYPE_LABEL, buildAccounts, computeBalances, deriveAutoEntries, entryTotals, isDebitNature } from '../utils/accounting';
+import { SearchSelect } from './SearchSelect';
 
 type Tab = 'coa' | 'journal' | 'vouchers' | 'ledger' | 'trial' | 'statements' | 'payroll' | 'installments' | 'currency' | 'checks' | 'assets' | 'centers' | 'orders' | 'attendance' | 'varcost' | 'link';
 const TABS: { id: Tab; label: string }[] = [
@@ -280,7 +281,7 @@ export const AccountingView: React.FC = () => {
         </div>
       )}
       <div className="bg-slate-50 p-3 rounded-xl border grid sm:grid-cols-3 gap-2 items-end">
-        <label className="text-xs sm:col-span-3">الزبون<select value={pc} onChange={e => { setPc(e.target.value); const c = (customers || []).find((x: any) => x.id === e.target.value); setPtotal(c?.totalDebt ? String(c.totalDebt) : ''); }} className="w-full px-2 py-1.5 border rounded-lg text-sm"><option value="">— اختر زبوناً مديناً —</option>{(customers || []).filter((c: any) => (c.totalDebt || 0) > 0).map((c: any) => <option key={c.id} value={c.id}>{c.name} — {fm0(c.totalDebt)}</option>)}</select></label>
+        <label className="text-xs sm:col-span-3">الزبون<SearchSelect value={pc} onChange={(v) => { setPc(v); const c = (customers || []).find((x: any) => x.id === v); setPtotal(c?.totalDebt ? String(c.totalDebt) : ''); }} emptyLabel="— اختر زبوناً مديناً —" options={(customers || []).filter((c: any) => (c.totalDebt || 0) > 0).map((c: any) => ({ value: c.id, label: c.name, hint: fm0(c.totalDebt) }))} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
         <label className="text-xs">المبلغ المقسَّط<input type="number" value={ptotal} onChange={e => setPtotal(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
         <label className="text-xs">عدد الأقساط<input type="number" min="1" value={pcount} onChange={e => setPcount(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>
         <label className="text-xs">كل (يوم)<input type="number" min="1" value={pdays} onChange={e => setPdays(e.target.value)} className="w-full px-2 py-1.5 border rounded-lg text-sm" /></label>

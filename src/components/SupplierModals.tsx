@@ -22,6 +22,7 @@ import { useApp } from '../context/AppContext';
 import { Product, Supplier, SupplierRep, SupplierTxn, SupplierTxnItem } from '../types';
 import { newId, todayIso, owedTo, nextReceiptNo } from '../utils/suppliers';
 import { ClassicReceiveLines, CLine, calcCLine, emptyCLine } from './ClassicReceiveLines';
+import { SearchSelect } from './SearchSelect';
 
 const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900 focus:outline-none focus:border-emerald-500';
 const labelCls = 'block text-xs font-bold text-slate-700 mb-1';
@@ -347,10 +348,9 @@ export function ReceiveGoodsModal({ supplier, suppliers, onClose, onSave }: {
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
           <div className="sm:col-span-2">
             <label className={labelCls}>المورد *</label>
-            <select value={supId} onChange={(e) => { setSupId(e.target.value); setRep(''); setError(''); }} className={inputCls} disabled={!!supplier}>
-              <option value="">— اختر المورد —</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
-            </select>
+            {supplier
+              ? <input value={supplier.company} disabled className={inputCls} />
+              : <SearchSelect value={supId} onChange={(v) => { setSupId(v); setRep(''); setError(''); }} emptyLabel="— اختر المورد —" options={suppliers.map((s) => ({ value: s.id, label: s.company }))} className={inputCls} />}
           </div>
           <div>
             <label className={labelCls}>المندوب</label>

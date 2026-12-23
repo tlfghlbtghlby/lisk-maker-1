@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { listBranches, ownerUid, reqAdd } from '../utils/branches';
 import { normAr } from '../utils/arabicSearch';
 import type { Product } from '../types';
+import { SearchSelect } from './SearchSelect';
 
 /** نقل مخزون من المحل الحالي إلى محل/فرع آخر: يُخصم هنا فوراً، ويُضاف عند المستلم بعد موافقته (ولو رفض يعود المخصوم هنا). */
 export const BranchTransferModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -56,7 +57,7 @@ export const BranchTransferModal: React.FC<{ onClose: () => void }> = ({ onClose
           <div className="p-6 text-center space-y-3"><p className="font-bold text-slate-800 text-sm">أُرسل الطلب. لم يتغير مخزونك بعد: عندما يؤكد المستلم ويضيف المواد، تُحذف الكميات من مخزونك تلقائياً.</p><button onClick={onClose} className="px-5 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs">إغلاق</button></div>
         ) : (
           <div className="p-4 space-y-3 overflow-auto text-xs">
-            <label className="flex items-center gap-2">إلى: <select value={to} onChange={(e) => setTo(e.target.value)} className={inp}>{dests.map((d) => <option key={d.uid} value={d.uid}>{d.name}</option>)}</select></label>
+            <label className="flex items-center gap-2">إلى: <div className="flex-1"><SearchSelect value={to} onChange={setTo} options={dests.map((d) => ({ value: d.uid, label: d.name }))} className={inp} /></div></label>
             <div className="relative"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث عن مادة بالاسم أو الباركود" className={`${inp} w-full`} />
               {hits.length > 0 && <div className="absolute z-10 inset-x-0 top-9 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-auto">{hits.map((p) => <button key={p.id} type="button" onClick={() => { setLines((l) => l.some((x) => x.id === p.id) ? l : [...l, { id: p.id, qty: '1' }]); setQ(''); }} className="w-full text-start px-3 py-1.5 hover:bg-slate-100 cursor-pointer">{p.name} <span className="text-slate-500">(مخزون {p.stock})</span></button>)}</div>}
             </div>
