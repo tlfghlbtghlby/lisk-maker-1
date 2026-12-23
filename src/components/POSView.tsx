@@ -145,8 +145,10 @@ const ListEntryCell: React.FC<{
       .map((x) => x.p);
   }, [q, products]);
   const place = () => {
-    const r = ref.current?.getBoundingClientRect();
-    if (r) setRect({ left: r.left, top: r.bottom + 2, width: Math.max(r.width, 320) });
+    const el = ref.current; if (!el) return;
+    const r = el.getBoundingClientRect();
+    const z = (el.offsetWidth ? r.width / el.offsetWidth : 1) || 1; // تكبير/تصغير الصفحة (zoom): الإحداثيات الثابتة تُضرب به فنقسم عليه
+    setRect({ left: r.left / z, top: (r.bottom + 2) / z, width: Math.max(r.width / z, 320) });
   };
   const pick = (p: Product) => {
     onPick(p);
@@ -211,7 +213,7 @@ const HelperCell: React.FC<{
   const ref = useRef<HTMLInputElement>(null);
   const n = parseFloat(v);
   const ok = Number.isFinite(n) && n > 0;
-  const place = () => { const r = ref.current?.getBoundingClientRect(); if (r) setRect({ left: r.left, top: r.bottom + 2, width: Math.max(r.width, 150) }); };
+  const place = () => { const el = ref.current; if (!el) return; const r = el.getBoundingClientRect(); const z = (el.offsetWidth ? r.width / el.offsetWidth : 1) || 1; setRect({ left: r.left / z, top: (r.bottom + 2) / z, width: Math.max(r.width / z, 150) }); };
   const opts = ok ? options(n) : [];
   const run = (i: number) => { const o = opts[i]; if (o) o.apply(); setV(''); setOpen(false); };
   return (
