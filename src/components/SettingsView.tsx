@@ -335,7 +335,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [autoDebtReminderEvery, setAutoDebtReminderEvery] = useState<number>(settings.autoDebtReminderEvery || 7);
   const [autoDebtReminderTelegram, setAutoDebtReminderTelegram] = useState<boolean>(settings.autoDebtReminderTelegram === true);
   const [debtOverpayMode, setDebtOverpayMode] = useState<'warn' | 'block' | 'off'>(settings.debtOverpayMode || 'warn');
-  const [paymentEmployeeMode, setPaymentEmployeeMode] = useState<'off' | 'template' | 'manual'>(settings.paymentEmployeeMode || 'manual');
+  const [paymentEmployeeMode, setPaymentEmployeeMode] = useState<'off' | 'template' | 'manual' | 'both'>(settings.paymentEmployeeMode || 'manual');
   const [backgroundBarcodeCapture, setBackgroundBarcodeCapture] = useState<boolean>(settings.backgroundBarcodeCapture === true);
   const [promoDiscountDisplay, setPromoDiscountDisplay] = useState<'column' | 'hidden'>(settings.promoDiscountDisplay === 'hidden' ? 'hidden' : 'column');
   const [promoOfferDisplay, setPromoOfferDisplay] = useState<'gift_column' | 'listed' | 'hidden'>(settings.promoOfferDisplay || 'gift_column');
@@ -2076,12 +2076,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
             <ListCopySettingsCard />
             <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-slate-700" data-testid="set-pay-employee">
               <div>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">اسم الموظف عند تسديد الديون</span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">يُطلب اسم الموظف المستلم عند أي تسديد (عادي، عدة قوائم، أو قائمة من كشف الحساب): اختياره من قوالب الموظفين أو كتابته باليد، ويظهر في كشف الحساب.</span>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">اسم الموظف عند إضافة الدين وعند تسديده</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">يُطلب اسم الموظف عند إضافة دين على زبون وعند أي تسديد (عادي، عدة قوائم، أو قائمة من كشف الحساب). اختر: من قوالب الموظفين فقط، أو كتابة باليد فقط، أو يخيَّر الموظف بين الاختيار والكتابة. يظهر الاسم في كشف الحساب.</span>
               </div>
               <select value={paymentEmployeeMode} onChange={(e) => setPaymentEmployeeMode(e.target.value as any)} className="text-xs border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1.5 bg-white dark:bg-[#0b1728] text-slate-800 dark:text-slate-200">
                 <option value="manual">كتابة باليد</option>
-                <option value="template">من قوالب الموظفين</option>
+                <option value="template">من قوالب الموظفين فقط</option>
+                <option value="both">اختيار أو كتابة (يُخيَّر)</option>
                 <option value="off">بلا (لا يُطلب)</option>
               </select>
             </div>

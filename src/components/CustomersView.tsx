@@ -255,14 +255,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       <span className={`font-black ${v > 0 ? 'text-rose-700' : v < 0 ? 'text-emerald-700' : 'text-slate-500'}`}>{formatMoney(v)}</span>
     );
 
+  const [debtEmp, setDebtEmp] = useState('');
   const submitManualDebt = (e: React.FormEvent) => {
     e.preventDefault();
     if (!debtFor) return;
     const amt = parseFloat(debtAmount);
     if (!(amt > 0)) { setDebtError('أدخل مبلغاً أكبر من الصفر'); return; }
-    const r = addManualDebt(debtFor.id, amt, debtNotes.trim() || 'دين مضاف يدوياً');
+    if (!employeeOk(empMode, debtEmp)) { setDebtError('اختر أو اكتب اسم الموظف'); return; }
+    const r = addManualDebt(debtFor.id, amt, debtNotes.trim() || 'دين مضاف يدوياً', empMode === 'off' ? undefined : debtEmp);
     if (!r) { setDebtError('تعذرت إضافة الدين'); return; }
-    setDebtFor(null); setDebtAmount(''); setDebtNotes(''); setDebtError('');
+    setDebtFor(null); setDebtAmount(''); setDebtNotes(''); setDebtEmp(''); setDebtError('');
   };
 
   const handleDeleteCustomer = (cust: Customer) => {
@@ -631,7 +633,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
                           {/* Add manual debt */}
                           <button
-                            onClick={() => { setDebtFor(cust); setDebtAmount(''); setDebtNotes(''); setDebtError(''); }}
+                            onClick={() => { setDebtFor(cust); setDebtAmount(''); setDebtNotes(''); setDebtEmp(''); setDebtError(''); }}
                             className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 flex items-center gap-1 transition"
                             title="إضافة دين على الزبون بمبلغ محدد (ليس من مشتريات)"
                           >
@@ -1314,6 +1316,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                 <label className="block text-xs font-bold text-slate-700 mb-1">ملاحظات (سبب الدين)</label>
                 <input type="text" value={debtNotes} onChange={(e) => setDebtNotes(e.target.value)} placeholder="مثال: سلفة، دين قديم، بضاعة خارج البرنامج..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500" />
               </div>
+              <PaymentEmployeeField value={debtEmp} onChange={setDebtEmp} label="اسم الموظف الذي أضاف الدين" />
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setDebtFor(null)} className="flex-1 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition">إلغاء</button>
                 <button type="submit" className="flex-1 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm transition">تأكيد وإضافة الدين</button>
