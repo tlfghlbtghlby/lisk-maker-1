@@ -317,7 +317,7 @@ const keepNewerProfile = (local: any, cloud: any): Record<string, any> => {
   return o;
 };
 const profileKey = (uid?: string) => `pos_store_profile_${uid || 'x'}`;
-const SETTINGS_MERGE: Record<string, string> = { customerDebtEntries: 'debts', expenses: 'expenses', incomes: 'incomes', supplierTxns: 'supplierTxns' };
+const SETTINGS_MERGE: Record<string, string> = { customerDebtEntries: 'debts', expenses: 'expenses', incomes: 'incomes', supplierTxns: 'supplierTxns', promotions: 'promotions' };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -1682,7 +1682,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return Array.from(m.values()).sort((x: any, y: any) => String(y.date || y.createdAt || '').localeCompare(String(x.date || x.createdAt || '')));
     };
     const debts = mergeById('customerDebtEntries');
-    const setExtra: Record<string, any[]> = { expenses: mergeById('expenses'), incomes: mergeById('incomes'), supplierTxns: mergeById('supplierTxns') };
+    // العروض: اتحاد بالمعرّف مع حفظ ترتيب هذا الجهاز؛ العرض الغائب عن نسخة جهاز لا يحذفه الرفع (الحذف يتم بشاهد حذف فقط)
+    const mergePromos = (): any[] => {
+      const tomb = (tombs as any).promotions || {};
+      const local: any[] = (snap.settings?.promotions || []).filter((x: any) => x && !(x.id && tomb[String(x.id)]));
+      const seen = new Set(local.map((x: any) => String(x?.id)));
+      const extra = (cloud?.settings?.promotions || []).filter((x: any) => x && x.id && !tomb[String(x.id)] && !seen.has(String(x.id)));
+      return [...local, ...extra];
+    };
+    const setExtra: Record<string, any[]> = { expenses: mergeById('expenses'), incomes: mergeById('incomes'), supplierTxns: mergeById('supplierTxns'), promotions: mergePromos() };
 
     // الدفعات: إضافة فقط (دمج بالاتحاد)
     const payMap = new Map<string, any>();
@@ -3769,13 +3777,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // نسخة بيانات المحل المحفوظة على هذا الجهاز للأبد: إن كانت أحدث مما في الإعدادات (مثلاً بعد مسح الكاش أو نسخة سحابية قديمة) تُعاد وتُرفع للحساب
   useEffect(() => {
     const uid = currentUser?.uid; if (!uid) return;
-    const t = setTimeout(() => {
+    let tries = 0; let t: any;
+    const run = () => {
+      // لا نرفع إعدادات قبل أن تصل نسخة السحابة (وإلا رُفعت إعدادات ناقصة فمحت العروض): ننتظر مزامنة حديثة
+      if (Date.now() - lastSyncMsRef.current > 90_000 && tries++ < 12) { t = setTimeout(run, 10_000); return; }
+      if (tries >= 12 && Date.now() - lastSyncMsRef.current > 90_000) return;
       try {
         const r = localStorage.getItem(profileKey(uid)); if (!r) return;
         const pr = JSON.parse(r); const cur: any = stateRef.current.settings;
         if (profileTs(pr) > profileTs(cur)) { setSettings(prev => ({ ...prev, ...pr })); saveStoreToCloud({ settings: { ...cur, ...pr } }, true); }
       } catch {}
-    }, 4000);
+    };
+    t = setTimeout(run, 4000);
     return () => clearTimeout(t);
   }, [currentUser?.uid]);
 
