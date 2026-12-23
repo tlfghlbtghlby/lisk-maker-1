@@ -72,7 +72,7 @@ class Tx(val s: Session) {
 
     suspend fun settings(): JSONObject {
         settingsObj?.let { return it }
-        val o = if (delta) Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: JSONObject()
+        val o = if (delta) Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: throw IllegalStateException("تعذّر قراءة إعدادات المحل. تأكد من الاتصال وحاول مرة أخرى.")
         else doc.optJSONObject("settings") ?: JSONObject().also { doc.put("settings", it) }
         settingsObj = o
         return o

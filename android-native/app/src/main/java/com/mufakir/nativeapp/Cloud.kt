@@ -649,7 +649,7 @@ object StoreRepo {
             invArr = doc.optJSONArray("invoices") ?: JSONArray().also { doc.put("invoices", it) }
             settings = doc.optJSONObject("settings") ?: JSONObject().also { doc.put("settings", it) }
         } else {
-            settings = Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: JSONObject()
+            settings = Cloud.getDoc(cfg, "r_meta", "settings")?.optJSONObject("v") ?: throw IllegalStateException("تعذّر قراءة إعدادات المحل. تأكد من الاتصال وحاول مرة أخرى.")
         }
         var secret = settings.optString("invoiceSecret", "")
         var secretNew = false
