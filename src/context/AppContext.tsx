@@ -225,7 +225,7 @@ interface AppContextType {
   /** تسديد عدة قوائم لزبون برقم القائمة والمبلغ لكل واحدة (يُنقص دين الزبون ويُحدّث متبقي كل قائمة) */
   payInvoices: (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string, employee?: string) => { success: boolean; error?: string; payment?: PaymentRecord };
   /** إضافة دين بمبلغ محدد على زبون (يزيد رصيده ويُسجَّل في كشف حسابه) */
-  addManualDebt: (customerId: string, amount: number, notes?: string) => CustomerDebtEntry | null;
+  addManualDebt: (customerId: string, amount: number, notes?: string, employee?: string) => CustomerDebtEntry | null;
   /** حذف دين مضاف بمبلغ محدد (يُنقص رصيد الزبون بمقداره) */
   deleteManualDebt: (entryId: string) => boolean;
   /** إلغاء سند تسديد (يُعيد المبلغ إلى دين الزبون ويبقى السند ظاهراً كملغى) */
@@ -3618,7 +3618,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, payment };
   };
 
-  const addManualDebt = (customerId: string, amount: number, notes?: string): CustomerDebtEntry | null => {
+  const addManualDebt = (customerId: string, amount: number, notes?: string, employee?: string): CustomerDebtEntry | null => {
     const amt = Math.round((Number(amount) || 0) * 1000) / 1000;
     const cust = customers.find(c => c.id === customerId);
     if (!cust || !(amt > 0)) return null;
@@ -3631,7 +3631,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       date: nowIso,
       notes: (notes || '').trim(),
       receiptNumber: `DBT-${Date.now()}`,
-      ...(activeShift?.openedBy?.name ? { employee: String(activeShift.openedBy.name).slice(0, 80) } : {}),
+      ...((employee || '').trim() ? { employee: employee!.trim().slice(0, 80) } : activeShift?.openedBy?.name ? { employee: String(activeShift.openedBy.name).slice(0, 80) } : {}),
     };
     const updatedCustomers = customers.map(c =>
       c.id === customerId ? { ...c, updatedAt: nowIso, totalDebt: (Number(c.totalDebt) || 0) + amt } : c

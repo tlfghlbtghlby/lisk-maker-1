@@ -917,7 +917,7 @@ export interface StoreSettings {
   listCopyEnabled?: boolean;
   listCopyConfirm?: boolean;
   listPasteMode?: 'ask' | 'paste' | 'pasteRemove';
-  paymentEmployeeMode?: 'off' | 'template' | 'manual';
+  paymentEmployeeMode?: 'off' | 'template' | 'manual' | 'both';
   promotions?: Promotion[];
   /** نظام نقاط الولاء */
   loyalty?: LoyaltySettings;
