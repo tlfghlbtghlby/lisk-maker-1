@@ -71,7 +71,7 @@ export function createLanScanner({ filePath, onCode, lookup }) {
       if (!pinOk(d.pin)) { bad(ip); json(res, 401, { ok: false, error: 'bad_pin' }); return; }
       const code = String(d.code || '').trim().slice(0, 64);
       if (!code) { json(res, 400, { ok: false, error: 'empty' }); return; }
-      const delivered = onCode(code);
+      const delivered = onCode(code, { toPos: d.toPos === true });
       const hit = lookup(code);
       json(res, 200, { ok: true, delivered: delivered !== false, found: !!hit, name: hit ? hit.name : '' });
     });
@@ -108,6 +108,7 @@ video{width:100%;border-radius:10px;background:#000;max-height:320px;display:non
 <h1>📲 إرسال الباركود إلى الكمبيوتر</h1>
 <div class="card" id="pinbox"><label>رمز PIN المعروض في إعدادات البرنامج</label><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button id="savepin">حفظ</button></div>
 <div class="card"><video id="v" playsinline muted></video><input type="range" id="zr" style="display:none;width:100%;margin-top:8px;padding:0;border:0"><button class="alt" id="tb" style="display:none">🔦 إضاءة</button><button class="alt" id="fl" style="display:none">🔓 تثبيت التركيز</button>
+<button class="alt" id="tp" type="button"></button>
 <input id="code" inputmode="text" placeholder="امسح أو اكتب الباركود ثم Enter" autofocus>
 <button id="send">إرسال</button><button class="alt" id="cam">فتح الكاميرا</button><div id="st"></div></div>
 <div class="card"><ul id="log"></ul></div>
@@ -116,11 +117,12 @@ var $=function(i){return document.getElementById(i)},pin=localStorage.getItem('l
 if(q){pin=q;localStorage.setItem('lanpin',pin);history.replaceState(null,'','/scan')}
 function show(){$('pinbox').style.display=pin?'none':'block'}show();
 $('savepin').onclick=function(){pin=$('pin').value.trim();localStorage.setItem('lanpin',pin);show();$('code').focus()};
-var last='',lastT=0;
+var last='',lastT=0,toPos=localStorage.getItem('lantopos')==='1';
+var tp=$('tp');function tpShow(){tp.textContent=toPos?'🛒 إلى نقطة البيع دائماً: مفعّل':'🛒 إلى نقطة البيع دائماً: معطّل (حسب المؤشر)'}tpShow();tp.onclick=function(){toPos=!toPos;localStorage.setItem('lantopos',toPos?'1':'0');tpShow()};
 function say(c,t){$('st').className=c;$('st').textContent=t}
 function send(code){code=(code||'').trim();if(!code)return;
  last=code;lastT=Date.now();
- fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,pin:pin})})
+ fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,pin:pin,toPos:toPos})})
  .then(function(r){return r.json().then(function(j){return{s:r.status,j:j}})})
  .then(function(x){
   if(x.s===401){pin='';localStorage.removeItem('lanpin');show();say('er','رمز PIN غير صحيح');return}
