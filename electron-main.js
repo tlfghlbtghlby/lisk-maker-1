@@ -534,9 +534,9 @@ let productsJsonSrc = null, productsJson = null;
 function startLocalServer() {
   lanScanner = createLanScanner({
     filePath: path.join(app.getPath('userData'), 'lan-scanner.json'),
-    onCode: (code) => {
+    onCode: (code, o) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        try { mainWindow.webContents.send('external-barcode', code); return true; } catch { /* ignore */ }
+        try { mainWindow.webContents.send('external-barcode', code, !!(o && o.toPos)); return true; } catch { /* ignore */ }
       }
       return false;
     },

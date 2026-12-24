@@ -100,19 +100,19 @@ export const GlobalBarcodeListener: React.FC = () => {
   useEffect(() => {
     const api = (window as any).electronAPI;
     if (!api?.onExternalBarcode) return;
-    return api.onExternalBarcode((code: string) => {
+    return api.onExternalBarcode((code: string, toPos?: boolean) => {
       const { currentUser: user } = latest.current;
       if (!code || !user) return;
       // مثل قارئ الباركود السلكي: إن كان المؤشر داخل حقل في نافذة منبثقة (إضافة باركود، تعديل مادة، إرجاع…) يُكتب الرمز فيه ويُضغط Enter؛ خارج النوافذ يذهب إلى نقطة البيع/القائمة كالمعتاد مهما كان مكان المؤشر
       const ae = document.activeElement as HTMLElement | null;
       const editable = !!ae && ((ae instanceof HTMLInputElement && !ae.readOnly && !ae.disabled && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(ae.type)) || (ae instanceof HTMLTextAreaElement && !ae.readOnly && !ae.disabled));
       const inModal = !!ae?.closest?.('.fixed.inset-0') || isOverlayOpen();
-      if (editable && inModal) {
+      if (!toPos && editable && inModal) {
         typeIntoField(ae as HTMLInputElement | HTMLTextAreaElement, code);
         notify(`وصل الباركود #${code}`);
         return;
       }
-      if (inModal) { notify('ضع المؤشر في حقل الباركود أولاً ثم امسح'); return; }
+      if (!toPos && inModal) { notify('ضع المؤشر في حقل الباركود أولاً ثم امسح'); return; }
       const id = `${CURRENT_WINDOW_ID}_ext_${Date.now()}`;
       if (handleByPos(code)) return; // نقطة البيع هنا تعالجه
       broadcastSync('BARCODE_SCANNED', { code, id }, user.uid);
