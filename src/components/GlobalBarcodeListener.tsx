@@ -10,6 +10,15 @@ import { syncSharedCert } from '../utils/sharedCert';
  * ويضيف المادة للقائمة. إن كانت نقطة البيع مفتوحة في نافذة أخرى تُضاف هناك، وإلا تُضاف للقائمة النشطة هنا.
  * لا يمنع الحقل المفتوح من استلام الباركود أيضاً (للبحث في قسم آخر مثلاً).
  */
+/** يحاكي ماسحاً سلكياً: يضع الرمز في الحقل المحدد ثم Enter (حتى تعمل منطقات الحقل كما لو كُتب باليد) */
+function typeIntoField(el: HTMLInputElement | HTMLTextAreaElement, code: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(el, code); else el.value = code;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  (['keydown', 'keypress', 'keyup'] as const).forEach((t) => el.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })));
+}
+
 export const GlobalBarcodeListener: React.FC = () => {
   const { settings, addBarcodeToActiveDraft, hasPermission, setSyncNotice, currentUser } = useApp();
 
@@ -94,6 +103,16 @@ export const GlobalBarcodeListener: React.FC = () => {
     return api.onExternalBarcode((code: string) => {
       const { currentUser: user } = latest.current;
       if (!code || !user) return;
+      // مثل قارئ الباركود السلكي تماماً: إن كان المؤشر داخل حقل كتابة في نافذة منبثقة (إضافة باركود، تعديل مادة، إرجاع…) أو في قسم غير نقطة البيع، يُكتب الرمز في ذلك الحقل ويُضغط Enter
+      const ae = document.activeElement as HTMLElement | null;
+      const editable = !!ae && ((ae instanceof HTMLInputElement && !ae.readOnly && !ae.disabled && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(ae.type)) || (ae instanceof HTMLTextAreaElement && !ae.readOnly && !ae.disabled));
+      const inModal = !!ae?.closest?.('.fixed.inset-0') || isOverlayOpen();
+      if (editable && (inModal || !isPosMountedHere())) {
+        typeIntoField(ae as HTMLInputElement | HTMLTextAreaElement, code);
+        notify(`وصل الباركود #${code}`);
+        return;
+      }
+      if (inModal) { notify('ضع المؤشر في حقل الباركود أولاً ثم امسح'); return; }
       const id = `${CURRENT_WINDOW_ID}_ext_${Date.now()}`;
       if (handleByPos(code)) return; // نقطة البيع هنا تعالجه
       broadcastSync('BARCODE_SCANNED', { code, id }, user.uid);
