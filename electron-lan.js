@@ -119,7 +119,7 @@ $('savepin').onclick=function(){pin=$('pin').value.trim();localStorage.setItem('
 var last='',lastT=0;
 function say(c,t){$('st').className=c;$('st').textContent=t}
 function send(code){code=(code||'').trim();if(!code)return;
- if(code===last&&Date.now()-lastT<1500)return;last=code;lastT=Date.now();
+ last=code;lastT=Date.now();
  fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,pin:pin})})
  .then(function(r){return r.json().then(function(j){return{s:r.status,j:j}})})
  .then(function(x){
@@ -146,7 +146,8 @@ $('cam').onclick=async function(){
  // اضغط على الصورة لإعادة التركيز فوراً
  v.onclick=function(){if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(function(){setTimeout(function(){if(cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){})},900)}).catch(function(){})};
  if(cp.torch){var tb=$('tb');tb.style.display='block';var on=false;tb.onclick=function(){on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(function(){});tb.textContent=on?'🔦 إطفاء الإضاءة':'🔦 إضاءة'}}
- var d=new BarcodeDetector();(function loop(){d.detect(v).then(function(r){if(r[0])send(r[0].rawValue)}).catch(function(){});setTimeout(loop,150)})()}
+ var d=new BarcodeDetector();var armed='',seenAt=0;/* مثل قارئ الباركود: يقرأ الرمز مرة واحدة ولا يعيده مهما بقي أمام الكاميرا؛ يُعاد فقط بعد إبعاده عنها (غياب نحو ثانية) */
+ (function loop(){d.detect(v).then(function(r){var now=Date.now();if(r[0]){var c=(r[0].rawValue||'').trim();if(c){seenAt=now;if(c!==armed){armed=c;send(c)}}}else if(armed&&now-seenAt>900){armed=''}}).catch(function(){});setTimeout(loop,120)})()}
  catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
 </script></body></html>`;
 
