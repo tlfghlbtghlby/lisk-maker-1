@@ -103,11 +103,11 @@ export const GlobalBarcodeListener: React.FC = () => {
     return api.onExternalBarcode((code: string) => {
       const { currentUser: user } = latest.current;
       if (!code || !user) return;
-      // مثل قارئ الباركود السلكي تماماً: إن كان المؤشر داخل حقل كتابة في نافذة منبثقة (إضافة باركود، تعديل مادة، إرجاع…) أو في قسم غير نقطة البيع، يُكتب الرمز في ذلك الحقل ويُضغط Enter
+      // مثل قارئ الباركود السلكي: إن كان المؤشر داخل حقل في نافذة منبثقة (إضافة باركود، تعديل مادة، إرجاع…) يُكتب الرمز فيه ويُضغط Enter؛ خارج النوافذ يذهب إلى نقطة البيع/القائمة كالمعتاد مهما كان مكان المؤشر
       const ae = document.activeElement as HTMLElement | null;
       const editable = !!ae && ((ae instanceof HTMLInputElement && !ae.readOnly && !ae.disabled && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(ae.type)) || (ae instanceof HTMLTextAreaElement && !ae.readOnly && !ae.disabled));
       const inModal = !!ae?.closest?.('.fixed.inset-0') || isOverlayOpen();
-      if (editable && (inModal || !isPosMountedHere())) {
+      if (editable && inModal) {
         typeIntoField(ae as HTMLInputElement | HTMLTextAreaElement, code);
         notify(`وصل الباركود #${code}`);
         return;
