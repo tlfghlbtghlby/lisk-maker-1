@@ -107,7 +107,7 @@ video{width:100%;border-radius:10px;background:#000;max-height:320px;display:non
 </style></head><body>
 <h1>📲 إرسال الباركود إلى الكمبيوتر</h1>
 <div class="card" id="pinbox"><label>رمز PIN المعروض في إعدادات البرنامج</label><input id="pin" inputmode="numeric" maxlength="6" placeholder="••••••"><button id="savepin">حفظ</button></div>
-<div class="card"><video id="v" playsinline muted></video><input type="range" id="zr" style="display:none;width:100%;margin-top:8px;padding:0;border:0"><button class="alt" id="tb" style="display:none">🔦 إضاءة</button>
+<div class="card"><video id="v" playsinline muted></video><input type="range" id="zr" style="display:none;width:100%;margin-top:8px;padding:0;border:0"><button class="alt" id="tb" style="display:none">🔦 إضاءة</button><button class="alt" id="fl" style="display:none">🔓 تثبيت التركيز</button>
 <input id="code" inputmode="text" placeholder="امسح أو اكتب الباركود ثم Enter" autofocus>
 <button id="send">إرسال</button><button class="alt" id="cam">فتح الكاميرا</button><div id="st"></div></div>
 <div class="card"><ul id="log"></ul></div>
@@ -144,10 +144,19 @@ $('cam').onclick=async function(){
  if(cp.zoom){var z=$('zr');z.min=cp.zoom.min;z.max=cp.zoom.max;z.step=cp.zoom.step||0.1;z.value=Math.min(cp.zoom.max,Math.max(cp.zoom.min,1.5));z.style.display='block';
   tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){});z.oninput=function(){tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){})}}
  // اضغط على الصورة لإعادة التركيز فوراً
- v.onclick=function(){if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(function(){setTimeout(function(){if(cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){})},900)}).catch(function(){})};
+ /* تثبيت التركيز: بعد أول قراءة ناجحة (أو بالضغط على الصورة/الزر) يثبَّت التركيز على المسافة الحالية فلا يتحرك مع مرور المواد؛ زر 🔒 يعيده تلقائياً */
+ var locked=false,fl=$('fl');fl.style.display='block';
+ function lockFocus(){var st=(tr.getSettings&&tr.getSettings())||{};
+  if(cp.focusMode&&cp.focusMode.indexOf('manual')>=0&&cp.focusDistance&&st.focusDistance!=null)tr.applyConstraints({advanced:[{focusMode:'manual',focusDistance:st.focusDistance}]}).catch(function(){});
+  else if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).catch(function(){});
+  locked=true;fl.textContent='🔒 التركيز مثبّت (اضغط للإلغاء)'}
+ function unlockFocus(){if(cp.focusMode&&cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});locked=false;fl.textContent='🔓 تثبيت التركيز'}
+ unlockFocus();fl.onclick=function(){locked?unlockFocus():lockFocus()};
+ window.__lockOnRead=function(){if(!locked)lockFocus()};
+ v.onclick=function(){if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(function(){setTimeout(lockFocus,1100)}).catch(function(){})};
  if(cp.torch){var tb=$('tb');tb.style.display='block';var on=false;tb.onclick=function(){on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(function(){});tb.textContent=on?'🔦 إطفاء الإضاءة':'🔦 إضاءة'}}
  var d=new BarcodeDetector();var armed='',seenAt=0;/* مثل قارئ الباركود: يقرأ الرمز مرة واحدة ولا يعيده مهما بقي أمام الكاميرا؛ يُعاد فقط بعد إبعاده عنها (غياب نحو ثانية) */
- (function loop(){d.detect(v).then(function(r){var now=Date.now();if(r[0]){var c=(r[0].rawValue||'').trim();if(c){seenAt=now;if(c!==armed){armed=c;send(c)}}}else if(armed&&now-seenAt>900){armed=''}}).catch(function(){});setTimeout(loop,120)})()}
+ (function loop(){d.detect(v).then(function(r){var now=Date.now();if(r[0]){var c=(r[0].rawValue||'').trim();if(c){seenAt=now;if(c!==armed){armed=c;send(c);if(window.__lockOnRead)window.__lockOnRead()}}}else if(armed&&now-seenAt>900){armed=''}}).catch(function(){});setTimeout(loop,120)})()}
  catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
 </script></body></html>`;
 
