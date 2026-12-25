@@ -2986,7 +2986,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                         <div className="flex-1 min-w-0 text-[13px] sm:text-sm font-black text-slate-900 truncate" title={prod.name}>{prod.name}{renderOfferChip(prod)}</div>
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); onEditProduct(prod); }}
+                          onClick={(e) => { e.stopPropagation(); onEditProduct?.(prod); }}
                           className="shrink-0 w-7 h-7 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-700 flex items-center justify-center cursor-pointer"
                           title="تعديل المادة"
                         >

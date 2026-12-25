@@ -1,20 +1,3 @@
-  const changeUnit = (l: Line, unit: Line['unit']) => {
-    const old = multOf(l);
-    const nm = multFor(l, unit);
-    const c = parseFloat(l.cost);
-    patch(l.key, { unit, ...(c > 0 ? { cost: String(Math.round((c / old) * nm * 1000) / 1000) } : {}) });
-  };
-  // تغيير السعة أثناء اختيار «كرتون»: يبقى سعر القطعة ثابتاً ويُعاد حساب سعر الكرتون
-  const changeCap = (l: Line, v: string) => {
-    const p = l.productId ? (products as Product[]).find((x) => x.id === l.productId) : undefined;
-    if (l.unit !== 'carton' || !p) return patch(l.key, { cap: v });
-    const oldM = multOf(l);
-    const nl = { ...l, cap: v };
-    const nm = multOf(nl);
-    const c = parseFloat(l.cost);
-    patch(l.key, { cap: v, ...(c > 0 ? { cost: String(Math.round((c / oldM) * nm * 1000) / 1000) } : {}) });
-  };
-
 import React, { useEffect, useMemo, useState } from 'react';
 import { dozenName } from '../utils/packLabel';
 import { X, Plus, Trash2, Search } from 'lucide-react';
@@ -230,11 +213,20 @@ export function ReceiveGoodsModal({ supplier, suppliers, onClose, onSave }: {
   };
   const patch = (key: string, u: Partial<Line>) => setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...u } : l)));
   const changeUnit = (l: Line, unit: Line['unit']) => {
-    const p = l.productId ? (products as Product[]).find((x) => x.id === l.productId) : undefined;
     const old = multOf(l);
-    const nm = unit === 'carton' ? Math.max(1, p?.piecesPerCarton || 1) : unit === 'dozen' ? Math.max(1, p?.piecesPerDozen || 1) : 1;
+    const nm = multFor(l, unit);
     const c = parseFloat(l.cost);
     patch(l.key, { unit, ...(c > 0 ? { cost: String(Math.round((c / old) * nm * 1000) / 1000) } : {}) });
+  };
+  // تغيير السعة أثناء اختيار «كرتون»: يبقى سعر القطعة ثابتاً ويُعاد حساب سعر الكرتون
+  const changeCap = (l: Line, v: string) => {
+    const p = l.productId ? (products as Product[]).find((x) => x.id === l.productId) : undefined;
+    if (l.unit !== 'carton' || !p) return patch(l.key, { cap: v });
+    const oldM = multOf(l);
+    const nl = { ...l, cap: v };
+    const nm = multOf(nl);
+    const c = parseFloat(l.cost);
+    patch(l.key, { cap: v, ...(c > 0 ? { cost: String(Math.round((c / oldM) * nm * 1000) / 1000) } : {}) });
   };
 
   const submit = (e: React.FormEvent) => {

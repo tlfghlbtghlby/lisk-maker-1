@@ -10,6 +10,10 @@ const SECTION_LABELS: Record<SyncSection, string> = {
   reps: 'المندوبون',
   shifts: 'الشفتات',
   payments: 'الدفعات',
+  debts: 'الديون',
+  expenses: 'المصروفات',
+  incomes: 'الإيرادات',
+  supplierTxns: 'حركات الموردين',
 };
 
 interface TrashPanelProps {
