@@ -7,7 +7,6 @@ import { buildStatement } from '../utils/customerStatement';
 import PromoFooter from './PromoFooter';
 
 import { DateTimeField } from './DateTimeField';
-import { fmtDT } from '../utils/dateTime';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDT = (v: string) => { const d = new Date(v); if (isNaN(d.getTime())) return ''; const p = (n: number) => String(n).padStart(2, '0'); const h = d.getHours() % 12 || 12; return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(h)}:${p(d.getMinutes())} ${d.getHours() < 12 ? 'ص' : 'م'}`; };
 const dayLabel = (s: string) => fmtDT(s);
