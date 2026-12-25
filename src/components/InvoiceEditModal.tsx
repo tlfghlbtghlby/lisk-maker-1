@@ -5,6 +5,7 @@ import { Invoice, InvoiceItem, Product, SaleType } from '../types';
 import { getPiecePrice } from '../utils/pricing';
 import { capOfItem, splitQty, joinQty } from '../utils/cartonQty';
 import { SearchSelect } from './SearchSelect';
+import { rowOffers } from '../utils/invoiceOffers';
 
 interface Row {
   key: string;
@@ -12,6 +13,8 @@ interface Row {
   qty: string;
   price: string;
   disc: string;
+  /** جزء الخصم الذي يأتي من العروض (لإعادة حسابه عند تغيير الكمية دون المساس بالخصم اليدوي) */
+  offer?: number;
 }
 
 const num = (s: string) => {
@@ -29,8 +32,18 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
   const reps = settings.salesReps || [];
 
   // المواد المرجعة سابقاً تُدمج: نعرض الصافي فقط (الكمية − المرجَع)
-  const [rows, setRows] = useState<Row[]>(() =>
-    invoice.items
+  const offerDate = useMemo(() => { const d = new Date(invoice.date); return isNaN(d.getTime()) ? new Date() : d; }, [invoice.date]);
+  // يعيد حساب خصم العروض بعد أي تغيير في الكمية/السعر/الحذف/الإضافة، ويُبقي الخصم اليدوي كما هو
+  const reoffer = (list: Row[]): Row[] => {
+    const o = rowOffers(list, settings.promotions, products, settings, offerDate);
+    return list.map(r => {
+      if (r.item.isGift) return r;
+      const now = o.get(r.key) || 0;
+      return { ...r, disc: String(Math.max(0, num(r.disc) - (r.offer || 0) + now)), offer: now };
+    });
+  };
+  const [rows, setRows] = useState<Row[]>(() => {
+    const base: Row[] = invoice.items
       .map(it => ({ it, net: Math.max(0, (Number(it.quantity) || 0) - (it.returnedQuantity || 0)) }))
       .filter(x => x.net > 0)
       .map((x, i) => ({
@@ -40,8 +53,11 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
         price: String(x.it.unitPrice),
         // الخصم يُقسَّم بنسبة الكمية الصافية
         disc: String(Math.round(((x.it.discount || 0) * x.net) / Math.max(1, x.it.quantity))),
-      }))
-  );
+      }));
+    // الخصم الأصلي من العروض = الأقل بين ما تحسبه العروض الآن وما كان مخصوماً فعلاً
+    const o = rowOffers(base, settings.promotions, products, settings, new Date(invoice.date));
+    return base.map(r => ({ ...r, offer: r.item.isGift ? 0 : Math.min(o.get(r.key) || 0, num(r.disc)) }));
+  });
   const [type, setType] = useState<SaleType>(invoice.type);
   const [customerId, setCustomerId] = useState(invoice.customerId || '');
   const [customerName, setCustomerName] = useState(invoice.customerName || '');
@@ -70,7 +86,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
   const addProduct = (p: Product) => {
     const weighted = Boolean(p.isWeighted || p.unit === 'كغم' || p.unit === 'كيلو');
     const price = getPiecePrice(p, 'retail');
-    setRows(prev => [
+    setRows(prev => reoffer([
       ...prev,
       {
         key: `n${Date.now()}`,
@@ -92,13 +108,17 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
         qty: '1',
         price: String(price),
         disc: '0',
+        offer: 0,
       },
-    ]);
+    ]));
     setSearch('');
   };
 
   const patch = (key: string, field: 'qty' | 'price' | 'disc', v: string) =>
-    setRows(prev => prev.map(r => (r.key === key ? { ...r, [field]: v } : r)));
+    setRows(prev => {
+      const next = prev.map(r => (r.key === key ? { ...r, [field]: v } : r));
+      return field === 'disc' ? next : reoffer(next);
+    });
 
   const pickCustomer = (id: string) => {
     setCustomerId(id);
@@ -244,7 +264,7 @@ const Editor: React.FC<{ invoice: Invoice; onClose: () => void }> = ({ invoice, 
                         <td className="p-1"><input type="number" min="0" step="any" value={r.disc} onChange={e => patch(r.key, 'disc', e.target.value)} className={cell} /></td>
                         <td className="p-1 text-center font-mono font-black text-slate-900">{formatMoney(line)}</td>
                         <td className="p-1 text-center">
-                          <button type="button" onClick={() => setRows(prev => prev.filter(x => x.key !== r.key))} className="p-1 rounded text-rose-600 hover:bg-rose-50 cursor-pointer" title="حذف السطر"><Trash2 className="w-4 h-4" /></button>
+                          <button type="button" onClick={() => setRows(prev => reoffer(prev.filter(x => x.key !== r.key)))} className="p-1 rounded text-rose-600 hover:bg-rose-50 cursor-pointer" title="حذف السطر"><Trash2 className="w-4 h-4" /></button>
                         </td>
                       </tr>
                     );
