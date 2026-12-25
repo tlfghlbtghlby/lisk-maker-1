@@ -1551,7 +1551,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
       const target = e.target as HTMLElement;
       const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       const inSearchBox = !!target && target === searchInputRef.current;
-      const now = Date.now();
+      const now = Date.now() - Math.max(0, performance.now() - e.timeStamp); // وقت الضغطة الفعلي لا وقت معالجتها: عند ازدحام المعالج لا تتشوه الفواصل فتتقطع قراءة الباركود
 
       // 1. اختصار Ctrl + Enter (أو Cmd + Enter): حفظ القائمة فقط دون طباعة
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
