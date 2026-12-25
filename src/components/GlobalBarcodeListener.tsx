@@ -51,7 +51,7 @@ export const GlobalBarcodeListener: React.FC = () => {
 
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
-      const now = Date.now();
+      const now = Date.now() - Math.max(0, performance.now() - e.timeStamp); // وقت الضغطة الفعلي لا وقت معالجتها: عند ازدحام المعالج لا تتشوه الفواصل فتتقطع قراءة الباركود
 
       if (e.key === 'Enter') {
         const len = buffer.length;
