@@ -349,13 +349,17 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
     ? activeDraft.showRepOnInvoice
     : (settings.defaultShowRepOnInvoice ?? true);
 
+  // آخر قائمة فعلية: قراءتان سريعتان قبل إعادة الرسم كانتا تبدآن من نفس النسخة القديمة فتضيع إحداهما
+  const cartLatestRef = useRef<InvoiceItem[]>(activeDraft.cartItems || []);
+  const cartSeenRef = useRef(activeDraft.cartItems);
+  if (activeDraft.cartItems !== cartSeenRef.current) {
+    cartSeenRef.current = activeDraft.cartItems;
+    cartLatestRef.current = activeDraft.cartItems || [];
+  }
   const setCartItems = (action: InvoiceItem[] | ((prev: InvoiceItem[]) => InvoiceItem[])) => {
-    let next: InvoiceItem[];
-    if (typeof action === 'function') {
-      next = action(activeDraft.cartItems || []);
-    } else {
-      next = action;
-    }
+    const next: InvoiceItem[] = typeof action === 'function' ? action(cartLatestRef.current) : action;
+    cartLatestRef.current = next;
+    cartItemsRef.current = next; // مستمع لوحة المفاتيح يقرأ الكمية الحقيقية فوراً
     updateActiveDraft({ cartItems: next });
   };
 
