@@ -139,24 +139,27 @@ $('code').addEventListener('keydown',function(e){if(e.key==='Enter'){send($('cod
 $('cam').onclick=async function(){
  if(!('BarcodeDetector' in window)||!navigator.mediaDevices){say('no','الكاميرا غير متاحة في هذا المتصفح عبر http. استخدم تطبيق الأندرويد أو ماسحاً يدوياً/لوحة المفاتيح');return}
  try{var s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},advanced:[{focusMode:'continuous'}]}});var v=$('v');v.srcObject=s;v.style.display='block';await v.play();
- var tr=s.getVideoTracks()[0],cp=(tr.getCapabilities&&tr.getCapabilities())||{};
+ var tr=s.getVideoTracks()[0],cp=(tr.getCapabilities&&tr.getCapabilities())||{};var curFocus={focusMode:'continuous'};function ap(o){var adv=[o||{}];if(curFocus)adv[0]=Object.assign({},curFocus,o||{});return tr.applyConstraints({advanced:adv}).catch(function(){})}
  // تركيز تلقائي مستمر على أقرب شيء، فلا «يغوش» ثم يلتقط
  if(cp.focusMode&&cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});
  // تقريب (زووم) للابتعاد قليلاً عن الباركود مع بقائه واضحاً
  if(cp.zoom){var z=$('zr');z.min=cp.zoom.min;z.max=cp.zoom.max;z.step=cp.zoom.step||0.1;z.value=Math.min(cp.zoom.max,Math.max(cp.zoom.min,1.5));z.style.display='block';
-  tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){});z.oninput=function(){tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){})}}
+  ap({zoom:+z.value});z.oninput=function(){ap({zoom:+z.value})}}
  // اضغط على الصورة لإعادة التركيز فوراً
  /* تثبيت التركيز: بعد أول قراءة ناجحة (أو بالضغط على الصورة/الزر) يثبَّت التركيز على المسافة الحالية فلا يتحرك مع مرور المواد؛ زر 🔒 يعيده تلقائياً */
  var locked=false,fl=$('fl');fl.style.display='block';
+ var fm=cp.focusMode||[],canManual=fm.indexOf('manual')>=0&&cp.focusDistance,canSingle=fm.indexOf('single-shot')>=0;
+ if(!canManual&&!canSingle){fl.style.display='none'}
  function lockFocus(){var st=(tr.getSettings&&tr.getSettings())||{};
-  if(cp.focusMode&&cp.focusMode.indexOf('manual')>=0&&cp.focusDistance&&st.focusDistance!=null)tr.applyConstraints({advanced:[{focusMode:'manual',focusDistance:st.focusDistance}]}).catch(function(){});
-  else if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).catch(function(){});
+  if(canManual){var fd=st.focusDistance;if(fd==null||!isFinite(fd))fd=Math.min(cp.focusDistance.max,Math.max(cp.focusDistance.min,0.15));curFocus={focusMode:'manual',focusDistance:fd};ap({})}
+  else if(canSingle){curFocus={focusMode:'single-shot'};ap({})}
+  else return;
   locked=true;fl.textContent='🔒 التركيز مثبّت (اضغط للإلغاء)'}
- function unlockFocus(){if(cp.focusMode&&cp.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});locked=false;fl.textContent='🔓 تثبيت التركيز'}
+ function unlockFocus(){curFocus=(fm.indexOf('continuous')>=0)?{focusMode:'continuous'}:null;if(curFocus)ap({});locked=false;fl.textContent='🔓 تثبيت التركيز'}
  unlockFocus();fl.onclick=function(){locked?unlockFocus():lockFocus()};
  window.__lockOnRead=function(){if(!locked)lockFocus()};
- v.onclick=function(){if(cp.focusMode&&cp.focusMode.indexOf('single-shot')>=0)tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(function(){setTimeout(lockFocus,1100)}).catch(function(){})};
- if(cp.torch){var tb=$('tb');tb.style.display='block';var on=false;tb.onclick=function(){on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(function(){});tb.textContent=on?'🔦 إطفاء الإضاءة':'🔦 إضاءة'}}
+ v.onclick=function(){if(canSingle){curFocus={focusMode:'single-shot'};ap({}).then(function(){setTimeout(lockFocus,1100)})}};
+ if(cp.torch){var tb=$('tb');tb.style.display='block';var on=false;tb.onclick=function(){on=!on;ap({torch:on});tb.textContent=on?'🔦 إطفاء الإضاءة':'🔦 إضاءة'}}
  var d=new BarcodeDetector();var armed='',seenAt=0;/* مثل قارئ الباركود: يقرأ الرمز مرة واحدة ولا يعيده مهما بقي أمام الكاميرا؛ يُعاد فقط بعد إبعاده عنها (غياب نحو ثانية) */
  (function loop(){d.detect(v).then(function(r){var now=Date.now();if(r[0]){var c=(r[0].rawValue||'').trim();if(c){seenAt=now;if(c!==armed){armed=c;send(c);if(window.__lockOnRead)window.__lockOnRead()}}}else if(armed&&now-seenAt>900){armed=''}}).catch(function(){});setTimeout(loop,120)})()}
  catch(e){say('er','تعذّر فتح الكاميرا (يتطلب اتصالاً آمناً). استخدم تطبيق الأندرويد')}};
