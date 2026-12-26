@@ -79,6 +79,15 @@ export function installModalKeyGuard() {
     }
   }, true);
 
+  // الزر الذي ضُغط بالفأرة يبقى مركّزاً، فأي Enter/مسافة بعدها (من ماسح الباركود أو حفظ قائمة) يضغطه من جديد
+  // فتنفتح نوافذ وحدها. نُزيل التركيز عنه بعد الضغطة؛ الضغط بلوحة المفاتيح (detail=0) لا يتأثر.
+  window.addEventListener('click', (e: MouseEvent) => {
+    if (e.detail === 0) return;
+    const b = (e.target as Element | null)?.closest?.('button, [role="button"]') as HTMLElement | null;
+    if (!b) return;
+    setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
+  }, true);
+
   // التمرير (عجلة الماوس / الماوس باد / اللمس): فقط للنافذة الظاهرة، ولا يتسرّب إلى ما خلفها
   window.addEventListener('wheel', (e: WheelEvent) => {
     if (e.ctrlKey) return; // تكبير/تصغير

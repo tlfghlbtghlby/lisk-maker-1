@@ -118,6 +118,8 @@ export const SyncStatusChip: React.FC = () => {
       <button
         type="button"
         data-testid="sync-chip"
+        tabIndex={-1}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen(true)}
         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
           !online ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-sky-500/15 text-sky-300 border-sky-500/40'
