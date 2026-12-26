@@ -120,7 +120,8 @@ export const SyncStatusChip: React.FC = () => {
         data-testid="sync-chip"
         tabIndex={-1}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen(true)}
+        onClick={(e) => { if (e.isTrusted && e.detail > 0) setOpen(true); }} /* ضغطة فأرة/لمس حقيقية فقط: لا Enter ولا مسافة ولا ضغطة برمجية */
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); }}
         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
           !online ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-sky-500/15 text-sky-300 border-sky-500/40'
         }`}
