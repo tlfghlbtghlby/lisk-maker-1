@@ -20,14 +20,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-private class ScanRow(val name: String, qty: String, val unit: String, val price: Double, val barcode: String, val conf: Double) {
+private class ScanRow(name: String, qty: String, val unit: String, val price: Double, barcode: String, val conf: Double) {
+    var name by mutableStateOf(name)
+    var barcode by mutableStateOf(barcode)
     var qty by mutableStateOf(qty)
     var on by mutableStateOf(true)
+    /** مادة موجودة في مخزنك اخترتَ أنها هي نفسها (باسم مختلف) */
+    var link by mutableStateOf<Prod?>(null)
+    var linking by mutableStateOf(false)
 }
 
 private val UNIT_AR = mapOf("piece" to "قطعة", "dozen" to "درزن", "carton" to "كرتون", "kg" to "كغم", "other" to "")
@@ -96,13 +103,13 @@ fun AiScanScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChan
                 for (r in rows.filter { it.on }) {
                     val q = r.qty.replace(",", "").toDoubleOrNull() ?: 0.0
                     if (!(q > 0)) continue
-                    val m = ListCopy.match(prods, r.barcode, r.name)
+                    val m = r.link ?: ListCopy.match(prods, r.barcode, r.name)
                     val f = when (r.unit) {
                         "carton" -> (m?.perCarton ?: 0.0).let { if (it > 0) it else 1.0 }
                         "dozen" -> (m?.perDozen ?: 0.0).let { if (it > 0) it else 12.0 }
                         else -> 1.0
                     }
-                    lines.put(JSONObject().put("code", r.barcode).put("name", r.name).put("qty", q * f).put("unit", "قطعة").put("costPrice", if (r.price > 0) r.price / f else 0.0))
+                    lines.put(JSONObject().put("code", m?.code ?: r.barcode).put("name", m?.name ?: r.name).put("qty", q * f).put("unit", "قطعة").put("costPrice", if (r.price > 0) r.price / f else 0.0))
                 }
                 if (lines.length() == 0) throw CloudException("لا توجد مواد محددة بكميات صحيحة.")
                 val n = BranchInbox.addStock(session, prods, lines, 1)
@@ -128,15 +135,26 @@ fun AiScanScreen(session: Session, sm: StoreSummary?, onBack: () -> Unit, onChan
         if (supplier.isNotEmpty() && rows.isNotEmpty()) Text("المورد: $supplier", fontSize = 12.sp, color = cs.onSurfaceVariant)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             rows.forEach { r ->
-                val found = ListCopy.match(prods, r.barcode, r.name)
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surface).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(r.on, { r.on = it })
-                    Column(Modifier.weight(1f)) {
-                        Text(r.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface, maxLines = 2)
-                        Text((if (found != null) "موجودة في مخزنك" else "مادة جديدة") + (if (r.conf < 0.6) " · قراءة غير مؤكدة" else "") + (if (r.price > 0) " · سعر " + r.price.toLong() else ""), fontSize = 10.sp, color = if (r.conf < 0.6) cs.error else cs.onSurfaceVariant)
+                val found = r.link ?: ListCopy.match(prods, r.barcode, r.name)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surface).padding(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(r.on, { r.on = it })
+                        OutlinedTextField(r.name, { r.name = it }, singleLine = false, maxLines = 2, label = { Text("اسم المادة") }, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(6.dp))
+                        OutlinedTextField(r.qty, { r.qty = it }, singleLine = true, modifier = Modifier.width(72.dp))
+                        Text(UNIT_AR[r.unit] ?: "", fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
                     }
-                    OutlinedTextField(r.qty, { r.qty = it }, singleLine = true, modifier = Modifier.width(72.dp))
-                    Text(UNIT_AR[r.unit] ?: "", fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                    Text((if (r.link != null) "مرتبطة بمادتك: " + r.link!!.name else if (found != null) "موجودة في مخزنك" else "مادة جديدة") + (if (r.conf < 0.6) " · قراءة غير مؤكدة" else "") + (if (r.price > 0) " · سعر " + r.price.toLong() else ""), fontSize = 10.sp, color = if (r.conf < 0.6) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (r.link != null) TextButton(onClick = { r.link = null }) { Text("إلغاء الربط", fontSize = 12.sp) }
+                        else TextButton(onClick = { r.linking = !r.linking }) { Text("🔗 هذه مادة موجودة باسم آخر", fontSize = 12.sp) }
+                        if (found == null) TextButton(onClick = {
+                            try { GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { b: Barcode -> b.rawValue?.let { v -> r.barcode = v } } } catch (e: Throwable) { msg = "تعذر فتح ماسح الباركود." }
+                        }) { Text(if (r.barcode.isBlank()) "📷 إضافة باركود" else "📷 باركود: " + r.barcode, fontSize = 12.sp) }
+                    }
+                    if (r.linking && r.link == null) {
+                        SearchPicker("اختر مادتك الموجودة", "", prods.map { it.name }.distinct(), { n -> prods.firstOrNull { it.name == n }?.let { r.link = it; r.linking = false } })
+                    }
                 }
             }
         }
