@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Copy, Check, Link2, Unlink, Send, Wallet } from 'lucide-react';
+import { X, Copy, Check, Link2, Unlink, Send, Wallet, RefreshCw } from 'lucide-react';
+import { rotateTelegramCode } from '../utils/telegramRotate';
 import { useApp } from '../context/AppContext';
 import { SalesRep } from '../types';
 import {
@@ -103,6 +104,17 @@ export const RepTelegramModal: React.FC<{ rep: SalesRep; onClose: () => void }> 
     });
   };
 
+  const rotate = () => {
+    if (!window.confirm('تغيير الرمز يُلغي الرمز القديم نهائياً ويفك ربط تليجرام الحالي لهذا المندوب، ثم يُصدر رمزاً جديداً يرسله المندوب للبوت من جديد. متابعة؟')) return;
+    return run(async () => {
+      const r = await rotateTelegramCode({ storeUid, secret: tg.secret, kind: 'rep', prefix: 'RP', storeName, repId: live.id, repName: live.name });
+      await updateSalesRep(live.id, { telegramCode: r.code, telegramLinked: false });
+      setMsg(r.registerError
+        ? { ok: false, text: describeTelegramError(r.registerError) }
+        : { ok: true, text: 'تم تغيير الرمز. الرمز القديم لم يعد يعمل وفُكّ الربط السابق.' });
+    });
+  };
+
   const sendStatement = () => run(async () => {
     const e = computeRepEarnings(live, invoices, settings.repCommissionDefaultType);
     const r = await tgNotify({ storeUid, secret: tg.secret, repId: live.id, repText: formatRepStatement(live, e, ctx) });
@@ -138,6 +150,9 @@ export const RepTelegramModal: React.FC<{ rep: SalesRep; onClose: () => void }> 
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || !live.telegramCode} onClick={check} className="px-4 py-2 text-xs font-bold rounded-xl bg-sky-600 hover:bg-sky-500 text-white flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
             <Link2 className="w-4 h-4" /> تحقق من الربط
+          </button>
+          <button type="button" disabled={busy || !live.telegramCode} onClick={rotate} className="px-3 py-2 text-xs font-bold rounded-xl border border-amber-300 text-amber-800 bg-amber-50 flex items-center gap-1 cursor-pointer disabled:opacity-50" title="يُلغي الرمز القديم نهائياً ويفك الربط الحالي ويُصدر رمزاً جديداً">
+            <RefreshCw className="w-4 h-4" /> تغيير الرمز
           </button>
           {live.telegramLinked && (
             <>
