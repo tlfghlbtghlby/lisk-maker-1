@@ -20,7 +20,7 @@ interface Props {
 }
 
 export const CustomerTelegramModal: React.FC<Props> = ({ customer, onClose }) => {
-  const { settings, updateSettings, updateCustomer, customers, currentUser } = useApp();
+  const { settings, updateSettings, updateCustomer, customers, currentUser, isSyncing } = useApp();
   const live = customers.find(c => c.id === customer.id) || customer;
   const tg = { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}) };
   const storeUid = currentUser?.uid || '';
@@ -34,6 +34,8 @@ export const CustomerTelegramModal: React.FC<Props> = ({ customer, onClose }) =>
 
   // تأكد من وجود سرّ المتجر، ثم أنشئ رمز الزبون (فريد لكل متجر) وسجّله
   useEffect(() => {
+    // لا يُولَّد سرّ جديد أثناء المزامنة: قد تكون الإعدادات القديمة (وفيها السرّ المسجّل) لم تصل بعد
+    if (!tg.secret && isSyncing) return;
     if (started.current) return;
     started.current = true;
     (async () => {
@@ -72,7 +74,7 @@ export const CustomerTelegramModal: React.FC<Props> = ({ customer, onClose }) =>
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isSyncing]);
 
   const check = async () => {
     setBusy(true);

@@ -253,7 +253,13 @@ Deno.serve(async req => {
       const { error } = await sb.from('tg_stores').insert({ store_uid: storeUid, secret_hash: hash, store_name: body.storeName || null });
       if (error) return json({ error: 'store_insert_failed' }, 500);
     } else if (!sameHash(String(existing.secret_hash), hash)) {
-      return json({ error: 'forbidden' }, 403);
+      // السرّ المحلي لا يطابق المسجّل (مثلاً أُنشئ سرّ جديد بعد فقدان الإعدادات): لا يُبدَّل إلا لمن يثبت أنه صاحب المتجر
+      // ببصمة كلمة المرور، وهو نفس الإثبات المطلوب عند أول ربط. غير ذلك يبقى الرفض.
+      if (!(await ownsStore(storeUid, String(body.passwordHash || '')))) return json({ error: 'forbidden' }, 403);
+      const upd: Record<string, unknown> = { secret_hash: hash };
+      if (body.storeName) upd.store_name = body.storeName;
+      const { error: updErr } = await sb.from('tg_stores').update(upd).eq('store_uid', storeUid);
+      if (updErr) return json({ error: 'store_update_failed' }, 500);
     } else if (body.storeName) {
       await sb.from('tg_stores').update({ store_name: body.storeName }).eq('store_uid', storeUid);
     }
