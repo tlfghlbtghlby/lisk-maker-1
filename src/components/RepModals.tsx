@@ -31,7 +31,7 @@ const card = 'bg-white dark:bg-[#0b1728] border border-slate-300 dark:border-sla
 
 /* ================= ربط المندوب بالتليجرام + إرسال إشعار ================= */
 export const RepTelegramModal: React.FC<{ rep: SalesRep; onClose: () => void }> = ({ rep, onClose }) => {
-  const { settings, updateSettings, updateSalesRep, invoices } = useApp();
+  const { settings, updateSettings, updateSalesRep, invoices, isSyncing } = useApp();
   const { tg, storeUid, storeName, ctx } = useTgCtx();
   const live = (settings.salesReps || []).find(r => r.id === rep.id) || rep;
   const [busy, setBusy] = useState(false);
@@ -41,6 +41,8 @@ export const RepTelegramModal: React.FC<{ rep: SalesRep; onClose: () => void }> 
   const started = useRef(false);
 
   useEffect(() => {
+    // لا يُولَّد سرّ جديد أثناء المزامنة: قد تكون الإعدادات القديمة (وفيها السرّ المسجّل) لم تصل بعد
+    if (!tg.secret && isSyncing) return;
     if (started.current) return;
     started.current = true;
     (async () => {
@@ -73,7 +75,7 @@ export const RepTelegramModal: React.FC<{ rep: SalesRep; onClose: () => void }> 
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isSyncing]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

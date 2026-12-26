@@ -18,7 +18,7 @@ import {
 } from '../utils/telegram';
 
 export const TelegramSettingsCard: React.FC = () => {
-  const { settings, updateSettings, currentUser, sendDebtRemindersToAll, customers } = useApp();
+  const { settings, updateSettings, currentUser, sendDebtRemindersToAll, customers, isSyncing } = useApp();
   const tg: TelegramSettings = { ...DEFAULT_TELEGRAM_SETTINGS, ...(settings.telegram || {}) };
   const storeUid = currentUser?.uid || '';
   const storeName = currentUser?.storeName || currentUser?.displayName || '';
@@ -47,6 +47,8 @@ export const TelegramSettingsCard: React.FC = () => {
 
   // إنشاء رمز المتجر وسرّه تلقائياً أول مرة
   useEffect(() => {
+    // لا يُولَّد سرّ جديد أثناء المزامنة (قد يصل السرّ المسجّل من الإعدادات القديمة)
+    if (!tg.secret && isSyncing) return;
     if (!tg.code || !tg.secret) {
       save({
         code: tg.code || generateTelegramCode('ST'),
@@ -54,7 +56,7 @@ export const TelegramSettingsCard: React.FC = () => {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isSyncing]);
 
   // تسجيل الرمز في الدالة (مرة لكل رمز)
   useEffect(() => {
