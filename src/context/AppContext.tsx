@@ -61,6 +61,16 @@ import { setModernMode } from '../utils/modernMode';
 import { setUiMode } from '../utils/uiMode';
 import { autoPublishStaffEmployees } from '../utils/staffCloud';
 
+// رمز المشرف: 1122 كان رمزاً افتراضياً معروفاً فلا يُقبل أبداً، والفارغ لا يُقبل. من لم يضع رمزاً يدخل بكلمة مرور الحساب أو يضع رمزاً من الإعدادات.
+export const WEAK_SUPERVISOR_PIN = '1122';
+export const pinUsable = (p?: string | null): boolean => { const t = String(p ?? '').trim(); return t.length > 0 && t !== WEAK_SUPERVISOR_PIN; };
+// حدّ المحاولات الخاطئة لرمز المشرف على هذا الجهاز: 5 ثم انتظار 5 دقائق
+const PIN_MAX_FAILS = 5;
+const PIN_LOCK_MS = 5 * 60 * 1000;
+const pinLockLeftMs = (): number => { try { const j = JSON.parse(localStorage.getItem('sup_pin_fails') || 'null'); return j && j.until > Date.now() ? j.until - Date.now() : 0; } catch { return 0; } };
+const pinFailed = () => { try { const j = JSON.parse(localStorage.getItem('sup_pin_fails') || 'null') || { n: 0, until: 0 }; const n = (j.until && j.until <= Date.now() ? 0 : j.n || 0) + 1; localStorage.setItem('sup_pin_fails', JSON.stringify(n >= PIN_MAX_FAILS ? { n: 0, until: Date.now() + PIN_LOCK_MS } : { n, until: 0 })); } catch {} };
+const pinOk = () => { try { localStorage.removeItem('sup_pin_fails'); } catch {} };
+
 export interface StockChangeInput {
   id: string;
   /** موجب = إضافة، سالب = إنقاص (بالقطع) */
@@ -367,13 +377,13 @@ const defaultEmptySettings: StoreSettings = {
   giftCostCounted: true,
   deviceMode: typeof window !== 'undefined' && window.innerWidth < 768 ? 'mobile' : 'desktop',
   desktopLayout: 'full',
-  supervisorPin: '1122',
+  supervisorPin: '', // لا رمز افتراضي: يختاره المالك من الإعدادات
   defaultSessionOnLaunch: 'employee',
   supervisors: [
     {
       id: 'sup_default_1',
       name: 'المشرف العام',
-      pin: '1122',
+      pin: '',
       canConfigureShifts: true,
       createdAt: '2026-01-01T00:00:00.000Z',
     }
@@ -1217,6 +1227,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (targetRole === 'supervisor') {
       const cleanPin = (passwordOrPin || '').trim();
+      const lockLeft = pinLockLeftMs();
+      if (lockLeft > 0) return { success: false, error: `محاولات خاطئة كثيرة. حاول بعد ${Math.ceil(lockLeft / 60000)} دقيقة.` };
       const isAccountPass = async () => (cleanPin ? verifyAccountPassword(currentUser, cleanPin) : false);
       const supervisorsList = settings.supervisors || [];
 
@@ -1224,7 +1236,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (targetSupId) {
         const sup = supervisorsList.find(s => s.id === targetSupId);
         if (sup) {
-          if (cleanPin && (cleanPin === sup.pin.trim() || (await isAccountPass()))) {
+          if (cleanPin && ((pinUsable(sup.pin) && cleanPin === sup.pin.trim()) || (await isAccountPass()))) {
+            pinOk();
             setSessionRole('supervisor');
             setActiveSupervisorId(sup.id);
             try {
@@ -1233,12 +1246,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } catch {}
             return { success: true };
           }
+          pinFailed();
           return { success: false, error: `الرمز السري غير صحيح للمشرف (${sup.name})` };
         }
       }
 
-      const matchedSup = supervisorsList.find(s => s.pin && s.pin.trim() === cleanPin);
+      const matchedSup = supervisorsList.find(s => pinUsable(s.pin) && s.pin.trim() === cleanPin);
       if (matchedSup) {
+        pinOk();
         setSessionRole('supervisor');
         setActiveSupervisorId(matchedSup.id);
         try {
@@ -1248,8 +1263,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: true };
       }
 
-      const validPin = (settings.supervisorPin || '1122').trim();
-      if (cleanPin && (cleanPin === validPin || (await isAccountPass()))) {
+      const validPin = (settings.supervisorPin || '').trim();
+      if (cleanPin && ((pinUsable(validPin) && cleanPin === validPin) || (await isAccountPass()))) {
+        pinOk();
         setSessionRole('supervisor');
         const fallbackId = supervisorsList[0]?.id || null;
         setActiveSupervisorId(fallbackId);
@@ -1260,6 +1276,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: true };
       }
 
+      pinFailed();
       return { success: false, error: 'الرمز السري لجلسة المشرف غير صحيح' };
     }
 
@@ -1690,9 +1707,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // قوائم الإعدادات الأخرى (العروض، الموردون، المشرفون…): اتحاد بالمعرّف مع حفظ ترتيب هذا الجهاز؛ العنصر الغائب عن نسخة جهاز لا يحذفه الرفع (الحذف بشاهد حذف فقط)
     const mergeKeep = (key: string, lc?: any[], cc?: any[], tomb0?: Record<string, string>): any[] => {
       const tomb = tomb0 || (tombs as any)[SETTINGS_MERGE[key]] || {};
-      const local: any[] = (lc ?? snap.settings?.[key] ?? []).filter((x: any) => x && !(x.id && tomb[String(x.id)]));
+      let local: any[] = (lc ?? snap.settings?.[key] ?? []).filter((x: any) => x && !(x.id && tomb[String(x.id)]));
       const seen = new Set(local.map((x: any) => String(x?.id)));
       const extra = (cc ?? cloud?.settings?.[key] ?? []).filter((x: any) => x && x.id && !tomb[String(x.id)] && !seen.has(String(x.id)));
+      if (key === 'supervisors') {
+        // المشرفون: النسخة الأحدث تفوز (رمز غيّره المالك أو بصمة حذفها لا يعودان من جهاز قديم لم يتزامن)
+        const ts = (x: any) => { const t = Date.parse(String(x?.updatedAt || '')); return Number.isFinite(t) ? t : 0; };
+        const cl = new Map<string, any>(((cc ?? cloud?.settings?.[key] ?? []) as any[]).filter((x: any) => x?.id).map((x: any) => [String(x.id), x]));
+        local = local.map((x: any) => { const c = cl.get(String(x.id)); return c && ts(c) > ts(x) ? c : x; });
+      }
       return [...local, ...extra];
     };
     const setExtra: Record<string, any[]> = { expenses: mergeById('expenses'), incomes: mergeById('incomes'), supplierTxns: mergeById('supplierTxns') };
@@ -2125,6 +2148,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const restoreTrashEntry = (entryId: string): boolean => {
+    if (!hasPermission('canDeleteInvoice')) return false; // الاستعادة تلغي حذفاً لا يملكه هذا المستخدم
     const entry: TrashEntry | undefined = stateRef.current.trash.find((e: TrashEntry) => e.id === entryId);
     if (!entry) return false;
     const now = new Date().toISOString();
@@ -2208,11 +2232,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const purgeTrashEntry = (entryId: string) => {
+    if (!hasPermission('canDeleteInvoice')) return; // الحذف النهائي لمن يملك صلاحية الحذف فقط
     persistTrash(stateRef.current.trash.filter((e: TrashEntry) => e.id !== entryId), stateRef.current.tombstones);
     saveStoreToCloud(undefined);
   };
 
   const emptyTrash = (sections?: SyncSection[]) => {
+    if (!hasPermission('canDeleteInvoice')) return;
     const keep = stateRef.current.trash.filter((e: TrashEntry) => sections && !sections.includes(e.section));
     persistTrash(keep, stateRef.current.tombstones);
     saveStoreToCloud(undefined);
@@ -3282,11 +3308,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const list = settings.supervisors || [];
     if (supervisorId) {
       const sup = list.find(x => x.id === supervisorId);
-      if (sup && sup.pin && sup.pin.trim() === clean) return true;
-    } else if (list.some(x => x.pin && x.pin.trim() === clean)) {
+      if (sup && pinUsable(sup.pin) && sup.pin.trim() === clean) return true;
+    } else if (list.some(x => pinUsable(x.pin) && x.pin.trim() === clean)) {
       return true;
     }
-    if (clean === (settings.supervisorPin || '1122').trim()) return true;
+    if (pinUsable(settings.supervisorPin) && clean === (settings.supervisorPin || '').trim()) return true;
     return verifyAccountPassword(currentUser, clean);
   };
 
@@ -3301,7 +3327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addSupervisorBiometric = (supervisorId: string, cred: { id: string; publicKey?: string; alg?: number; label?: string; createdAt: string }) => {
     const list = (settings.supervisors || []).map(x =>
-      x.id === supervisorId ? { ...x, biometrics: [...(x.biometrics || []).filter(b => b.id !== cred.id), cred] } : x
+      x.id === supervisorId ? { ...x, biometrics: [...(x.biometrics || []).filter(b => b.id !== cred.id), cred], updatedAt: new Date().toISOString() } : x
     );
     updateSettings({ supervisors: list });
   };
@@ -3583,6 +3609,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const payInvoices = (customerId: string, items: { invoiceId: string; amount: number }[], notes?: string, employee?: string): { success: boolean; error?: string; payment?: PaymentRecord } => {
+    if (!hasPermission('canReceiveDebtPayment')) return { success: false, error: 'ليست لديك صلاحية تسجيل تسديد ديون الزبائن.' };
     const cust = customers.find(c => c.id === customerId);
     if (!cust) return { success: false, error: 'الزبون غير موجود.' };
     const seen = new Set<string>();
@@ -3619,6 +3646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addManualDebt = (customerId: string, amount: number, notes?: string, employee?: string): CustomerDebtEntry | null => {
+    if (!hasPermission('canReceiveDebtPayment')) return null; // إضافة دين يدوياً تحتاج نفس صلاحية التسديد
     const amt = Math.round((Number(amount) || 0) * 1000) / 1000;
     const cust = customers.find(c => c.id === customerId);
     if (!cust || !(amt > 0)) return null;
@@ -4014,8 +4042,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cleanCode = verificationCode.trim();
     if (!cleanCode) return { success: false, error: 'يرجى كتابة رمز الحساب للتأكيد.' };
 
-    const supervisorPin = settings.supervisorPin || '1122';
-    const isMatch = cleanCode === supervisorPin || (await verifyAccountPassword(currentUser, cleanCode));
+    const supervisorPin = (settings.supervisorPin || '').trim();
+    const isMatch = (pinUsable(supervisorPin) && cleanCode === supervisorPin) || (await verifyAccountPassword(currentUser, cleanCode));
     if (!isMatch) return { success: false, error: 'رمز الحساب غير مطابق!' };
 
     setProducts([]);
@@ -4174,6 +4202,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...sup,
       id: 'sup_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
       createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
     const currentList = settings.supervisors || [];
     const updated = [...currentList, newSup];
@@ -4183,7 +4212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSupervisor = async (id: string, updates: Partial<StoreSupervisor>): Promise<void> => {
     if (sessionRole !== 'admin') return;
-    const updated = (settings.supervisors || []).map(s => s.id === id ? { ...s, ...updates } : s);
+    const updated = (settings.supervisors || []).map(s => s.id === id ? { ...s, ...updates, updatedAt: new Date().toISOString() } : s);
     updateSettings({ supervisors: updated });
   };
 

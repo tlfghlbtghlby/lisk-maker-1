@@ -580,6 +580,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const lastScanRef = useRef(0);
 
   const handleOpenPriceEdit = (prod: Product) => {
+    if (!hasPermission('canEditProductPrice')) { window.alert('لا تملك صلاحية تعديل الأسعار.'); return; }
     setProductForPriceEdit(prod);
     setEditRetailPrice(prod.retailPrice);
     setEditWholesalePrice(prod.wholesalePrice);
@@ -591,6 +592,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
 
   const handleSavePriceEdit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasPermission('canEditProductPrice')) { window.alert('لا تملك صلاحية تعديل الأسعار.'); return; }
     if (!productForPriceEdit) return;
 
     const newRetail = typeof editRetailPrice === 'number' ? editRetailPrice : productForPriceEdit.retailPrice;
@@ -636,6 +638,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   };
 
   const handleToggleEditCartItemPrice = (item: InvoiceItem) => {
+    if (!hasPermission('canEditProductPrice')) { window.alert('لا تملك صلاحية تعديل الأسعار.'); return; }
     if (editingPriceProductId === lineKeyOf(item)) {
       setEditingPriceProductId(null);
       setTempItemPrice('');
@@ -646,6 +649,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   };
 
   const handleSaveCartItemPrice = (productId: string) => {
+    if (!hasPermission('canEditProductPrice')) { window.alert('لا تملك صلاحية تعديل الأسعار.'); return; }
     const parsed = parseFloat(tempItemPrice);
     if (isNaN(parsed) || parsed < 0) {
       return;

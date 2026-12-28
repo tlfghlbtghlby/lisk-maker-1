@@ -623,7 +623,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
                           {/* Pay several invoices */}
                           <button
-                            onClick={() => setMultiPayFor(cust)}
+                            onClick={() => { if (!hasPermission('canReceiveDebtPayment')) { window.alert('ليست لديك صلاحية تسجيل تسديد ديون الزبائن.'); return; } setMultiPayFor(cust); }}
                             className="px-2.5 py-1 text-xs font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-lg border border-teal-200 flex items-center gap-1 transition"
                             title="تسديد عدة قوائم بكتابة أرقامها"
                           >
@@ -633,7 +633,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
 
                           {/* Add manual debt */}
                           <button
-                            onClick={() => { setDebtFor(cust); setDebtAmount(''); setDebtNotes(''); setDebtEmp(''); setDebtError(''); }}
+                            onClick={() => { if (!hasPermission('canReceiveDebtPayment')) { window.alert('ليست لديك صلاحية إضافة دين للزبائن.'); return; } setDebtFor(cust); setDebtAmount(''); setDebtNotes(''); setDebtEmp(''); setDebtError(''); }}
                             className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 flex items-center gap-1 transition"
                             title="إضافة دين على الزبون بمبلغ محدد (ليس من مشتريات)"
                           >

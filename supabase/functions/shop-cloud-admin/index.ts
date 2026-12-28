@@ -49,6 +49,32 @@ function safeEqual(a: string, b: string): boolean {
   return d === 0;
 }
 
+// حدّ محاولات مفتاح الإدارة: 8 خاطئة من جهاز واحد ثم قفل 30 دقيقة (يُحفظ العنوان مجزَّأً)
+const ADMIN_MAX_FAILS = 8;
+const ADMIN_LOCK_MIN = 30;
+async function adminIpKey(req: Request): Promise<string | null> {
+  const raw = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+  if (!raw) return null;
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('adm:' + raw)));
+  return 'adm:' + Array.from(h.slice(0, 10)).map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** ينهي جلسات سحابة المحل لحساب (عبر shop-revoke). فشلها لا يُفشل العملية الأصلية. */
+async function revokeShopSessions(uid: string): Promise<void> {
+  try {
+    const { data: kk } = await sb.from('tg_config').select('value').eq('key', 'revoke_key').maybeSingle();
+    if (kk?.value) await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/shop-revoke`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-key': String(kk.value) }, body: JSON.stringify({ action: 'user', uid }), signal: AbortSignal.timeout(8000) });
+  } catch (e) { console.error('revoke_failed', String(e).slice(0, 120)); }
+}
+/** يفصل تيليجرام المحل ويلغي رموزه: kinds = أنواع المحادثات (store/images للمدير، customer للزبائن، rep للمندوبين). */
+async function unlinkTelegram(uid: string, kinds: string[]): Promise<void> {
+  if (!kinds.length) return;
+  try {
+    await sb.from('tg_chats').delete().eq('store_uid', uid).in('kind', kinds);
+    await sb.from('tg_codes').delete().eq('store_uid', uid).in('kind', kinds);
+  } catch (e) { console.error('tg_unlink_failed', String(e).slice(0, 120)); }
+}
+
 const refOf = (url: string): string | null => {
   const m = /^https:\/\/([a-z0-9-]+)\.supabase\.co\/?$/i.exec(String(url || '').trim());
   return m ? m[1].toLowerCase() : null;
@@ -277,7 +303,13 @@ Deno.serve(async (req) => {
 
   const adminKey = Deno.env.get('SHOP_ADMIN_KEY') || '';
   if (!adminKey || adminKey.length < 16) return json({ error: 'not_configured' }, 503);
+  const ipk = await adminIpKey(req);
+  if (ipk) {
+    const { data: ia } = await sb.from('password_attempts').select('locked_until').eq('uid', ipk).maybeSingle();
+    if ((ia as any)?.locked_until && Date.parse((ia as any).locked_until) > Date.now()) return json({ error: 'locked' }, 429);
+  }
   if (typeof body?.key !== 'string' || !safeEqual(body.key, adminKey)) {
+    if (ipk) await sb.rpc('pw_fail', { p_uid: ipk, p_max: ADMIN_MAX_FAILS, p_lock_min: ADMIN_LOCK_MIN, p_fresh_min: ADMIN_LOCK_MIN });
     await new Promise((r) => setTimeout(r, 800)); // إبطاء التخمين
     return json({ error: 'unauthorized' }, 401);
   }
@@ -420,6 +452,14 @@ Deno.serve(async (req) => {
         next.passwordHash = await hashPassword(pw); delete next.password;
       }
       await putDoc('users', uid, next);
+      // خيارات إعادة التعيين (يرسلها تطبيق المدير، وغير المُرسَل = لا): قطع جلسات باقي الأجهزة، وفصل تيليجرام المدير/الزبائن
+      if (pw) {
+        if (body?.revokeSessions === true) await revokeShopSessions(uid);
+        const kinds: string[] = [];
+        if (body?.unlinkManagerTelegram === true) kinds.push('store', 'images');
+        if (body?.unlinkCustomerTelegram === true) kinds.push('customer');
+        await unlinkTelegram(uid, kinds);
+      }
       // نسخ علامات الميزات ومددها إلى وثيقة المتجر ليراها التطبيق
       const store = await getDoc('stores', `store_${uid}`);
       if (store) {
@@ -447,6 +487,17 @@ Deno.serve(async (req) => {
     if (action === 'client_delete') {
       const uid = String(body?.uid || '').slice(0, 120);
       if (!uid || PROTECTED_UIDS.has(uid)) return json({ error: 'protected', message: 'لا يمكن حذف حساب المدير العام.' }, 400);
+      // الحساب المحذوف يفقد كل دخول: نقطع جلسات سحابة المحل أولاً (تحتاج رمز الإدارة قبل حذفه)، ثم نفصل كل تيليجرام ونحذف سجلات الأجهزة
+      await revokeShopSessions(uid);
+      await unlinkTelegram(uid, ['store', 'images', 'customer', 'rep']);
+      await sb.from('tg_stores').delete().eq('store_uid', uid);
+      {
+        // سجلات أجهزته فقط (البادئة وحدها قد تطابق حسابًا اسمه يمتد من اسمه، فنتحقق من userId)
+        const { data: ss } = await sb.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess\\_${uid.replace(/[\\%_]/g, '\\$&')}\\_%`);
+        const ids = (ss || []).filter((r: any) => r?.data?.userId === uid).map((r: any) => r.id);
+        if (ids.length) await sb.from('documents').delete().eq('collection', 'sessions').in('id', ids);
+      }
+      await sb.from('shop_auth_creds').delete().eq('uid', uid);
       await sb.from('documents').delete().eq('collection', 'users').eq('id', uid);
       await sb.from('documents').delete().eq('collection', 'stores').eq('id', `store_${uid}`);
       await sb.from('shop_cloud_secrets').delete().eq('uid', uid);

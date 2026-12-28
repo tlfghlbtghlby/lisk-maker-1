@@ -62,14 +62,16 @@ Deno.serve(async (req) => {
   if (!isAdmin && RESERVED.has(ident)) return json({ error: 'invalid' }, 403);
 
   try {
-    const key = 'login:' + ident;
+    const ipk = await ipKey(req);
+    // القفل لكل (حساب + جهاز): من يخمّن من جهازه يُقفل جهازه فقط، فلا يستطيع أحد منع صاحب الحساب من الدخول من جهاز آخر.
+    // بلا عنوان شبكي نرجع إلى القفل العام للحساب.
+    const key = 'login:' + ident + (ipk ? ':' + ipk.slice(3, 15) : '');
     // العدّ قبل فحص كلمة المرور وبقفل ذرّي: التخمين المتوازي لا يتجاوز الحد (المحاولة تُحسب حتى لو لم ينتهِ فحصها بعد)
     const { data: lockedUntil } = await sb.rpc('pw_gate', { p_uid: key, p_max: MAX_FAILS, p_lock_min: LOCK_MIN });
     if (lockedUntil && Date.parse(lockedUntil as string) > Date.now()) {
       const m = Math.ceil((Date.parse(lockedUntil as string) - Date.now()) / 60000);
       return json({ error: 'locked', message: `محاولات خاطئة كثيرة. حاول بعد ${m} دقيقة.` }, 429);
     }
-    const ipk = await ipKey(req);
     let ipAtt: { fails: number; locked_until: string | null; updated_at: string } | null = null;
     if (ipk) {
       const { data: ia } = await sb.from('password_attempts').select('fails,locked_until,updated_at').eq('uid', ipk).maybeSingle();
