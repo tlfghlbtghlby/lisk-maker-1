@@ -1,0 +1,34 @@
+# ما ينتظر موصّل Supabase (مشروع POS) — يُنفَّذ دفعة واحدة
+
+الكود كله جاهز ومُختبر على نسخ مقلَّدة وPostgres محلي، ومدفوع إلى `security-update`. لم يُنشر شيء بعد.
+
+## 1) تعديلات المشروع الرئيسي (apply_migration بالترتيب)
+1. `supabase/main-cloud/008_revoke_refresh_and_purge_attempts.sql` — إغلاق `refresh_product_catalog` وتنظيف `password_attempts` (البنود 30 و25)
+2. `supabase/main-cloud/009_catalog_names_for.sql` — دالة أسماء الباركود (البند 23)
+3. `supabase/main-cloud/010_register_shop_migration_11.sql` — يسجّل تعديل المحلات 11 (البند 26)
+
+## 2) دوال الحافة (deploy_edge_function، verify_jwt=false، entrypoint index.ts)
+- `telegram-bot` (22: فحص المالك خطوة 1، و39: الاشتراك المنتهي مع بقاء النسخ الاحتياطي)
+- `shop-cloud-admin` (29: حذف روابط الفروع)
+- `scan-items` و`barcode-web-lookup` (39)
+- `archive-policy` و`shared-cert` (39)
+
+بعد كل نشر: قارن المصدر المنشور بملف المستودع (يجب أن يتطابقا)، ثم راجع سجلات الحافة.
+
+## 3) تطبيق تعديل المحلات 11
+بعد تسجيله: استدعاء `shop-cloud-admin` بالإجراء `apply` (يطبّقه على المحلات الثمانية)، ثم `status` للتأكد أن «المعلّق = 0» لكل محل.
+
+## 4) الأسرار (يدخلها صاحب الحساب في لوحة Supabase، لا تمرّ عبر Claude)
+- `SCAN_REQUIRE_AUTH` = `1` (البند 17) — بعد النشر.
+- `TG_REGISTER_REQUIRE_OWNER` = `1` — **الخطوة الثانية للبند 22**: لا تُضبط الآن. انتظر أن تتحدّث التطبيقات، وراجع سجل `tg_register_unproven` أولًا؛ إن بقي فيه محلات كثيرة فلا تضبطه.
+
+## 5) فحوص بعد التنفيذ (قراءة فقط)
+- `has_function_privilege('anon','public.refresh_product_catalog(integer)','execute')` = false
+- `select count(*) from catalog_names_for('<باركود له أكثر من اسم>')`
+- `select version from shop_schema_migrations order by 1 desc limit 1` = 11
+- عدد صفوف `password_attempts` وتراجعها مع الوقت
+- أن تيليجرام النسخ الاحتياطي (`action=document`) يعمل لحساب منتهٍ، وأن الإشعارات تتوقف عنده.
+
+## ملاحظات
+- الموصّل يجب أن يكون مربوطًا بمنظمة POS (`sgjfmzpjmvmwvdtswgdc`) والمشروع `obodoxxzolgcwvzkkoua`.
+- `shared-cert` يرفض معرّف المدير بسبب نمط `storeId` (لا يقبل `@`)؛ سلوك قديم لم أغيّره.

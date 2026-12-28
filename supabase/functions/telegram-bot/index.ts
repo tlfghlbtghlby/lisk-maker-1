@@ -55,6 +55,16 @@ async function ownsStore(storeUid: string, passwordHash: string): Promise<boolea
   return !!rec && isHash(rec.passwordHash) && sameHash(rec.passwordHash, passwordHash);
 }
 
+// حساب انتهى اشتراكه (يُستثنى المدير والدائم). النسخ الاحتياطي اليومي لا يتأثر.
+const TG_ADMIN = 'user_tlfghlbtghlby@gmail.com';
+async function storeExpired(storeUid: string): Promise<boolean> {
+  if (storeUid === TG_ADMIN) return false;
+  const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', storeUid).maybeSingle();
+  const r: any = (data as any)?.data;
+  return !!r && !r.isPermanent && !!r.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now();
+}
+const EXPIRED_MSG = 'انتهى اشتراكك في هذه الميزة. النسخ الاحتياطي اليومي يستمر، وجدّد الاشتراك لتعود بقية الإشعارات.';
+
 async function tg(method: string, payload: Record<string, unknown>) {
   const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
     method: 'POST',
@@ -226,6 +236,7 @@ Deno.serve(async req => {
     const { data: rows } = await sb.from('tg_summary').select('*').eq('enabled', true).not('body', 'is', null).limit(500);
     let sentStores = 0;
     for (const r of rows || []) {
+      if (await storeExpired(String(r.store_uid))) continue;
       const loc = new Date(Date.now() + (Number(r.tz) || 0) * 60000);
       const localDay = loc.toISOString().slice(0, 10);
       if (r.sent_day === localDay || r.day !== localDay || loc.getUTCHours() < Number(r.hour)) continue;
@@ -242,6 +253,7 @@ Deno.serve(async req => {
 
   if (action === 'register') {
     const kind = kindOf(body.kind);
+    if (await storeExpired(storeUid)) return json({ error: 'expired', message: EXPIRED_MSG }, 403);
     const code = String(body.code || '').toUpperCase();
     if (!CODE_RE.test(code) || !storeUid || secret.length < 16) return json({ error: 'bad_request' }, 400);
 
@@ -288,6 +300,8 @@ Deno.serve(async req => {
   }
 
   if (!(await authStore(storeUid, secret))) return json({ error: 'forbidden' }, 403);
+  // كل شيء عدا النسخ الاحتياطي (document) والحالة وفك الربط يتوقف عند انتهاء الاشتراك
+  if (action !== 'document' && action !== 'status' && action !== 'unlink' && (await storeExpired(storeUid))) return json({ error: 'expired', message: EXPIRED_MSG }, 403);
 
   if (action === 'summary_sync') {
     const day = String(body.day || '').slice(0, 10);

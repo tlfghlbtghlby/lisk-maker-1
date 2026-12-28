@@ -114,12 +114,15 @@ const ADMIN_UID = 'user_tlfghlbtghlby@gmail.com';
 const REQUIRE_AUTH = Deno.env.get('SCAN_REQUIRE_AUTH') === '1';
 const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
 const sameStr = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
-async function verifiedUser(uid: string, ph: unknown): Promise<boolean> {
-  if (!uid.startsWith('user_') || !isHash(ph)) return false;
+const expiredAcct = (r: any) => !r?.isPermanent && !!r?.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now(); // اشتراك منتهٍ
+// 'ok' | 'expired' | 'no' — المنتهي يُرفض برسالة واضحة بدل أن يأخذ حصة المشتركين
+async function acctState(uid: string, ph: unknown): Promise<'ok' | 'expired' | 'no'> {
+  if (!uid.startsWith('user_') || !isHash(ph)) return 'no';
   const get = async (id: string) => ((await sb.from('documents').select('data').eq('collection', 'users').eq('id', id).maybeSingle()).data as any)?.data;
   let rec = await get(uid);
   if (!rec && uid === ADMIN_UID) rec = await get(LEGACY_ADMIN);
-  return !!rec && rec.isActive !== false && isHash(rec.passwordHash) && sameStr(rec.passwordHash, ph);
+  if (!(!!rec && rec.isActive !== false && isHash(rec.passwordHash) && sameStr(rec.passwordHash, ph))) return 'no';
+  return uid !== ADMIN_UID && expiredAcct(rec) ? 'expired' : 'ok';
 }
 async function ipId(req: Request): Promise<string> {
   const raw = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'noip';
@@ -150,7 +153,9 @@ Deno.serve(async (req) => {
   const mime = image.startsWith('/9j/') ? 'image/jpeg' : image.startsWith('iVBORw0KGgo') ? 'image/png' : image.startsWith('UklGR') ? 'image/webp' : '';
   if (!mime) return json({ error: 'bad_image' }, 400);
   const uid = typeof body?.uid === 'string' ? body.uid.slice(0, 120) : '';
-  const verified = await verifiedUser(uid, body?.passwordHash);
+  const acct = await acctState(uid, body?.passwordHash);
+  if (acct === 'expired') return json({ error: 'expired', message: 'انتهى اشتراكك في هذه الميزة. جدّد الاشتراك لتعود للعمل.' }, 403);
+  const verified = acct === 'ok';
   if (!verified && REQUIRE_AUTH) return json({ error: 'denied' }, 403);
   const storeId = verified ? uid : await ipId(req);
   const printed = body?.printed === true;

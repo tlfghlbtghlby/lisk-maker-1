@@ -24,7 +24,8 @@ async function call(body: Record<string, unknown>): Promise<any> {
     data = await res.json();
   } catch {}
   if (!res.ok) {
-    const err: any = new Error(data?.error || `http_${res.status}`);
+    const err: any = new Error(data?.error === 'expired' && data?.message ? String(data.message) : data?.error || `http_${res.status}`);
+    if (data?.error === 'expired') err.expired = true;
     err.status = res.status;
     throw err;
   }
