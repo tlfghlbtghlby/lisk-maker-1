@@ -260,8 +260,15 @@ Deno.serve(async req => {
       if (body.storeName) upd.store_name = body.storeName;
       const { error: updErr } = await sb.from('tg_stores').update(upd).eq('store_uid', storeUid);
       if (updErr) return json({ error: 'store_update_failed' }, 500);
-    } else if (body.storeName) {
-      await sb.from('tg_stores').update({ store_name: body.storeName }).eq('store_uid', storeUid);
+    } else {
+      // السرّ مطابق: كان يكفي معرفته لربط محادثة جديدة. الآن نفحص ملكية الحساب أيضاً.
+      // خطوة 1 (الافتراضي): نسجّل فقط الحالات غير المثبتة في السجل بلا رفض، حتى لا نقطع أحداً.
+      // خطوة 2: بعد تحديث التطبيقات نضبط السرّ TG_REGISTER_REQUIRE_OWNER=1 فيُرفض غير المثبَت.
+      if (!(await ownsStore(storeUid, String(body.passwordHash || '')))) {
+        if (Deno.env.get('TG_REGISTER_REQUIRE_OWNER') === '1') return json({ error: 'forbidden' }, 403);
+        console.warn('tg_register_unproven', storeUid.slice(0, 6));
+      }
+      if (body.storeName) await sb.from('tg_stores').update({ store_name: body.storeName }).eq('store_uid', storeUid);
     }
 
     const entityId = entityOf(kind, body);

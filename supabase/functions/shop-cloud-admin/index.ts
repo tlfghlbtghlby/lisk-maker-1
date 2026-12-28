@@ -498,6 +498,14 @@ Deno.serve(async (req) => {
         if (ids.length) await sb.from('documents').delete().eq('collection', 'sessions').in('id', ids);
       }
       await sb.from('shop_auth_creds').delete().eq('uid', uid);
+      {
+        // روابط الفروع وطلباتها وقيودها: المالك المحذوف لا يترك شيئًا يرثه من يُنشأ بنفس الاسم
+        const like = `${uid.replace(/[\\%_]/g, '\\$&')}\\_\\_%`;
+        await sb.from('documents').delete().eq('collection', 'branch_links').eq('id', uid);
+        await sb.from('documents').delete().eq('collection', 'branch_requests').like('id', like);
+        await sb.from('documents').delete().eq('collection', 'branch_requests').eq('data->>to', uid);
+        await sb.from('documents').delete().eq('collection', 'branch_ledger').like('id', like);
+      }
       await sb.from('documents').delete().eq('collection', 'users').eq('id', uid);
       await sb.from('documents').delete().eq('collection', 'stores').eq('id', `store_${uid}`);
       await sb.from('shop_cloud_secrets').delete().eq('uid', uid);
