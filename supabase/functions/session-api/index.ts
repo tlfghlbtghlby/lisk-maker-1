@@ -72,6 +72,8 @@ Deno.serve(async (req) => {
       if (JSON.stringify(doc).length > 20000) return json({ error: 'too_big' }, 400);
       const ex = await sb.from('documents').select('data').eq('collection', 'sessions').eq('id', id).maybeSingle();
       if (ex.data && !owns((ex.data as any).data, uid)) return json({ error: 'bad_id' }, 400);
+      // الجلسة المُنهاة تبقى مُنهاة: الجهاز المنتهي لا يستطيع إلغاء إنهائه بالكتابة فوق السجل (يستطيع حذف سجله فقط ثم الخروج)
+      if ((ex.data as any)?.data?.terminated === true && doc.terminated !== true) return json({ error: 'terminated' }, 403);
       const now = new Date().toISOString();
       const { error } = await sb.from('documents').upsert({ collection: 'sessions', id, data: doc, updated_at: now }, { onConflict: 'collection,id' });
       if (error) return json({ error: 'db', message: String(error.message).slice(0, 200) }, 400); // يحمل DEVICE_LIMIT إن وُجد

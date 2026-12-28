@@ -66,14 +66,20 @@ export function createLanScanner({ filePath, onCode, lookup }) {
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
     req.on('end', () => {
-      let d = {};
-      try { d = JSON.parse(body || '{}'); } catch { /* ignore */ }
-      if (!pinOk(d.pin)) { bad(ip); json(res, 401, { ok: false, error: 'bad_pin' }); return; }
-      const code = String(d.code || '').trim().slice(0, 64);
-      if (!code) { json(res, 400, { ok: false, error: 'empty' }); return; }
-      const delivered = onCode(code, { toPos: d.toPos === true });
-      const hit = lookup(code);
-      json(res, 200, { ok: true, delivered: delivered !== false, found: !!hit, name: hit ? hit.name : '' });
+      try {
+        let d = {};
+        try { d = JSON.parse(body || '{}'); } catch { /* ignore */ }
+        // جسم الطلب قد يكون null أو رقماً أو مصفوفة: لا يُعامل ككائن
+        if (!d || typeof d !== 'object' || Array.isArray(d)) d = {};
+        if (!pinOk(d.pin)) { bad(ip); json(res, 401, { ok: false, error: 'bad_pin' }); return; }
+        const code = String(d.code || '').trim().slice(0, 64);
+        if (!code) { json(res, 400, { ok: false, error: 'empty' }); return; }
+        const delivered = onCode(code, { toPos: d.toPos === true });
+        const hit = lookup(code);
+        json(res, 200, { ok: true, delivered: delivered !== false, found: !!hit, name: hit ? hit.name : '' });
+      } catch (e) {
+        try { json(res, 500, { ok: false }); } catch { /* ignore */ }
+      }
     });
     return true;
   }

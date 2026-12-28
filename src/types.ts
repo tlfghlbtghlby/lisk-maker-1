@@ -514,6 +514,8 @@ export interface StoreSupervisor {
   faceDesc?: number[];
   biometrics?: { id: string; publicKey?: string; alg?: number; label?: string; createdAt: string }[];
   createdAt: string;
+  /** آخر تعديل: عند الدمج تفوز النسخة الأحدث */
+  updatedAt?: string;
 }
 
 export type PromotionKind = 'discount' | 'qty_discount' | 'bonus_same' | 'bonus_other' | 'nth_free';

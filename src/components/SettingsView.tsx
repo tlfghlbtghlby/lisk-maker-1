@@ -359,7 +359,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
   const [businessSubtitle, setBusinessSubtitle] = useState(settings.businessSubtitle ?? 'تجارة عامة وبيع الجملة والمفرد');
   const [managerLabel, setManagerLabel] = useState(settings.managerLabel ?? 'بإدارة');
 
-  const [supervisorPin, setSupervisorPin] = useState(settings.supervisorPin || '1122');
+  const [supervisorPin, setSupervisorPin] = useState(settings.supervisorPin === '1122' ? '' : (settings.supervisorPin || ''));
   const [defaultSessionOnLaunch, setDefaultSessionOnLaunch] = useState<SessionRole>(
     settings.defaultSessionOnLaunch || 'employee'
   );
@@ -611,6 +611,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    if (sessionRole === 'admin' && supervisorPin.trim() === '1122') { window.alert('الرمز 1122 معروف للجميع ولا يُقبل. اختر رمزاً آخر للمشرف.'); return; }
     const modernHeaderConfig: ModernInvoiceHeaderConfig = {
       badgeText: modernBadgeText.trim(),
       fontFamily: modernFontFamily,
@@ -710,7 +711,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       managerLabel: managerLabel.trim() || 'بإدارة',
       // الرموز والصلاحيات لا تُعدَّل إلا من جلسة الأدمن
       ...(sessionRole === 'admin' ? {
-        supervisorPin: supervisorPin.trim() || '1122',
+        supervisorPin: supervisorPin.trim() === '1122' ? '' : supervisorPin.trim(),
         defaultSessionOnLaunch,
         employeePermissions,
         supervisorPermissions,
@@ -734,7 +735,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
   const handleSaveSessionsOnly = () => {
     if (sessionRole !== 'admin') return;
-    const sp: any = { supervisorPin: supervisorPin.trim() || '1122', defaultSessionOnLaunch, employeePermissions, supervisorPermissions };
+    if (sessionRole === 'admin' && supervisorPin.trim() === '1122') { window.alert('الرمز 1122 معروف للجميع ولا يُقبل. اختر رمزاً آخر للمشرف.'); return; }
+    const sp: any = { supervisorPin: supervisorPin.trim() === '1122' ? '' : supervisorPin.trim(), defaultSessionOnLaunch, employeePermissions, supervisorPermissions };
     const bf: any = {}; Object.keys(sp).forEach((k) => { bf[k] = (settings as any)[k]; });
     undoRef.current = bf;
     updateSettings(sp);
@@ -838,6 +840,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
     }
   };
 
+  // نافذة التأكيد قبل الحفظ: ثلاثة خيارات كلها غير معلَّمة افتراضياً، والضغط على الخيار يعلّمه
+  const [pwConfirm, setPwConfirm] = useState<null | { signOutOthers: boolean; unlinkManagerTelegram: boolean; unlinkCustomerTelegram: boolean }>(null);
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordFeedback(null);
@@ -854,10 +859,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
       return;
     }
     if (!currentUser) return;
+    setPwConfirm({ signOutOthers: false, unlinkManagerTelegram: false, unlinkCustomerTelegram: false });
+  };
 
+  const runChangePassword = async (opts: { signOutOthers: boolean; unlinkManagerTelegram: boolean; unlinkCustomerTelegram: boolean }) => {
+    setPwConfirm(null);
+    if (!currentUser) return;
     setIsChangingPassword(true);
     try {
-      const res = await changeAccountPassword(currentUser.uid, oldPassword.trim(), newPassword.trim());
+      const res = await changeAccountPassword(currentUser.uid, oldPassword.trim(), newPassword.trim(), opts);
       if (res.success) {
         // تحديث التجزئة في الجلسة الحالية (كلمة المرور نفسها لا تُحفظ في أي مكان)
         try {
@@ -2730,6 +2740,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                 </button>
               </div>
             </form>
+            {pwConfirm && (
+              <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setPwConfirm(null); }}>
+                <div className="w-full max-w-sm bg-white dark:bg-[#0b1728] rounded-2xl shadow-xl p-5 space-y-4 text-right" dir="rtl">
+                  <h3 className="font-black text-base text-slate-900 dark:text-white">تأكيد تغيير كلمة المرور</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">سيُغيَّر الرمز الخاص بحسابك. اختر ما تريد فعله أيضاً (يمكنك ترك كل شيء بلا تعليم):</p>
+                  <div className="space-y-2">
+                    {([
+                      ['signOutOthers', 'تسجيل الخروج من باقي الأجهزة'],
+                      ['unlinkManagerTelegram', 'فصل ربط تيليجرام المدير'],
+                      ['unlinkCustomerTelegram', 'فصل ربط تيليجرام الزبائن'],
+                    ] as const).map(([k, label]) => (
+                      <label key={k} className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100 cursor-pointer">
+                        <input type="checkbox" checked={pwConfirm[k]} onChange={(e) => setPwConfirm({ ...pwConfirm, [k]: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button type="button" onClick={() => runChangePassword(pwConfirm)} className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm cursor-pointer">موافق</button>
+                    <button type="button" onClick={() => setPwConfirm(null)} className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm cursor-pointer">إلغاء</button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* بطاقات النسخ الاحتياطي الستة كاملة */}
@@ -2985,7 +3019,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                     type={showSupervisorPin ? 'text' : 'password'}
                     value={supervisorPin}
                     onChange={(e) => setSupervisorPin(e.target.value)}
-                    placeholder="1122"
+                    placeholder="اختر رمزاً من 4 خانات أو أكثر"
                     className="w-full pl-10 pr-3.5 py-2 text-sm font-mono font-bold bg-white dark:bg-[#0b1728] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg"
                   />
                   <button type="button" onClick={() => setShowSupervisorPin(!showSupervisorPin)} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 p-1">

@@ -51,6 +51,19 @@ const ITEM_KEYS = ['code', 'barcode', 'productId', 'productName', 'name', 'unitP
 
 const pick = (o: any, keys: string[]) => { const r: any = {}; if (o && typeof o === 'object') for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };
 
+/** إخفاء المخزون يُطبَّق هنا لا في الواجهة: 'none' (الافتراضي) لا يُرسل المخزون، و'colors' يُرسل رقماً بديلاً يعطي اللون نفسه فقط، و'count' يُرسل العدد. */
+function maskStock(p: any, st: any): any {
+  if (typeof p.stock !== 'number') { delete p.stock; return p; }
+  const mode = st?.checkerStockMode;
+  if (mode === 'count') return p;
+  if (mode !== 'colors') { delete p.stock; return p; }
+  const red = Number(st?.checkerRedMax) > 0 ? Number(st.checkerRedMax) : 5;
+  const yellow = Number(st?.checkerYellowMax) > 0 ? Number(st.checkerYellowMax) : 20;
+  const n = p.stock;
+  p.stock = !(n > 0) ? 0 : n <= red ? red : n <= yellow ? yellow : Math.max(red, yellow) + 1; // رمادي / أحمر / أصفر / أخضر (نفس stockLevelOf في الواجهة)
+  return p;
+}
+
 async function userRec(bare: string): Promise<any | null> {
   const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', 'user_' + bare).maybeSingle();
   return data ? (data as any).data : null;
@@ -190,7 +203,7 @@ Deno.serve(async (req) => {
         out.user = pick(d.user, ['enableCustomerPriceChecker', 'enableWholesalePrice', 'enableSpecialPrice']);
         // الميزة معطّلة (من المدير أو المحل): لا مواد تُرسل أصلاً، وليس فقط إخفاؤها في الواجهة
         const on = [d.enableCustomerPriceChecker, d.settings?.enableCustomerPriceChecker, d.user?.enableCustomerPriceChecker].every((v) => v !== false);
-        out.products = on && Array.isArray(d.products) ? d.products.map((p: any) => pick(p, keys)) : [];
+        out.products = on && Array.isArray(d.products) ? d.products.map((p: any) => maskStock(pick(p, keys), out.settings)) : [];
         // مواد الفواتير: لا تُرسل إلا المواد غير الموجودة في قائمة المواد (محذوفة منها)، وبلا تكرار؛ بنفس مفتاح المطابقة في الواجهة
         const known = new Set<string>(out.products.map((p: any) => String(p.barcode || p.code || p.id || '').trim() || String(p.name || p.productName || 'مادة').trim()));
         const extra = new Map<string, any>();

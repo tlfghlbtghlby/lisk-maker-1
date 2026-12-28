@@ -126,25 +126,20 @@ async function sessionCall(op: string, extra: Record<string, any>): Promise<{ ok
 export async function sessGet(id: string): Promise<SessRes<any | null>> {
   const r = await sessionCall('get', { id });
   if (r) return r.ok ? { data: r.j.data ?? null, error: null } : { data: null, error: { message: String(r.j?.message || r.j?.error || 'failed') } };
-  const { data, error } = await supabase.from('documents').select('data').eq('collection', 'sessions').eq('id', id).maybeSingle();
-  return { data: data ? (data as any).data : null, error: error as any };
+  return { data: null, error: { message: 'offline' } }; // لا وصول مباشر لجدول الجلسات: كل شيء عبر الخادم
 }
 export async function sessList(uid: string): Promise<SessRes<{ id: string; data: any }[]>> {
   const r = await sessionCall('list', {});
   if (r) return r.ok ? { data: r.j.rows || [], error: null } : { data: [], error: { message: String(r.j?.message || r.j?.error || 'failed') } };
-  const { data, error } = await supabase.from('documents').select('id,data').eq('collection', 'sessions').like('id', `sess_${uid}\\_%`);
-  return { data: (data as any) || [], error: error as any };
+  return { data: [], error: { message: 'offline' } };
 }
 export async function sessUpsert(id: string, doc: any): Promise<{ error: { message: string } | null }> {
   const r = await sessionCall('upsert', { id, doc });
   if (r) return r.ok ? { error: null } : { error: { message: String(r.j?.message || r.j?.error || 'failed') } };
-  const { error } = await supabase.from('documents').upsert({ collection: 'sessions', id, data: doc, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
-  return { error: error as any };
+  return { error: { message: 'offline' } };
 }
 export async function sessDelete(id: string): Promise<void> {
-  const r = await sessionCall('delete', { id });
-  if (r?.ok) return;
-  if (!r) { try { await supabase.from('documents').delete().eq('collection', 'sessions').eq('id', id); } catch { /* ignore */ } }
+  await sessionCall('delete', { id });
 }
 
 /** إعداد سحابة المحل العامة (لصفحة فاحص الأسعار) من الخادم؛ undefined = تعذر الوصول للدالة. */
@@ -844,10 +839,19 @@ export async function verifyAccountPassword(
 }
 
 // تغيير كلمة مرور الحساب الحالي من داخل البرنامج (للزبون وللمدير)
+export interface PasswordChangeOptions {
+  /** تسجيل الخروج من باقي الأجهزة (الافتراضي: لا) */
+  signOutOthers?: boolean;
+  /** فصل تيليجرام المدير (الافتراضي: لا) */
+  unlinkManagerTelegram?: boolean;
+  /** فصل تيليجرام الزبائن (الافتراضي: لا) */
+  unlinkCustomerTelegram?: boolean;
+}
 export async function changeAccountPassword(
   uid: string,
   oldPass: string,
-  newPass: string
+  newPass: string,
+  opts: PasswordChangeOptions = {}
 ): Promise<{ success: boolean; message?: string; error?: string }> {
   const cleanOld = oldPass.trim();
   const cleanNew = newPass.trim();
@@ -861,7 +865,12 @@ export async function changeAccountPassword(
     const res = await fetch(`${supabaseUrl}/functions/v1/change-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
-      body: JSON.stringify({ uid, oldPassword: cleanOld, newPassword: cleanNew }),
+      body: JSON.stringify({
+        uid, oldPassword: cleanOld, newPassword: cleanNew,
+        revokeSessions: opts.signOutOthers === true,
+        unlinkManagerTelegram: opts.unlinkManagerTelegram === true,
+        unlinkCustomerTelegram: opts.unlinkCustomerTelegram === true,
+      }),
     });
     const out: any = await res.json().catch(() => ({}));
     if (!res.ok || !out.ok) return { success: false, error: out.message || 'تعذر تغيير كلمة المرور' };

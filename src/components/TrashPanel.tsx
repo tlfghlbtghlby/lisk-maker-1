@@ -130,7 +130,8 @@ const ReasonBody: React.FC<{ e: TrashEntry }> = ({ e }) => {
 };
 
 export const TrashPanel: React.FC<TrashPanelProps> = ({ sections, title }) => {
-  const { trash, restoreTrashEntry, purgeTrashEntry, emptyTrash } = useApp();
+  const { trash, restoreTrashEntry, purgeTrashEntry, emptyTrash, hasPermission } = useApp();
+  const canManage = hasPermission('canDeleteInvoice');
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{ e: TrashEntry; mode: 'preview' | 'reason' } | null>(null);
@@ -138,6 +139,7 @@ export const TrashPanel: React.FC<TrashPanelProps> = ({ sections, title }) => {
   const entries = useMemo(() => trash.filter(e => sections.includes(e.section)), [trash, sections]);
 
   const handleRestore = (id: string) => {
+    if (!canManage) { setNotice('لا تملك صلاحية الاستعادة'); setTimeout(() => setNotice(null), 2500); return; }
     const ok = restoreTrashEntry(id);
     setNotice(ok ? 'تمت الاستعادة بنجاح' : 'تعذرت الاستعادة');
     setTimeout(() => setNotice(null), 2500);
@@ -181,7 +183,7 @@ export const TrashPanel: React.FC<TrashPanelProps> = ({ sections, title }) => {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {entries.length > 0 && (
+                {canManage && entries.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -250,7 +252,8 @@ export const TrashPanel: React.FC<TrashPanelProps> = ({ sections, title }) => {
                       <button
                         type="button"
                         onClick={() => purgeTrashEntry(e.id)}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 cursor-pointer"
+                        disabled={!canManage}
+                        className="disabled:opacity-30 disabled:cursor-not-allowed p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 cursor-pointer"
                         title="حذف نهائي"
                       >
                         <Trash2 className="w-4 h-4" />

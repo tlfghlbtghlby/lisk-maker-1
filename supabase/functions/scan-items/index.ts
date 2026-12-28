@@ -144,9 +144,11 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
   const image = typeof body?.image === 'string' ? body.image.replace(/^data:[^,]+,/, '') : '';
-  const mime = typeof body?.mime === 'string' && /^image\/(jpeg|png|webp)$/.test(body.mime) ? body.mime : 'image/jpeg';
   if (!image || image.length < 200) return json({ error: 'no_image' }, 400);
   if (image.length > 7_000_000) return json({ error: 'image_too_large' }, 413);
+  // نتحقق من ترويسة الصورة قبل احتساب أي حصة أو استدعاء المزوّد: نص عشوائي لا يستهلك شيئاً
+  const mime = image.startsWith('/9j/') ? 'image/jpeg' : image.startsWith('iVBORw0KGgo') ? 'image/png' : image.startsWith('UklGR') ? 'image/webp' : '';
+  if (!mime) return json({ error: 'bad_image' }, 400);
   const uid = typeof body?.uid === 'string' ? body.uid.slice(0, 120) : '';
   const verified = await verifiedUser(uid, body?.passwordHash);
   if (!verified && REQUIRE_AUTH) return json({ error: 'denied' }, 403);
@@ -215,7 +217,7 @@ Deno.serve(async (req) => {
     try { parsed = JSON.parse(text); } catch { /* ignore */ }
     const supplierName = parsed && typeof parsed.supplierName === 'string' && parsed.supplierName.trim() ? parsed.supplierName.trim().slice(0, 120) : undefined;
     if (printed) {
-      if (!parsed || !Array.isArray(parsed.rows)) { await refund(storeId); return json({ error: 'unreadable_response' }, 502); }
+      if (!parsed || !Array.isArray(parsed.rows)) { if (verified) await refund(storeId); return json({ error: 'unreadable_response' }, 502); }
       const rows = parsed.rows.slice(0, 400).map((rw: any) => ({
         cells: (Array.isArray(rw?.cells) ? rw.cells : []).slice(0, 20).map((c: unknown) => String(c ?? '').trim().slice(0, 200)),
         isHeader: rw?.isHeader === true,
@@ -228,7 +230,7 @@ Deno.serve(async (req) => {
         model,
       });
     }
-    if (!parsed || !Array.isArray(parsed.items)) { await refund(storeId); return json({ error: 'unreadable_response' }, 502); }
+    if (!parsed || !Array.isArray(parsed.items)) { if (verified) await refund(storeId); return json({ error: 'unreadable_response' }, 502); }
 
     const items = parsed.items.slice(0, 300).map((it: any) => {
       const unit = ['piece', 'dozen', 'carton', 'kg', 'other'].includes(it?.unit) ? it.unit : 'piece';
@@ -258,6 +260,7 @@ Deno.serve(async (req) => {
       model,
     });
   }
-  await refund(storeId);
+  // الاسترداد لعطل المزوّد فقط (انشغال/شبكة/نموذج غير موجود). رفض كل النماذج للصورة بـ 400 لا يُسترد لغير الموثَّق
+  if (lastStatus !== 400 || verified) await refund(storeId);
   return json({ error: busy ? 'provider_busy' : 'model_unavailable', status: lastStatus }, 503);
 });
