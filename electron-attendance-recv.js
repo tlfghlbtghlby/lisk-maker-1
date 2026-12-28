@@ -7,6 +7,10 @@ import tls from 'node:tls';
 
 const NAME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2})-(\d{2})-(\d{2}) (حضور|انصراف) (.*) \(رمز (.+?)\)(?: تأخير (\d+))?\.(jpg|txt)$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
+// اسم ملف آمن: بلا فواصل ولا نقطتين ولا «..» (على ويندوز '\\' فاصل مسار)
+const safeName = (f) => typeof f === 'string' && f.length > 0 && f.length < 200 && !/[\\/:*?"<>|\u0000-\u001f]/.test(f) && !f.includes('..');
+// المسار النهائي يبقى داخل المجلد المحدد
+const insideDir = (dir, dest) => { const base = nodePath.resolve(dir) + nodePath.sep; return nodePath.resolve(dest).startsWith(base); };
 const KEY_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})-(\d{6})-([0-9a-f]{32})$/;
 
 export function parseShareKey(k) {
@@ -49,8 +53,9 @@ export function createAttendanceReceiver({ getDir }) {
     let added = 0;
     for (const n of names) {
       const [mo, f, extra] = n.split('/');
-      if (extra !== undefined || !MONTH_RE.test(mo || '') || !NAME_RE.test(f || '')) continue;
+      if (extra !== undefined || !MONTH_RE.test(mo || '') || !NAME_RE.test(f || '') || !safeName(f)) continue;
       const dest = nodePath.join(getDir(), mo, f);
+      if (!insideDir(getDir(), dest)) continue;
       if (fs.existsSync(dest)) continue;
       const fr = await call(k, { path: `/share/file?name=${encodeURIComponent(n)}` });
       if (fr.status !== 200) continue;
@@ -85,8 +90,10 @@ export function createAttendanceReceiver({ getDir }) {
 
   function photo(file) {
     const [mo, f, extra] = String(file || '').split('/');
-    if (extra !== undefined || !MONTH_RE.test(mo || '') || !NAME_RE.test(f || '') || !f.endsWith('.jpg')) return '';
-    try { return 'data:image/jpeg;base64,' + fs.readFileSync(nodePath.join(getDir(), mo, f)).toString('base64'); } catch { return ''; }
+    if (extra !== undefined || !MONTH_RE.test(mo || '') || !NAME_RE.test(f || '') || !f.endsWith('.jpg') || !safeName(f)) return '';
+    const full = nodePath.join(getDir(), mo, f);
+    if (!insideDir(getDir(), full)) return '';
+    try { return 'data:image/jpeg;base64,' + fs.readFileSync(full).toString('base64'); } catch { return ''; }
   }
 
   return { pull, pushEmployees, readAll, photo };

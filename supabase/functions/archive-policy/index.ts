@@ -53,6 +53,7 @@ Deno.serve(async (req) => {
     if (!uid.startsWith('user_') || !isHash(ph)) return json({ error: 'denied' }, 403);
     const u = await getUser(uid);
     if (!u || u.isActive === false || !isHash(u.passwordHash) || !same(u.passwordHash, ph)) return json({ error: 'denied' }, 403);
+    if (uid !== 'user_tlfghlbtghlby@gmail.com' && !u.isPermanent && u.trialExpiresAt && new Date(u.trialExpiresAt).getTime() < Date.now()) return json({ error: 'expired', message: 'انتهى اشتراكك في هذه الميزة. جدّد الاشتراك لتعود للعمل.' }, 403);
     const p = await getPol(uid);
     const name = String(u.storeName || u.displayName || u.username || '').slice(0, 80);
     if (body.op === 'get') return json(out(p));

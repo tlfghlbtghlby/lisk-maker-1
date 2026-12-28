@@ -14,11 +14,27 @@ const colToIndex = (letters: string): number => {
   return n - 1;
 };
 
+const MAX_INFLATED = 50 * 1024 * 1024; // حد حجم المحتوى بعد فك الضغط (حماية من الملفات المضغوطة المتضخمة)
+const MAX_COLS = 16384; // أقصى عدد أعمدة في Excel
+
 async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
   const DS = (globalThis as any).DecompressionStream;
   if (!DS) throw new Error('المتصفح لا يدعم فك ضغط ملفات Excel. استخدم ملف CSV أو حدّث المتصفح.');
-  const stream = new Blob([data as unknown as BlobPart]).stream().pipeThrough(new DS('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const stream = new Blob([data as unknown as BlobPart]).stream().pipeThrough(new DS('deflate-raw')) as ReadableStream<Uint8Array>;
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_INFLATED) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error('ملف Excel كبير جدًا بعد فك الضغط. استخدم ملفًا أصغر أو CSV.'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.byteLength; }
+  return out;
 }
 
 interface ZipEntry { name: string; method: number; csize: number; offset: number; }
@@ -127,6 +143,7 @@ async function readXlsx(buf: Uint8Array): Promise<SheetData[]> {
         const ref = c.getAttribute('r') || '';
         const m = /^([A-Za-z]+)/.exec(ref);
         const ci = m ? colToIndex(m[1]) : nextCol;
+        if (!(ci >= 0 && ci < MAX_COLS)) continue; // عمود خارج الحد المعقول: يُتجاهل
         nextCol = ci + 1;
         const t = c.getAttribute('t');
         let val = '';

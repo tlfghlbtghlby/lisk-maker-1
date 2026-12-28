@@ -1179,7 +1179,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
             <div className="flex flex-col items-center justify-center p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-3">
               <div className="p-3 bg-white rounded-2xl shadow-xl flex items-center justify-center">
                 <img
-                  src={qrCodeDataUrl || `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(customerPriceCheckerUrl)}&margin=10`}
+                  src={qrCodeDataUrl || 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}
                   alt="Customer Price Checker QR"
                   className="w-48 h-48 object-contain"
                 />

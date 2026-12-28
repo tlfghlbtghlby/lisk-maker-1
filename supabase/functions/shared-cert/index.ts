@@ -29,6 +29,7 @@ Deno.serve(async (req) => {
   const rec = (u?.data as any) || null;
   if (!rec || rec.isActive === false || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'forbidden' }, 403);
 
+  if (storeId !== 'user_tlfghlbtghlby@gmail.com' && !rec.isPermanent && rec.trialExpiresAt && new Date(rec.trialExpiresAt).getTime() < Date.now()) return json({ error: 'subscription_expired', message: 'انتهى اشتراكك في هذه الميزة. جدّد الاشتراك لتعود للعمل.' }, 403);
   const { data: c } = await sb.from('shared_certs').select('domain,cert,key,exp').eq('id', 'price').maybeSingle();
   if (!c) return json({ error: 'not_ready' }, 404);
   if (Number(c.exp) < Date.now()) return json({ error: 'expired' }, 410);

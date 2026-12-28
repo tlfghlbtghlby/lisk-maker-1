@@ -550,6 +550,9 @@ function startLocalServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
 
     if (req.url === '/api/products') {
+      // كتالوج الأسعار يخدم صفحة فاحص الأسعار فقط: لا يُعطى لأحد على الشبكة إن كان الفاحص موقوفًا من الإعدادات
+      res.removeHeader('Access-Control-Allow-Origin');
+      if (!lanScanner.isPriceEnabled()) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('disabled'); return; }
       if (productsJsonSrc !== localCatalogData) { productsJsonSrc = localCatalogData; productsJson = Buffer.from(JSON.stringify(localCatalogData)); }
       sendCached(req, res, 'api:products', productsJson, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
       return;
