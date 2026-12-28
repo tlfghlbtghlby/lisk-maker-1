@@ -30,7 +30,7 @@ import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { lookupProductDetails, fetchProductImage, LookupPreference } from '../utils/productLookup';
 import { handleByPos, isPosMountedHere } from '../utils/barcodeBus';
 import { allCodes, productsByCode } from '../utils/productCodes';
-import { catalogLookup, catalogSearch, catalogPrices, CatalogHit, CatalogOffer } from '../utils/productCatalog';
+import { catalogLookup, catalogNamesFor, catalogSearch, catalogPrices, CatalogHit, CatalogOffer } from '../utils/productCatalog';
 import { ProductImageModal } from './ProductImageModal';
 import { saveProductImage, removeProductImage, useProductImage, imagesSupported } from '../utils/productImages';
 import { ProductImageField } from './ProductImageField';
@@ -90,6 +90,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     return () => { dead = true; clearTimeout(t); };
   }, [extraFocus, extraInput, name]);
   const [nameHits, setNameHits] = useState<CatalogHit[]>([]);
+  const [barcodeNames, setBarcodeNames] = useState<CatalogHit[]>([]);
   const [nameFocus, setNameFocus] = useState(false);
   const suppressNameSearch = React.useRef(false);
   const skipLookupFor = React.useRef('');
@@ -286,6 +287,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     setIsSearchingBarcode(true);
     setNotFoundMessage(null);
     setFoundSuccessSource(null);
+    setBarcodeNames([]);
 
     // صورة المادة من الإنترنت بالتوازي (تُحفظ على الجهاز فقط ويمكن تغييرها قبل الحفظ)
     if (imagesSupported()) fetchProductImage(clean).then(f => { if (f) setPendingImage(prev => prev || f); }).catch(() => {});
@@ -294,6 +296,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       const hit = await catalogLookup(clean);
       if (hit) {
         applyCatalog(hit);
+        catalogNamesFor(clean).then((all) => setBarcodeNames(all.length > 1 ? all : [])).catch(() => {});
         setFoundSuccessSource('community');
         setTimeout(() => setFoundSuccessSource(null), 5000);
         return;
@@ -399,6 +402,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setSuggestedOffers([]);
       setPickedOffers([]);
       setNameHits([]);
+      setBarcodeNames([]);
       setDozenOn(false);
       setScanUnit('piece');
       setPiecesPerDozen(12);
@@ -986,6 +990,19 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   <span>اسم المادة *</span>
                 </label>
+                {!productToEdit && barcodeNames.length > 1 && (
+                  <div data-testid="barcode-names" className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-2 space-y-1">
+                    <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300">هذا الباركود له أكثر من اسم عند المحلات، اختر ما يناسبك:</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {barcodeNames.map((h) => (
+                        <button type="button" key={h.name} onClick={() => applyCatalog(h)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${h.name === name ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-300 dark:border-slate-600 hover:border-emerald-500'}`}>
+                          {h.name}{h.stores_count && h.stores_count > 1 ? ` (${h.stores_count})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="relative">
                   <input
                     type="text"

@@ -30,6 +30,18 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
   const reps: any[] = (settings.salesReps || []).filter((x: any) => x.isActive !== false);
   const companies: { id: string; name: string }[] = settings.deliveryCompanies || [];
   const say = (t: string) => { setToast(t); setTimeout(() => setToast(''), 5000); };
+  // الزبون المربوط بالحجز: لا نثق بما في بيانات الحجز البعيدة (يعدّلها من يملك مفتاح السحابة). نعتمد ما أكّده صاحب المحل على هذا الجهاز،
+  // وإلا الزبون الذي يطابق هاتفه هاتف الحجز الأصلي. غير ذلك لا يُربط بأحد.
+  const LK = 'rsv_cust_v1';
+  const readBind = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LK) || '{}') || {}; } catch { return {}; } };
+  const saveBind = (rid: string, cid: string) => { try { const b = readBind(); if (cid) b[rid] = cid; else delete b[rid]; const ks = Object.keys(b); if (ks.length > 500) ks.slice(0, ks.length - 500).forEach(k => delete b[k]); localStorage.setItem(LK, JSON.stringify(b)); } catch {} };
+  const trustedCid = (r: Reservation): string | undefined => {
+    const loc = readBind()[r.id];
+    if (loc && customers.find((x: any) => x.id === loc)) return loc;
+    const mc = r.meta?.customerId; const c = mc ? customers.find((x: any) => x.id === mc) : null;
+    if (c && phoneKey(c.phone || '') && phoneKey(c.phone || '') === phoneKey(r.cust_phone || '')) return c.id;
+    return undefined;
+  };
 
   const groups = useMemo(() => ({
     approval: list.filter(r => r.status === 'new'), prep: list.filter(r => r.status === 'accepted'), done: list.filter(r => r.status === 'ready'),
@@ -49,7 +61,7 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
 
   // ===== فاتورة افتراضية بنفس تنسيق قائمة البيع للمعاينة/الطباعة/واتساب =====
   const toInvoice = (r: Reservation): any => {
-    const c = r.meta?.customerId ? customers.find((x: any) => x.id === r.meta!.customerId) : null;
+    const tc = trustedCid(r); const c = tc ? customers.find((x: any) => x.id === tc) : null;
     const credit = r.meta?.saleType === 'credit';
     const items = (r.items || []).map((i: any) => { const p = products.find((x: any) => x.id === i.id); return { productId: i.id, productName: i.name, code: i.barcode || p?.code || '', unit: p?.unit || 'قطعة', priceType: 'retail', unitType: 'piece', costPrice: p?.costPrice || 0, unitPrice: i.price, quantity: i.qty, total: i.price * i.qty }; });
     return { id: 'rsv_' + r.id, invoiceNumber: 'طلب-' + r.id.slice(0, 4).toUpperCase(), type: credit ? 'credit' : 'direct', customerId: c?.id, customerName: cName(r), customerPhone: cPhone(r), items, subtotal: r.total, discount: 0, total: r.total, paidAmount: 0, remainingAmount: r.total, previousDebt: c?.totalDebt || 0, currentTotalDebt: (c?.totalDebt || 0) + (credit ? r.total : 0), status: 'unpaid', notes: r.meta?.note2 || r.note || '', date: r.created_at, totalCost: 0, netProfit: 0, salesRepName: r.meta?.repName, showRepOnInvoice: !!r.meta?.repName };
@@ -64,6 +76,7 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
     const short = (r.items || []).filter(i => { const p = products.find((x: any) => x.id === i.id); return p && p.stock < i.qty; }).map(i => i.name);
     if (short.length && !confirm(`الكمية المتوفرة أقل من المطلوب في: ${short.join('، ')}\nهل تقبل الطلب رغم ذلك؟`)) return;
     const ok = await setStatus(r, ['new'], 'accepted'); if (!ok) { setConfirmR(null); return; }
+    saveBind(r.id, f.customerId || '');
     deduct(r, -1, `طلب زبون (${f.name || r.id.slice(0, 4)})`);
     const meta: ReservationMeta = { customerId: f.customerId || undefined, cust: { name: f.name, phone: f.phone, address: f.address }, note2: f.note2 || undefined, acceptedAt: new Date().toISOString() };
     const r2: Reservation = { ...r, meta: { ...(r.meta || {}), ...meta } };
@@ -82,9 +95,9 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
     if (r.meta?.invoiceId || r.meta?.inPos) return {};
     try {
       const credit = f.saleType === 'credit';
-      const cid = r.meta?.customerId;
+      const cid = trustedCid(r);
       const items = (r.items || []).map((i: any) => { const p = products.find((x: any) => x.id === i.id); return { productId: i.id, productName: i.name, code: i.barcode || p?.code || '', unit: p?.unit || 'قطعة', priceType: 'retail', unitType: 'piece', costPrice: p?.costPrice || 0, unitPrice: i.price, quantity: i.qty, total: i.price * i.qty, subtotal: i.price * i.qty, discount: 0 }; });
-      const inv = createInvoice({ type: credit ? 'credit' : 'direct', customerId: cid || undefined, customerName: cName(r), customerPhone: cPhone(r), items, discount: 0, paidAmount: credit ? 0 : r.total, notes: r.meta?.note2 || r.note || 'من طلب زبون', salesRepId: f.repId || r.meta?.repId || undefined, skipStock: true, reservationId: r.id } as any);
+      const inv = createInvoice({ type: credit ? 'credit' : 'direct', customerId: cid || undefined, customerName: cName(r), customerPhone: cPhone(r), items, discount: 0, paidAmount: credit ? 0 : r.total, notes: r.meta?.note2 || r.note || 'من طلب زبون', salesRepId: [f.repId, r.meta?.repId].find((x: any) => x && reps.some((y: any) => y.id === x)) || undefined, skipStock: true, reservationId: r.id } as any);
       if (credit && !cid) say('تنبيه: الطلب آجل لكن غير مربوط بزبون مسجل، لذلك لم يُضف دين على أي حساب');
       else say(`✓ سُجّلت القائمة ${inv.invoiceNumber} في سجل القوائم${credit ? ' وأُضيف الدين على الزبون' : ''}`);
       return { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber };
@@ -99,7 +112,7 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
 
   const toPOS = async (r: Reservation) => {
     const inv = toInvoice(r);
-    openReservationInDraft(inv.items, cName(r), cPhone(r), inv.notes || undefined, { saleType: r.meta?.saleType === 'credit' ? 'credit' : 'direct', selectedCustomerId: r.meta?.customerId || '', selectedSalesRepId: r.meta?.repId || '' });
+    openReservationInDraft(inv.items, cName(r), cPhone(r), inv.notes || undefined, { saleType: r.meta?.saleType === 'credit' ? 'credit' : 'direct', selectedCustomerId: trustedCid(r) || '', selectedSalesRepId: (reps.some((y: any) => y.id === r.meta?.repId) ? r.meta?.repId : '') || '' });
     if (!r.meta?.inPos) { deduct(r, 1, 'نسخ الطلب إلى نقطة البيع (يُخصم عند البيع)'); await setMeta(r, { inPos: true }); }
     setOpen(false); window.dispatchEvent(new CustomEvent('mufakir:goto', { detail: 'pos' }));
   };

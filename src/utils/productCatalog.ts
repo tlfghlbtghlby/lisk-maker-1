@@ -40,6 +40,17 @@ export async function catalogLookup(barcode: string): Promise<CatalogHit | null>
   }
 }
 
+/** كل أسماء الباركود في الكتالوج المشترك (الأكثر استعمالًا أولًا). فارغ إن لم توجد أو كانت الدالة غير مفعّلة بعد. */
+export async function catalogNamesFor(barcode: string): Promise<CatalogHit[]> {
+  try {
+    const { data, error } = await (supabase as any).rpc('catalog_names_for', { p_barcode: barcode.trim() });
+    if (error || !Array.isArray(data)) return [];
+    return data.map(clean);
+  } catch {
+    return [];
+  }
+}
+
 /** بحث جزئي بالاسم (بداية الاسم أو وسطه) */
 export async function catalogSearch(q: string, limit = 8): Promise<CatalogHit[]> {
   try {
