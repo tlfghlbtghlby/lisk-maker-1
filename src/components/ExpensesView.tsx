@@ -12,7 +12,8 @@ const card = 'bg-white border border-slate-200 rounded-2xl shadow-xs';
 
 /** المصروفات: تسجيل كل مصروف (مستلزمات، رواتب، إيجار...) مع خيار خصمها من الأرباح */
 function ManualExpensesView() {
-  const { settings, updateSettings, formatMoney, invoices, activeShift, hasPermission } = useApp() as any;
+  const { settings, updateSettings: updateSettingsRaw, formatMoney, invoices, activeShift, hasPermission } = useApp() as any;
+  const updateSettings = (patch: any) => { if (hasPermission?.('canManageExpenses') === false) { try { alert('ليست لديك صلاحية تعديل المصروفات. يمكنك العرض فقط.'); } catch {} return; } return updateSettingsRaw(patch); };
   // حجب سعر التكلفة يحجب الربح تلقائياً
   const showProfit = !!hasPermission?.('canViewCostPrice');
   const list: ExpenseEntry[] = settings.expenses || [];

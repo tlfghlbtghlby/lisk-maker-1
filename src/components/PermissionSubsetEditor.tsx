@@ -13,6 +13,7 @@ const LABELS: { key: keyof RolePermissions; label: string }[] = [
   { key: 'canViewCustomers', label: 'الديون والعملاء' },
   { key: 'canViewReports', label: 'التقارير والأرباح' },
   { key: 'canManageAccounting', label: 'تعديل المحاسبة (قيود، مستندات، رواتب، أقساط)' },
+  { key: 'canManageExpenses', label: 'تعديل المصروفات' },
   { key: 'canViewCostPrice', label: 'سعر التكلفة والشراء' },
   { key: 'canReceiveDebtPayment', label: 'تسجيل تسديد ديون الزبائن' },
   { key: 'canManageSuppliers', label: 'الموردون والمرتجع للمورد' },
@@ -48,7 +49,7 @@ export default function PermissionSubsetEditor({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" data-testid="perm-subset">
       {LABELS.map(({ key, label }) => {
-        const roleOn = key === 'canManageAccounting' ? !!rolePerms.canViewReports && rolePerms.canManageAccounting !== false : !!rolePerms[key];
+        const roleOn = (key === 'canManageAccounting' || key === 'canManageExpenses') ? !!rolePerms.canViewReports && rolePerms[key] !== false : !!rolePerms[key];
         const on = roleOn && v[key] !== false;
         return (
           <label key={key} className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-[11px] font-bold ${roleOn ? 'cursor-pointer border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200' : 'opacity-60 border-dashed border-slate-300 dark:border-slate-700 text-slate-500'}`}>

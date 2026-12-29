@@ -364,7 +364,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
     settings.defaultSessionOnLaunch || 'employee'
   );
   // تعديل المحاسبة: إن لم يُحدَّد صراحةً يبدأ بقيمة «التقارير» نفسها (فلا يتغير سلوك أحد عند التحديث)
-  const withAcc = (base: RolePermissions, over: any): RolePermissions => { const m: any = { ...base, ...(over || {}) }; if (m.canManageAccounting === undefined) m.canManageAccounting = !!m.canViewReports; return m; };
+  const withAcc = (base: RolePermissions, over: any): RolePermissions => { const m: any = { ...base, ...(over || {}) }; if (m.canManageAccounting === undefined) m.canManageAccounting = !!m.canViewReports; if (m.canManageExpenses === undefined) m.canManageExpenses = !!m.canViewReports; return m; };
   const [employeePermissions, setEmployeePermissions] = useState<RolePermissions>(withAcc(DEFAULT_EMPLOYEE_PERMISSIONS, settings.employeePermissions));
   const [supervisorPermissions, setSupervisorPermissions] = useState<RolePermissions>(withAcc(DEFAULT_SUPERVISOR_PERMISSIONS, settings.supervisorPermissions));
   const [showSupervisorPin, setShowSupervisorPin] = useState(false);
@@ -3489,6 +3489,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canViewCustomers' as const, label: 'الدخول لسجل الزبائن وحسابات الديون', desc: 'رؤية كشوفات الديون (محظور افتراضياً)' },
                   { key: 'canViewReports' as const, label: 'الدخول لسجل الأرباح والتقارير المالية', desc: 'أرباح المتجر ورأس المال (محظور افتراضياً)' },
                   { key: 'canManageAccounting' as const, label: 'تعديل المحاسبة (قيود ومستندات ورواتب وأقساط)', desc: 'من يملك التقارير يرى المحاسبة دائمًا؛ هذا الخيار يسمح له بالتعديل أيضًا' },
+                  { key: 'canManageExpenses' as const, label: 'تعديل المصروفات (إضافة وتعديل وحذف)', desc: 'من يملك التقارير يرى المصروفات دائمًا؛ هذا الخيار يسمح له بالتعديل أيضًا' },
                   { key: 'canAccessShifts' as const, label: 'الدخول لسجل وتبويب الشفتات', desc: 'معاينة شفتات العمل ومبيعاتها وقوائمها' },
                   { key: 'canManageShifts' as const, label: 'بدء وإنهاء الشفتات', desc: 'تشغيل مؤقت الشفت وإنهائه' },
                   { key: 'canConfigureShifts' as const, label: 'إعداد قوالب الشفتات', desc: 'إضافة وتعديل الشفتات المعدّة مسبقاً ورموزها' },
@@ -3563,6 +3564,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
                   { key: 'canDeleteProduct' as const, label: 'حذف مادة من المخزن', desc: 'حذف صنف نهائياً من قائمة المواد (محظور افتراضياً للمشرف)' },
                   { key: 'canViewReports' as const, label: 'الدخول لسجل الأرباح والتقارير المالية', desc: 'أرباح المتجر ورأس المال' },
                   { key: 'canManageAccounting' as const, label: 'تعديل المحاسبة (قيود ومستندات ورواتب وأقساط)', desc: 'من يملك التقارير يرى المحاسبة دائمًا؛ هذا الخيار يسمح له بالتعديل أيضًا' },
+                  { key: 'canManageExpenses' as const, label: 'تعديل المصروفات (إضافة وتعديل وحذف)', desc: 'من يملك التقارير يرى المصروفات دائمًا؛ هذا الخيار يسمح له بالتعديل أيضًا' },
                   { key: 'canAccessSettings' as const, label: 'الدخول لشاشة الإعدادات العامة', desc: 'إعدادات النظام والنسخ الاحتياطي' },
                 ].map((item) => (
                   <label

@@ -44,7 +44,7 @@ const lbl = 'block text-[11px] font-bold text-slate-600 mb-0.5';
 const isWeightedProduct = (p?: Product) => Boolean(p && (p.isWeighted || p.unit === 'كغم' || p.unit === 'كيلو'));
 
 export function AiScanModal({ onClose }: { onClose: () => void }) {
-  const { products, settings, updateSettings, applyStockChanges, currentUser, formatMoney } = useApp() as any;
+  const { products, settings, updateSettings, applyStockChanges, currentUser, formatMoney, hasPermission } = useApp() as any;
   const prods: Product[] = products;
   const showDates = settings.enableProductExpiry === true;
   const trackBatches = showDates && settings.trackExpiryBatches !== false;
@@ -304,6 +304,7 @@ export function AiScanModal({ onClose }: { onClose: () => void }) {
 
   const save = () => {
     if (hasErrors || included.length === 0) return;
+    if (hasPermission && !hasPermission('canAddNewProduct')) { alert('ليست لديك صلاحية إضافة مواد أو تعديل المخزون.'); return; }
     if (supplierChoice === 'new' && !newSupplierName.trim()) { alert('اكتب اسم المورد الجديد أو اختر «بدون مورد».'); return; }
     const note = supplierLabel
       ? `استلام من ${supplierLabel} (قراءة صورة بالذكاء الاصطناعي)`

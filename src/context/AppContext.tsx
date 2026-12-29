@@ -1203,6 +1203,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // تعديل المحاسبة: يتبع «التقارير» إلا إذا أُغلق صراحةً (false). بذلك لا يفقد أحد شيئًا يوم التحديث.
     if (action === 'canManageAccounting') return permissions.canManageAccounting !== false && !!permissions.canViewReports;
+    if (action === 'canManageExpenses') return permissions.canManageExpenses !== false && !!permissions.canViewReports;
     return !!permissions[action];
   };
 
@@ -2580,7 +2581,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const debtCustomer = data.customerId ? customers.find(c => c.id === data.customerId) : undefined;
     const previousDebt = debtCustomer ? (Number(debtCustomer.totalDebt) || 0) : 0;
     // الزيادة المدفوعة عن قيمة القائمة تُخصم من الدين القديم (للزبون المسجل فقط)
-    const extraPaid = debtCustomer ? Math.max(0, Math.round((Number(data.extraPaid) || 0) * 1000) / 1000) : 0;
+    // خصم الزيادة من دين الزبون = قبض دفعة دين: يحتاج صلاحية استلام الديون
+    const extraPaid = debtCustomer && hasPermission('canReceiveDebtPayment') ? Math.max(0, Math.round((Number(data.extraPaid) || 0) * 1000) / 1000) : 0;
     const currentTotalDebt = previousDebt + remainingAmount - extraPaid;
 
     // بصمة التحقق الخاصة بالمتجر
@@ -3357,12 +3359,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // ---- المواد والمجاميع ----
     let subtotal = 0;
     let totalCost = 0;
+    // تحقق من قيم النموذج: كمية موجبة محدودة، وسعر وخصم سطر غير سالبين
+    for (const i of data.items as InvoiceItem[]) {
+      const q = Number(i.quantity), up = Number(i.unitPrice), d = Number(i.discount) || 0;
+      if (!Number.isFinite(q) || q <= 0 || q > 1e7) return { success: false, error: 'كمية غير صالحة في إحدى المواد.' };
+      if (!Number.isFinite(up) || up < 0 || up > 1e12 || !Number.isFinite(d) || d < 0) return { success: false, error: 'سعر أو خصم غير صالح في إحدى المواد.' };
+    }
     const items: InvoiceItem[] = data.items.map((i: InvoiceItem) => {
       const ppc = i.piecesPerCarton || 1;
       const qty = Number(i.quantity) || 0;
       const deductedPieces = i.isWeighted ? qty : i.unitType === 'carton' ? qty * ppc : qty;
       const cost = i.isGift && !giftCostCounted ? 0 : (Number(i.costPrice) || 0);
-      const lineNet = Math.max(0, (Number(i.unitPrice) || 0) * qty - (Number(i.discount) || 0));
+      const lineNet = Math.max(0, (Number(i.unitPrice) || 0) * qty - Math.min(Math.max(0, Number(i.discount) || 0), (Number(i.unitPrice) || 0) * qty));
       subtotal += lineNet;
       totalCost += cost * qty;
       return {
@@ -3379,7 +3387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const discount = Math.max(0, Number(data.discount) || 0);
     const total = Math.max(0, subtotal - discount);
-    const paidAmount = data.type === 'direct' ? total : Math.max(0, Number(data.paidAmount) || 0);
+    const paidAmount = data.type === 'direct' ? total : Math.min(total, Math.max(0, Number(data.paidAmount) || 0));
     const remainingAmount = Math.max(0, total - paidAmount);
     const status: InvoiceStatus = remainingAmount === 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
     const rawNetProfit = total - totalCost;
