@@ -1202,6 +1202,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
+    // تعديل المحاسبة: يتبع «التقارير» إلا إذا أُغلق صراحةً (false). بذلك لا يفقد أحد شيئًا يوم التحديث.
+    if (action === 'canManageAccounting') return permissions.canManageAccounting !== false && !!permissions.canViewReports;
     return !!permissions[action];
   };
 
