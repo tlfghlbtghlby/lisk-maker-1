@@ -1162,6 +1162,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
   }, [sessionRole, settings.enableSupervisor, settings.enableEmployee, (currentUser as any)?.enableSupervisor, (currentUser as any)?.enableEmployee]);
 
+  // مشرف حُذف من القائمة (من جهاز آخر) وما زال مسجّلًا هنا: تُنهى جلسته ويُعاد الجهاز للموظف
+  useEffect(() => {
+    if (sessionRole !== 'supervisor' || !activeSupervisorId) return;
+    const list = settings.supervisors || [];
+    if (list.length === 0 || list.some(x => x.id === activeSupervisorId)) return;
+    if (!featureOn('enableEmployee')) return;
+    setSessionRole('employee');
+    setActiveSupervisorId(null);
+    try { localStorage.setItem('active_session_role', 'employee'); localStorage.removeItem('active_supervisor_id'); } catch {}
+  }, [sessionRole, activeSupervisorId, settings.supervisors]);
+
   // القيود الفرعية (شفت/مشرف) لا تفتح أبداً ما هو مغلق في صلاحيات الدور: false فقط تُغلق
   const applyRestrictions = (base: RolePermissions, restrict?: Partial<RolePermissions>): RolePermissions => {
     if (!restrict) return base;
@@ -1174,6 +1185,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (sessionRole === 'admin') return DEFAULT_ADMIN_PERMISSIONS;
     if (sessionRole === 'supervisor') {
       const currentSup = (settings.supervisors || []).find(s => s.id === activeSupervisorId);
+      // مشرف مسجَّل الدخول بمعرّفه لكنه لم يعد في القائمة: لا صلاحيات مشرف له (تقع عليه صلاحيات الموظف)
+      if (activeSupervisorId && !currentSup) {
+        const roleEmp0: RolePermissions = { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...(settings.employeePermissions || {}) };
+        return roleEmp0;
+      }
       const role: RolePermissions = { ...DEFAULT_SUPERVISOR_PERMISSIONS, ...(settings.supervisorPermissions || {}) };
       const base = applyRestrictions(role, currentSup?.permissions);
       if (currentSup && currentSup.canConfigureShifts === false) base.canConfigureShifts = false;
@@ -3224,6 +3240,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hasPermission('canReturnInvoice') && !grantAllows('return', gid)) return fail('⚠️ لا تملك صلاحية استرجاع المواد.');
     const valid = (lines || []).filter(l => l && l.productId && Number(l.quantity) > 0);
     if (valid.length === 0) return fail('أضف مادة واحدة على الأقل للإرجاع.');
+    // سعر الإرجاع: لا سالب ولا غير رقمي، ولغير المدير لا يزيد عن أعلى سعر بيع للمادة
+    for (const l of valid) {
+      const up = Number(l.unitPrice), q = Number(l.quantity);
+      if (!Number.isFinite(up) || up < 0 || !Number.isFinite(q) || q > 1e7) return fail('سعر أو كمية غير صالحة في الإرجاع.');
+      if (sessionRole !== 'admin') {
+        const pr: any = products.find(x => x.id === l.productId);
+        const top = pr ? Math.max(Number(pr.retailPrice) || 0, Number(pr.wholesalePrice) || 0, Number(pr.superWholesalePrice) || 0, Number(pr.specialPrice) || 0) : 0;
+        if (pr && top > 0 && up > top) return fail(`سعر إرجاع «${l.name || pr.name}» أعلى من سعر بيعها (${top}). اطلب المدير أو صحّح السعر.`);
+      }
+    }
     const refund = valid.reduce((a, l) => a + Math.round(Number(l.quantity) * (Number(l.unitPrice) || 0)), 0);
     valid.forEach(l => adjustStock(l.productId, Number(l.quantity)));
 
@@ -4408,6 +4434,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteShift = async (shiftId: string) => {
+    if (!hasPermission('canDeleteInvoice') || !hasPermission('canManageShifts')) return;
     const currentUid = currentUser?.uid;
     moveToTrash('shifts', shifts.filter(s => s.id === shiftId), x => `شفت رقم ${x.shiftNumber ?? ''}`);
     const updated = shifts.filter(s => s.id !== shiftId);

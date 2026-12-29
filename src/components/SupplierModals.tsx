@@ -164,7 +164,9 @@ export function ReceiveGoodsModal({ supplier, suppliers, onClose, onSave }: {
   onClose: () => void;
   onSave: (supplierId: string, txn: SupplierTxn, stock: { id: string; delta: number; note: string; productionDate?: string; expiryDate?: string; costPrice?: number; piecesPerCarton?: number }[]) => void;
 }) {
-  const { products, settings, formatMoney } = useApp() as any;
+  const { products, settings, formatMoney, hasPermission } = useApp() as any;
+  // تعديل سعر البيع عند الاستلام يحتاج صلاحية تعديل الأسعار (تكلفة الشراء تبقى تُسجَّل دائمًا لأنها قيد شراء)
+  const sellAllowed = hasPermission?.('canEditProductPrice') !== false;
   const [supId, setSupId] = useState(supplier?.id || '');
   const sup = suppliers.find((s) => s.id === supId) || null;
   const [rep, setRep] = useState('');
@@ -174,7 +176,8 @@ export function ReceiveGoodsModal({ supplier, suppliers, onClose, onSave }: {
   const [lines, setLines] = useState<Line[]>([]);
   const [paid, setPaid] = useState('');
   const [updateCost, setUpdateCost] = useState(true);
-  const [updateSell, setUpdateSell] = useState(true);
+  const [updateSell0, setUpdateSell] = useState(true);
+  const updateSell = updateSell0 && sellAllowed;
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
   const showDates = settings.enableProductExpiry === true;
@@ -447,7 +450,7 @@ export function ReceiveGoodsModal({ supplier, suppliers, onClose, onSave }: {
           تحديث سعر تكلفة المواد في المخزون بسعر هذا الاستلام
         </label>
         <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-          <input type="checkbox" checked={updateSell} onChange={(e) => setUpdateSell(e.target.checked)} className="w-4 h-4 accent-emerald-600" data-testid="recv-update-sell" />
+          <input type="checkbox" checked={updateSell} disabled={!sellAllowed} onChange={(e) => setUpdateSell(e.target.checked)} className="w-4 h-4 accent-emerald-600" data-testid="recv-update-sell" />
           تحديث سعر البيع في المخزون إذا غيّرته هنا
         </label>
 

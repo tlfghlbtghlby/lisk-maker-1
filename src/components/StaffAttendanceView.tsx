@@ -37,10 +37,19 @@ export default function StaffAttendanceView() {
     setMsg({ ok: true, text: r.kind === 'in' ? `أهلاً ${e.name} — تم تسجيل الحضور ${r.time}${r.late ? ` (تأخير ${r.late} د)` : ''}` : `إلى اللقاء ${e.name} — تم تسجيل الانصراف ${r.time}` });
   };
 
+  // قفل مؤقت بعد 5 محاولات خاطئة متتالية (يمنع تجريب الأكواد لتسجيل حضور زميل)
+  const failsRef = useRef({ n: 0, until: 0 });
   const submitCode = () => {
     const c = code.trim(); setCode('');
+    const now = Date.now();
+    if (failsRef.current.until > now) { setMsg({ ok: false, text: `محاولات خاطئة كثيرة. انتظر ${Math.ceil((failsRef.current.until - now) / 1000)} ثانية` }); return; }
     const e = c ? emps.find(x => x.code === c) : null;
-    if (!e) { setMsg({ ok: false, text: 'رمز غير صحيح' }); return; }
+    if (!e) {
+      failsRef.current.n += 1;
+      if (failsRef.current.n >= 5) { failsRef.current = { n: 0, until: now + 60_000 }; setMsg({ ok: false, text: 'محاولات خاطئة كثيرة. انتظر دقيقة' }); return; }
+      setMsg({ ok: false, text: 'رمز غير صحيح' }); return;
+    }
+    failsRef.current.n = 0;
     void doPunch(e, 'code');
   };
 

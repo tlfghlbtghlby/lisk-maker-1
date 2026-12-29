@@ -1065,7 +1065,7 @@ export const ShiftsView: React.FC<ShiftsViewProps> = ({ onViewInvoice }) => {
                                 <span>إظهار معلومات الشفت</span>
                               </button>
 
-                              {hasPermission('canDeleteInvoice') && (
+                              {hasPermission('canDeleteInvoice') && hasPermission('canManageShifts') && (
                                 <button
                                   type="button"
                                   onClick={() => handleDelete(shift)}
