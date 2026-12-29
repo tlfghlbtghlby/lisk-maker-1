@@ -352,14 +352,16 @@ export const SalesRepsView: React.FC<SalesRepsViewProps> = ({ onViewInvoice }) =
   );
 
   // Export CSV
+  // خلية CSV آمنة: تضاعف الاقتباس وتبطل الصيغ (= + - @ Tab CR)
+  const csvText = (v: any) => { let t = String(v ?? ''); if (/^[\s]*[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const handleExportCSV = () => {
     const headers = showProfit
       ? ['المادة', 'الكود', 'الوحدة', 'الكمية المباعة', 'إجمالي المبيعات', 'تكلفة الشراء', 'أرباح المندوب', 'أرباح المالك']
       : ['المادة', 'الكود', 'الوحدة', 'الكمية المباعة', 'إجمالي المبيعات', 'أرباح المندوب'];
     const rows = soldProductsList.map(p => [
-      `"${p.name}"`,
-      `"${p.code}"`,
-      `"${p.unit}"`,
+      csvText(p.name),
+      csvText(p.code),
+      csvText(p.unit),
       p.totalQty,
       p.totalSales,
       ...(showProfit ? [p.totalCost] : []),

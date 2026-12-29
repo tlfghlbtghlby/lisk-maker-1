@@ -66,6 +66,8 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
     const items = (r.items || []).map((i: any) => { const p = products.find((x: any) => x.id === i.id); return { productId: i.id, productName: i.name, code: i.barcode || p?.code || '', unit: p?.unit || 'قطعة', priceType: 'retail', unitType: 'piece', costPrice: p?.costPrice || 0, unitPrice: i.price, quantity: i.qty, total: i.price * i.qty }; });
     return { id: 'rsv_' + r.id, invoiceNumber: 'طلب-' + r.id.slice(0, 4).toUpperCase(), type: credit ? 'credit' : 'direct', customerId: c?.id, customerName: cName(r), customerPhone: cPhone(r), items, subtotal: r.total, discount: 0, total: r.total, paidAmount: 0, remainingAmount: r.total, previousDebt: c?.totalDebt || 0, currentTotalDebt: (c?.totalDebt || 0) + (credit ? r.total : 0), status: 'unpaid', notes: r.meta?.note2 || r.note || '', date: r.created_at, totalCost: 0, netProfit: 0, salesRepName: r.meta?.repName, showRepOnInvoice: !!r.meta?.repName };
   };
+  // تيليجرام يقرأ HTML: نهرّب النص (أسماء المواد والملاحظة تأتي من الزبون) قبل الإرسال. واتساب يبقى نصًا عاديًا
+  const tgSafe = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const confirmText = (r: Reservation, note2: string) => {
     const lines = (r.items || []).map((i, n) => `${n + 1}) ${i.name} × ${i.qty} = ${m(i.price * i.qty)}`);
     return [`✅ تم تأكيد طلبك — ${settings.storeName || ''}`, '', ...lines, '', `المجموع: ${m(r.total)}`, note2 ? `\n📝 ${note2}` : ''].join('\n').trim();
@@ -87,7 +89,7 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
     const text = confirmText(r2, f.note2); const sent: string[] = [];
     const tgs = settings.telegram;
     if (f.sendTg && f.customerId && featureOn('enableTelegram') && tgs?.secret && currentUser?.uid) {
-      try { const x: any = await tgNotify({ storeUid: currentUser.uid, secret: tgs.secret, customerId: f.customerId, customerText: text }); if (Number(x?.sent) > 0) { sent.push('تليجرام'); void updateReservationMeta(owner, r.id, { sentTg: true }); } } catch {}
+      try { const x: any = await tgNotify({ storeUid: currentUser.uid, secret: tgs.secret, customerId: f.customerId, customerText: tgSafe(text) }); if (Number(x?.sent) > 0) { sent.push('تليجرام'); void updateReservationMeta(owner, r.id, { sentTg: true }); } } catch {}
     }
     if (sent.length) say(`✓ أُرسل التأكيد عبر ${sent.join(' و')}`);
     if (f.sendWa && normalizeWaPhone(f.phone)) setPreview({ r: r2, auto: true, text });
