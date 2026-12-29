@@ -54,9 +54,21 @@ let state: S = { list: [], error: '', loaded: false };
 const subs = new Set<() => void>();
 const set = (s: S) => { state = s; subs.forEach(f => f()); };
 let timer: any = null; let curStore = '';
+/** تنقية الحجز القادم من السحابة (يكتبه زبون مجهول): كمية موجبة محدودة، سعر غير سالب، والمجموع يُحسب من الأسطر لا من حقل مرسل */
+export function normalizeReservation(r: Reservation): Reservation {
+  const raw: any[] = Array.isArray(r?.items) ? (r.items as any[]) : [];
+  const items: ReservationItem[] = [];
+  for (const i of raw.slice(0, 100)) {
+    const qty = Number(i?.qty); const price = Number(i?.price);
+    if (!(qty > 0) || !isFinite(qty)) continue;
+    items.push({ ...i, id: String(i?.id ?? ''), name: String(i?.name ?? '').slice(0, 120), qty: Math.min(qty, 100000), price: isFinite(price) && price > 0 ? Math.min(price, 1e9) : 0 });
+  }
+  return { ...r, items, total: Math.round(items.reduce((n, i) => n + i.price * i.qty, 0) * 100) / 100 };
+}
+
 export async function refreshReservations() {
   if (!curStore) return;
-  try { set({ list: await fetchReservations(curStore) || [], error: '', loaded: true }); } catch (e: any) { set({ ...state, error: e?.message || 'خطأ', loaded: true }); }
+  try { set({ list: (await fetchReservations(curStore) || []).map(normalizeReservation), error: '', loaded: true }); } catch (e: any) { set({ ...state, error: e?.message || 'خطأ', loaded: true }); }
 }
 export function startReservations(store: string | null) {
   if (timer) { clearInterval(timer); timer = null; }

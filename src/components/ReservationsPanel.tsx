@@ -74,6 +74,9 @@ export default function ReservationsPanel({ owner, inline, bar }: { owner: strin
   // ===== قبول بعد تأكيد المعلومات =====
   const accept = async (r: Reservation, f: { name: string; phone: string; address: string; customerId: string; note2: string; sendTg: boolean; sendWa: boolean }) => {
     const short = (r.items || []).filter(i => { const p = products.find((x: any) => x.id === i.id); return p && p.stock < i.qty; }).map(i => i.name);
+    // سعر أقل بكثير من سعر المادة عندك (الوحدات الأكبر كالدزينة والكرتون أغلى دائمًا للوحدة): قد يكون الحجز معدّلًا
+    const cheap = (r.items || []).filter(i => { const p = products.find((x: any) => x.id === i.id); if (!p) return false; const lo = Math.min(Number(p.retailPrice) || 0, Number(p.wholesalePrice) || Number(p.retailPrice) || 0); return lo > 0 && i.price < lo * 0.6; }).map(i => i.name);
+    if (cheap.length && !confirm(`سعر أقل بكثير من سعر المادة عندك في: ${cheap.join('، ')}\nراجع الأسعار قبل القبول. هل تقبل الطلب؟`)) return;
     if (short.length && !confirm(`الكمية المتوفرة أقل من المطلوب في: ${short.join('، ')}\nهل تقبل الطلب رغم ذلك؟`)) return;
     const ok = await setStatus(r, ['new'], 'accepted'); if (!ok) { setConfirmR(null); return; }
     saveBind(r.id, f.customerId || '');
