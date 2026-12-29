@@ -36,3 +36,4 @@
 
 ## 3.0.16 (2026-12-29): إلغاء الديون بين الفروع، ونقل المخزون محلياً
 - `branch-link` v10 منشورة: حُذفت ledger_* وreq_list وreq_deduct_* ونوعا الطلب transfer/debt_payment. بقي catalog_pull فقط. جدولا branch_ledger وbranch_requests كانا فارغين عند الحذف.
+- 3.0.17: `branch-link` v11 منشورة: حُذفت كل طلبات الفروع (req_add/inbox/req_claim/req_finish/req_source). نسخ الأسعار صار محلياً على الجهاز.
