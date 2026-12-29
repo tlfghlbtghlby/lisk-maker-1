@@ -213,7 +213,7 @@ Deno.serve(async (req) => {
       const detail = (await res.text().catch(() => '')).slice(0, 300);
       console.error('gemini_error', model, res.status, detail);
       await refund(storeId);
-      return json({ error: 'provider_error', status: res.status, detail }, 502);
+      return json({ error: 'provider_error', status: res.status }, 502); // النص التشخيصي يبقى في السجل فقط (البند 92)
     }
 
     const data = await res.json().catch(() => null);

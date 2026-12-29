@@ -37,3 +37,8 @@
 ## 3.0.16 (2026-12-29): إلغاء الديون بين الفروع، ونقل المخزون محلياً
 - `branch-link` v10 منشورة: حُذفت ledger_* وreq_list وreq_deduct_* ونوعا الطلب transfer/debt_payment. بقي catalog_pull فقط. جدولا branch_ledger وbranch_requests كانا فارغين عند الحذف.
 - 3.0.17: `branch-link` v11 منشورة: حُذفت كل طلبات الفروع (req_add/inbox/req_claim/req_finish/req_source). نسخ الأسعار صار محلياً على الجهاز.
+
+## 3.0.19 (2026-12-30): بنود 91–96 و98/99 وكتالوج
+- منشورة: `r2-media` v4 (91)، `scan-items` v21 (92)، `session-api` v5 (93)، `shop-revoke` v2 (94)، `telegram-bot` v15 (98/99). كلها مطابقة للمستودع.
+- `staff-api`: لم تكن منشورة أصلًا؛ نُشرت خطأً ثم استُبدلت بنسخة معطّلة ترد 410 (v2). ملف المستودع يحوي الكود الحقيقي مع تعديلي 95/96 ولا يُنشر إلا بقرار منك.
+- قاعدة المشروع: `012_catalog_tables_revoke.sql` مطبّقة (سحب صلاحيات جدولي catalog_names/catalog_seen عن anon وauthenticated؛ الدوال ما زالت تعمل).

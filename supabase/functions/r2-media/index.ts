@@ -57,10 +57,11 @@ Deno.serve(async (req) => {
   let b: any; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
   const uid = String(b?.uid || '').slice(0, 120), ph = b?.passwordHash, action = String(b?.action || '');
   if (!uid.startsWith('user_') || !isHash(ph)) return json({ error: 'denied' }, 403);
-  if (!allow(`r2:${uid}`, 600)) return json({ error: 'rate_limited' }, 429);
   const get = async (id: string) => ((await sb.from('documents').select('data').eq('collection', 'users').eq('id', id).maybeSingle()).data as any)?.data;
   let rec = await get(uid); if (!rec && uid === ADMIN_UID) rec = await get(LEGACY_ADMIN);
   if (!rec || rec.isActive === false || !isHash(rec.passwordHash) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
+  // الحد يُحسب بعد التحقق من الهوية: لا يستطيع غريب استهلاك حصة محل بمعرّف يدّعيه (البند 91)
+  if (!allow(`r2:${uid}`, 600)) return json({ error: 'rate_limited' }, 429);
   if (uid !== ADMIN_UID && expiredAcct(rec)) return json({ error: 'expired' }, 403);
   if (rec.enableR2Images !== true) return json({ error: 'not_enabled' }, 403);
   const { data: r2 } = await sb.from('shop_r2').select('account_id,access_key_id,secret_access_key,bucket,public_base').eq('uid', uid).maybeSingle();
