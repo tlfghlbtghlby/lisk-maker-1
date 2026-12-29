@@ -93,6 +93,12 @@ export const inboxList = async (): Promise<BranchRequest[]> => (await call('inbo
 /** يستلم الطلب ذرّياً: يرجع الطلب لمرة واحدة فقط (null إن سبقك أحد). */
 export const reqClaim = async (id: string): Promise<BranchRequest | null> => (await call('req_claim', { id }, true)).request || null;
 export const reqFinish = async (id: string, status: 'done' | 'rejected', result = ''): Promise<void> => { await call('req_finish', { id, status, result }, true); };
+/** المرسل يحجز خصم نقل مؤكَّد: true لجهاز واحد فقط. null = لا يدعمه الخادم بعد (يُكمل بالطريقة القديمة)، false = جهاز آخر يخصمه الآن أو حُذف الطلب. */
+export const reqDeductClaim = async (id: string): Promise<boolean | null> => {
+  try { return !!(await call('req_deduct_claim', { id }, true)).first; } catch (e: any) { return String(e?.message) === 'gone' ? false : null; }
+};
+/** بعد الخصم: يُحذف الطلب من الخادم. */
+export const reqDeductDone = async (id: string): Promise<void> => { try { await call('req_deduct_done', { id }, true); } catch { /* يُنظَّف بعد 30 يوماً */ } };
 /** جلسة قراءة لمصدر طلب نسخ كتالوج استلمتَه (claimed). */
 export const reqSource = async (id: string): Promise<{ access_token: string; cloud: NonNullable<Branch['cloud']>; sourceUid: string }> => {
   const j = await call('req_source', { id }, true);

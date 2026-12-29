@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { inboxList, reqClaim, reqFinish, reqList, reqSource, type BranchRequest } from '../utils/branches';
+import { inboxList, reqClaim, reqDeductClaim, reqDeductDone, reqFinish, reqList, reqSource, type BranchRequest } from '../utils/branches';
 import { fetchProductsWith, planSync, PRICE_FIELD_LABELS, type SyncPlan } from '../utils/branchCatalog';
 import { phoneKey } from '../utils/branchDebts';
 import { productMatcher } from '../utils/copiedLists';
@@ -45,10 +45,13 @@ export const BranchInboxHost: React.FC = () => {
       // نقل أرسلناه وأكّده المستلم: نحذف الكميات من مخزوننا الآن (مرة واحدة لكل طلب)
       const mine = (await reqList().catch(() => [])).filter((x) => x.type === 'transfer' && x.from === uid && x.status === 'done' && !refundedSet().has(x.id));
       for (const r of mine) {
+        // حجز الخصم في الخادم: جهاز واحد فقط يخصم (لا ازدواج بين أجهزة المحل ولا بعد مسح بيانات المتصفح)
+        const first = await reqDeductClaim(r.id);
+        if (first === false) continue; // جهاز آخر يخصمه الآن أو حُذف الطلب؛ يُعاد الفحص في الجولة التالية
         const find = productMatcher(live.current.products); const upd: Product[] = [];
         for (const l of r.payload?.lines || []) { const p = find(l.code, l.name); if (p) upd.push({ ...p, stock: Math.max(0, Math.round(((Number(p.stock) || 0) - Number(l.qty)) * 1000) / 1000), updatedAt: new Date().toISOString() }); }
-        if (upd.length) { const res = await live.current.addProductsBulk(upd); if (res?.success) { markRefunded(r.id); note('أكّد المستلم نقل المخزون وحُذفت الكميات من مخزونك.'); } }
-        else markRefunded(r.id);
+        if (upd.length) { const res = await live.current.addProductsBulk(upd); if (res?.success) { markRefunded(r.id); if (first) await reqDeductDone(r.id); note('أكّد المستلم نقل المخزون وحُذفت الكميات من مخزونك.'); } }
+        else { markRefunded(r.id); if (first) await reqDeductDone(r.id); }
       }
       setPulls(inbox.filter((x) => x.type === 'catalog_pull'));
     } catch { /* لا اتصال/لا فروع */ } finally { working.current = false; }
