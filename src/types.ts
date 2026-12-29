@@ -494,6 +494,8 @@ export interface PresetShift {
   id: string;
   name: string;
   code: string;
+  /** هاش PBKDF2 للكود (الخطوة 1: يُكتب بجانب code النصي ولا يُستعمل في التحقق ما دام النص موجودًا؛ الخطوة 2 لاحقًا: يُمسح النص ويبقى الهاش) */
+  codeHash?: string;
   /** اسم الكاشير الذي يعمل على هذا الشفت (يظهر في القوائم وشريط الشفت) */
   cashierName?: string;
   notes?: string;
