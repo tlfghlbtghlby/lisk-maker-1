@@ -821,12 +821,7 @@ export async function verifyAccountPassword(
   const clean = (password || '').trim();
   if (!clean || !user) return false;
 
-  // 1) التجزئة المحفوظة في الجلسة (تعمل دون اتصال)
-  if (isPasswordHash(user.passwordHash) && (await verifyPassword(clean, user.passwordHash))) {
-    return true;
-  }
-
-  // 2) أحدث نسخة من السحابة (مثلاً بعد تغيير كلمة المرور من جهاز آخر)
+  // 1) أحدث نسخة من السحابة أولاً (كي لا تبقى كلمة المرور القديمة صالحة على جهاز لم يُحدَّث بعد تغييرها)
   if (user.uid) {
     try {
       const record = await getOwnAccount(user.uid);
@@ -834,6 +829,11 @@ export async function verifyAccountPassword(
     } catch {
       /* لا اتصال: نكتفي بنتيجة التحقق المحلي */
     }
+  }
+
+  // 2) التجزئة المحفوظة في الجلسة: بديل دون اتصال فقط
+  if (isPasswordHash(user.passwordHash) && (await verifyPassword(clean, user.passwordHash))) {
+    return true;
   }
   return false;
 }

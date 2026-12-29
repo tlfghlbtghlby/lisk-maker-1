@@ -827,9 +827,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // مزامنة activeShift عند تبديل المستخدم أو الجلسة لضمان عزله التام لكل متجر ولكل حساب
   // نشر قائمة الموظفين لبرنامج «تسجيل الموظفين» تلقائياً عند تغييرها (فقط إن أُنشئ مفتاح للبرنامج)
   const staffEmps = (settings as any)?.accounting?.employees;
+  const staffHadRef = useRef(false); // رأينا موظفين بعد تحميل الحساب: الفراغ بعدها حذف متعمَّد لا تحميل ناقص
   useEffect(() => {
     // لا ننشر قائمة فارغة أو غير مؤكدة من السحابة تلقائياً (كانت تمحو موظفي برنامج الحضور)
-    if (!Array.isArray(staffEmps) || staffEmps.length === 0 || !currentUser?.uid || cloudLoadedRef.current !== currentUser.uid) return;
+    if (!Array.isArray(staffEmps) || !currentUser?.uid || cloudLoadedRef.current !== currentUser.uid) return;
+    if (staffEmps.length === 0) {
+      if (!staffHadRef.current) return;
+      staffHadRef.current = false; // حُذف آخر موظف عمداً: ننشر قائمة فارغة كي لا يبقى المحذوف مقبولاً في التسجيل
+    } else staffHadRef.current = true;
     const t = setTimeout(() => { void autoPublishStaffEmployees(staffEmps).catch(() => {}); }, 5000);
     return () => clearTimeout(t);
   }, [staffEmps, currentUser?.uid]);

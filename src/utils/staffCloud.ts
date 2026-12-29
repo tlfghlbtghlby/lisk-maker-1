@@ -32,13 +32,14 @@ export async function staffKeyCount(): Promise<number> { return ((await getDoc('
 
 /** ينشئ مفتاحاً جديداً (يبقى آخر 4 مفاتيح فعّالة) ويرجع نصه الكامل ليُنسخ أو يُمسح. المخزّن في السحابة تجزئته فقط.
  *  صيغة المفتاح MFK2: عنوان سحابة المحل + مفتاحها العام + السرّ؛ برنامج التسجيل يكلّم سحابة المحل مباشرة بلا وسيط. */
-export async function createStaffKey(): Promise<string> {
+export async function createStaffKey(emps?: Employee[]): Promise<string> {
   const u = uid(); if (!u) throw new Error('no user');
   const c = getShopCloudCfg(u); if (!c) throw new Error('no cloud');
   const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
   const keys = (((await getDoc('r_staff', 'keys'))?.keys || []) as any[]).slice(-3);
   keys.push({ hash: await sha256(secret), at: new Date().toISOString() });
   await putDoc('r_staff', 'keys', { keys });
+  if (emps) await publishStaffEmployees(emps).catch(() => {}); // القائمة المنشورة قد تكون قديمة قبل وجود مفتاح
   const b = btoa(unescape(encodeURIComponent(JSON.stringify({ r: c.url, k: c.anonKey, s: secret })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return 'MFK2-' + b;
 }
