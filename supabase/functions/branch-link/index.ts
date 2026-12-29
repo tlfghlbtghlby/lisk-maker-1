@@ -7,6 +7,7 @@
 //  ledger_list: {op:'ledger_list'}                  ← {ok, entries:[{id,from,to,amount,note,at,voided}]}
 //  ledger_add:  {op:'ledger_add', from, to, amount, note?}  (من يدين لمن؛ الأطراف: المالك أو فرع مربوط)
 //  ledger_void: {op:'ledger_void', id}              (إلغاء قيد بلا حذفه)
+//  req_deduct_claim / req_deduct_done: {op, id}  (المرسل يخصم نقلاً مؤكَّداً مرة واحدة ثم يُحذف الطلب)
 //  auth:   {op:'auth', branchUid}                  ← {ok, session, cloud}  (جلسة سحابة الفرع عبر shop-auth؛ هاش الفرع لا يغادر الخادم)
 // perm 'read' تُحفظ وتُعاد للواجهة لتخفي أزرار التعديل فقط؛ لا يفرضها الخادم لأن جلسة السحابة واحدة. shortcut: فرض القراءة فقط يحتاج مستخدماً تقنياً بصلاحية قراءة، عند الحاجة.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -64,6 +65,21 @@ async function audit(owner: string, branch: string, action: string) {
 // مالك السجل من معرّفه (owner__وقت ISO__عشوائي): مطابقة تامة، فلا يرى حساب اسمه بداية اسم آخر سجلات الآخر (البند 82). يعمل على السجلات القديمة بلا ترحيل.
 const ID_RE = /^(.+)__(\d{4}-\d{2}-\d{2}T[\d:.]+Z)__[A-Za-z0-9-]{1,40}$/;
 const ownerOfId = (id: string): string => ID_RE.exec(id)?.[1] ?? '';
+
+// تنظيف: طلبات الفروع (نقل/تسديد/نسخ) الأقدم من 30 يوماً تُحذف بأي حالة. دفتر الحسابات (branch_ledger) لا يُمسّ لأنه حساب مالي دائم.
+const REQ_KEEP_MS = 30 * 86400_000;
+const lastPrune = new Map<string, number>();
+async function pruneRequests(uid: string): Promise<void> {
+  const now = Date.now();
+  if (now - (lastPrune.get(uid) || 0) < 3600_000) return;
+  lastPrune.set(uid, now);
+  if (lastPrune.size > 2000) lastPrune.clear();
+  try {
+    const { data } = await sb.from('documents').select('id').eq('collection', 'branch_requests').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: true }).limit(200);
+    const old = (data || []).map((r: any) => String(r.id)).filter((i) => { const m = ID_RE.exec(i); return !!m && m[1] === uid && Date.parse(m[2]) < now - REQ_KEEP_MS; });
+    if (old.length) await sb.from('documents').delete().eq('collection', 'branch_requests').in('id', old);
+  } catch (e) { console.error('prune_failed', String(e).slice(0, 120)); }
+}
 /** مالك الطلب ما يزال صالحاً لتنفيذ طلباته: حسابه فعّال وغير منتهٍ، ورابطه بالمستلم قائم (البند 84). */
 async function ownerStillValid(o: string, uid: string): Promise<boolean> {
   if (o === uid) return true;
@@ -176,9 +192,11 @@ Deno.serve(async (req) => {
         await sb.from('documents').upsert({ collection: 'branch_ledger', id: lid, data: { from, to, amount, note: 'تسديد دين زبون مستلم نيابةً: ' + String(payload.customerName || '').slice(0, 80), at, voided: false, reqId: id }, updated_at: at }, { onConflict: 'collection,id' });
       }
       await audit(uid, to, 'req_' + type);
+      await pruneRequests(uid);
       return json({ ok: true, id });
     }
     if (op === 'req_list') {
+      await pruneRequests(uid);
       const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_requests').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: false }).limit(200);
       if (error) return json({ error: 'db' }, 500);
       return json({ ok: true, requests: (data || []).filter((r: any) => ownerOfId(String(r.id)) === uid).map((r: any) => ({ id: r.id, ...r.data })) });
@@ -195,6 +213,25 @@ Deno.serve(async (req) => {
         if (cache.get(o)) out.push({ id: (r as any).id, ...(r as any).data });
       }
       return json({ ok: true, requests: out });
+    }
+    // خصم المرسل لنقل أكّده المستلم: يحجز الخصم لجهاز واحد فقط (حجز 10 دقائق فإن فشل الجهاز يُعاد لجهاز آخر)، وبعد الخصم يُحذف الطلب (التأكيد المزدوج)
+    if (op === 'req_deduct_claim' || op === 'req_deduct_done') {
+      const id = String(body?.id || '');
+      const { data: row } = await sb.from('documents').select('data').eq('collection', 'branch_requests').eq('id', id).maybeSingle();
+      const d: any = (row as any)?.data;
+      if (!d || d.from !== uid || d.type !== 'transfer' || d.status !== 'done') return json({ error: 'not_found', message: 'gone' }, 404);
+      if (op === 'req_deduct_done') {
+        if (!d.deductingAt) return json({ error: 'bad_state' }, 409);
+        await sb.from('documents').delete().eq('collection', 'branch_requests').eq('id', id);
+        return json({ ok: true });
+      }
+      const prev = d.deductingAt ? String(d.deductingAt) : null;
+      if (prev && Date.now() - Date.parse(prev) < 600_000) return json({ ok: true, first: false });
+      const now = new Date().toISOString();
+      let q = sb.from('documents').update({ data: { ...d, deductingAt: now }, updated_at: now }).eq('collection', 'branch_requests').eq('id', id);
+      q = prev ? q.eq('data->>deductingAt', prev) : q.is('data->>deductingAt', null);
+      const { data: upd } = await q.select('id');
+      return json({ ok: true, first: !!(upd && upd.length) });
     }
     // استلام الطلب (ذرّي): ينجح لمرة واحدة فقط، فلا يُنفَّذ طلب مرتين حتى لو فتح حسابان في آن واحد
     if (op === 'req_claim' || op === 'req_finish') {
