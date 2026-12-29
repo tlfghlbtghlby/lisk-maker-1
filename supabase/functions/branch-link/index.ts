@@ -4,7 +4,7 @@
 //  add:    {op:'add', identifier, password, perm?}  ← {ok, branch}
 //  remove: {op:'remove', branchUid}                 ← {ok}
 //  enter:  {op:'enter', branchUid}                  ← {ok, record, perm}  (سجل حساب الفرع لتسجيل دخول المالك فيه)
-//  req_add (catalog_pull فقط) / inbox / req_claim / req_finish / req_source: طلبات نسخ الكتالوج بين الفروع. نقل المخزون صار محلياً على الجهاز، ولا حسابات ديون بين الفروع.
+//  نقل المخزون ونسخ الأسعار بين الفروع صارا محليين على الجهاز، ولا ديون بين الفروع: لا توجد هنا أي طلبات بين الفروع.
 //  auth:   {op:'auth', branchUid}                  ← {ok, session, cloud}  (جلسة سحابة الفرع عبر shop-auth؛ هاش الفرع لا يغادر الخادم)
 // perm 'read' تُحفظ وتُعاد للواجهة لتخفي أزرار التعديل فقط؛ لا يفرضها الخادم لأن جلسة السحابة واحدة. shortcut: فرض القراءة فقط يحتاج مستخدماً تقنياً بصلاحية قراءة، عند الحاجة.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -58,31 +58,6 @@ async function prune(owner: string, links: Link[]): Promise<{ kept: Link[]; remo
 async function audit(owner: string, branch: string, action: string) {
   const at = new Date().toISOString();
   await sb.from('documents').upsert({ collection: 'branch_audit', id: `${owner}__${at}__${action}`, data: { owner, branch, action, at }, updated_at: at }, { onConflict: 'collection,id' });
-}
-// مالك السجل من معرّفه (owner__وقت ISO__عشوائي): مطابقة تامة، فلا يرى حساب اسمه بداية اسم آخر سجلات الآخر (البند 82). يعمل على السجلات القديمة بلا ترحيل.
-const ID_RE = /^(.+)__(\d{4}-\d{2}-\d{2}T[\d:.]+Z)__[A-Za-z0-9-]{1,40}$/;
-const ownerOfId = (id: string): string => ID_RE.exec(id)?.[1] ?? '';
-
-// تنظيف: طلبات الفروع (نسخ الكتالوج) الأقدم من 30 يوماً تُحذف بأي حالة.
-const REQ_KEEP_MS = 30 * 86400_000;
-const lastPrune = new Map<string, number>();
-async function pruneRequests(uid: string): Promise<void> {
-  const now = Date.now();
-  if (now - (lastPrune.get(uid) || 0) < 3600_000) return;
-  lastPrune.set(uid, now);
-  if (lastPrune.size > 2000) lastPrune.clear();
-  try {
-    const { data } = await sb.from('documents').select('id').eq('collection', 'branch_requests').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: true }).limit(200);
-    const old = (data || []).map((r: any) => String(r.id)).filter((i) => { const m = ID_RE.exec(i); return !!m && m[1] === uid && Date.parse(m[2]) < now - REQ_KEEP_MS; });
-    if (old.length) await sb.from('documents').delete().eq('collection', 'branch_requests').in('id', old);
-  } catch (e) { console.error('prune_failed', String(e).slice(0, 120)); }
-}
-/** مالك الطلب ما يزال صالحاً لتنفيذ طلباته: حسابه فعّال وغير منتهٍ، ورابطه بالمستلم قائم (البند 84). */
-async function ownerStillValid(o: string, uid: string): Promise<boolean> {
-  if (o === uid) return true;
-  const u = await getUser(o);
-  if (!u || u.isActive === false || expired(u)) return false;
-  return (await getLinks(o)).some((l) => l.uid === uid);
 }
 const expired = (r: any) => !r?.isPermanent && !!r?.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now();
 const nameOf = (r: any) => String(r?.storeName || r?.displayName || r?.username || '').slice(0, 80);
@@ -138,76 +113,6 @@ Deno.serve(async (req) => {
       await putLinks(uid, links);
       await audit(uid, buid, 'add');
       return json({ ok: true, branch: { uid: link.uid, name: link.name, perm: link.perm, addedAt: link.addedAt, isActive: b.isActive !== false, expired: expired(b), cloud: cloudOf(b) } });
-    }
-
-    // ===== طلبات بين الفروع (صندوق وارد): المُرسِل يكتب الطلب، والمستلم ينفّذه في بياناته عند فتح برنامجه (سحب لا دفع).
-    // النوع الوحيد: catalog_pull (نسخ أسعار/مواد من فرع). نقل المخزون محلي على الجهاز، وتسديد الديون بين الفروع أُلغي.
-    if (op === 'req_add') {
-      const parties = new Set([uid, ...links.map((l) => l.uid)]);
-      const type = String(body?.type || '');
-      const from = String(body?.from || ''), to = String(body?.to || '');
-      if (type !== 'catalog_pull' || !parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_request', message: 'طلب غير صحيح.' }, 400);
-      const payload = body?.payload;
-      if (!payload || typeof payload !== 'object' || JSON.stringify(payload).length > 120_000) return json({ error: 'bad_payload', message: 'بيانات الطلب غير صحيحة أو كبيرة جداً.' }, 400);
-      if (type === 'catalog_pull' && (!parties.has(String(payload.source || '')) || payload.source === to || !Array.isArray(payload.fields))) return json({ error: 'bad_payload', message: 'مصدر النسخ غير صحيح.' }, 400);
-      const at = new Date().toISOString();
-      const id = `${uid}__${at}__${crypto.randomUUID().slice(0, 8)}`;
-      await sb.from('documents').upsert({ collection: 'branch_requests', id, data: { owner: uid, type, from, to, payload, status: 'pending', at }, updated_at: at }, { onConflict: 'collection,id' });
-      await audit(uid, to, 'req_' + type);
-      await pruneRequests(uid);
-      return json({ ok: true, id });
-    }
-    // وارد المحل الحالي (أي حساب بهويته هو): طلبات pending موجّهة له من مالك ما يزال رابطه قائماً
-    if (op === 'inbox') {
-      const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_requests').eq('data->>to', uid).eq('data->>status', 'pending').limit(50);
-      if (error) return json({ error: 'db' }, 500);
-      const out: any[] = [];
-      const cache = new Map<string, boolean>();
-      for (const r of data || []) {
-        const o = String((r as any).data?.owner || '');
-        if (!cache.has(o)) cache.set(o, await ownerStillValid(o, uid));
-        if (cache.get(o)) out.push({ id: (r as any).id, ...(r as any).data });
-      }
-      return json({ ok: true, requests: out });
-    }
-    // استلام الطلب (ذرّي): ينجح لمرة واحدة فقط، فلا يُنفَّذ طلب مرتين حتى لو فتح حسابان في آن واحد
-    if (op === 'req_claim' || op === 'req_finish') {
-      const id = String(body?.id || '');
-      const { data: row } = await sb.from('documents').select('data').eq('collection', 'branch_requests').eq('id', id).maybeSingle();
-      const d: any = (row as any)?.data;
-      if (!d || d.to !== uid) return json({ error: 'not_found' }, 404);
-      if (op === 'req_claim') {
-        // المالك أُلغي رابطه أو أُوقف حسابه بعد إرسال الطلب: لا يُستلم (طلب وقف التنفيذ). req_finish لا يتأثر كي لا يبقى طلب مستلَم معلّقاً.
-        if (!(await ownerStillValid(String(d.owner || ''), uid))) return json({ error: 'not_found' }, 404);
-        const { data: upd } = await sb.from('documents').update({ data: { ...d, status: 'claimed', claimedAt: new Date().toISOString() }, updated_at: new Date().toISOString() }).eq('collection', 'branch_requests').eq('id', id).eq('data->>status', 'pending').select('id');
-        return json({ ok: true, claimed: !!(upd && upd.length), request: upd && upd.length ? d : null });
-      }
-      if (d.status !== 'claimed') return json({ error: 'bad_state' }, 409);
-      const st = body?.status === 'rejected' ? 'rejected' : 'done';
-      await sb.from('documents').upsert({ collection: 'branch_requests', id, data: { ...d, status: st, result: String(body?.result || '').slice(0, 300), doneAt: new Date().toISOString() }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
-      return json({ ok: true });
-    }
-
-    // جلسة قراءة لسحابة مصدر النسخ: للمستلم فقط، وبعد أن استلم الطلب (claimed)، ومن مالك ما يزال رابطه قائماً، ولمصدر ذلك الطلب حصراً
-    if (op === 'req_source') {
-      const id = String(body?.id || '');
-      const { data: row } = await sb.from('documents').select('data').eq('collection', 'branch_requests').eq('id', id).maybeSingle();
-      const d: any = (row as any)?.data;
-      if (!d || d.to !== uid || d.type !== 'catalog_pull' || d.status !== 'claimed') return json({ error: 'not_found' }, 404);
-      const ol = await getLinks(String(d.owner || ''));
-      const ow = d.owner === uid ? null : await getUser(String(d.owner || ''));
-      if (d.owner !== uid && (!ow || ow.isActive === false || expired(ow))) return json({ error: 'not_found' }, 404);
-      const src = String(d.payload?.source || '');
-      if (!(d.owner === uid || ol.some((l) => l.uid === uid)) || !(src === d.owner || ol.some((l) => l.uid === src))) return json({ error: 'not_linked' }, 403);
-      const b = await getUser(src);
-      if (!b || b.isActive === false || expired(b)) return json({ error: 'branch_inactive', message: 'حساب المصدر معطّل أو منتهٍ.' }, 403);
-      const cloud = cloudOf(b);
-      if (!cloud || !isHash(b.passwordHash)) return json({ error: 'no_cloud', message: 'المصدر بلا سحابة خاصة مفعّلة.' }, 404);
-      const r = await fn('shop-auth', { uid: src, passwordHash: b.passwordHash });
-      const out: any = await r.json().catch(() => ({}));
-      if (!r.ok || !out?.session) return json({ error: out?.error || 'auth_failed' }, r.ok ? 502 : r.status);
-      await audit(String(d.owner), src, 'req_source');
-      return json({ ok: true, session: out.session, cloud, sourceUid: src });
     }
 
     const buid = String(body?.branchUid || '').slice(0, 120);

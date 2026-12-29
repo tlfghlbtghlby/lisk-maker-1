@@ -21,3 +21,12 @@ export const newTransferId = (): string => 'tr_' + Date.now().toString(36) + '_'
 export const valueOf = (lines: TransferLine[]): number => Math.round(lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.costPrice) || 0), 0) * 100) / 100;
 export const LOG_KEY = 'branchTransfers';
 export const withLog = (list: TransferRec[] | undefined, rec: TransferRec): TransferRec[] => [rec, ...(Array.isArray(list) ? list : [])].slice(0, 300);
+
+// ===== نسخ الأسعار/المواد بين فرعين على نفس الجهاز: محلي بالكامل، يُعاين عند دخول المستلم ثم يُطبَّق =====
+export interface PendingPriceCopy { id: string; at: string; fromUid: string; fromName: string; toUid: string; fields: string[]; addMissing: boolean; products: any[] }
+const PCOPY = 'branch_pricecopy_v1';
+export const copiesFor = (uid: string): PendingPriceCopy[] => { const a = rd<PendingPriceCopy[]>(PCOPY, []); return (Array.isArray(a) ? a : []).filter((c) => c.toUid === uid); };
+export const addCopy = (c: PendingPriceCopy): boolean => { try { const a = rd<PendingPriceCopy[]>(PCOPY, []); localStorage.setItem(PCOPY, JSON.stringify([...(Array.isArray(a) ? a : []).filter((x) => x.id !== c.id), c])); return true; } catch { return false; } };
+export const removeCopy = (id: string): void => { try { const a = rd<PendingPriceCopy[]>(PCOPY, []); localStorage.setItem(PCOPY, JSON.stringify((Array.isArray(a) ? a : []).filter((x) => x.id !== id))); } catch { /* ignore */ } };
+/** مواد حساب آخر محفوظ نسخته على هذا الجهاز (فُتح منه سابقاً) */
+export const localProductsOf = (uid: string): any[] => { try { const v = JSON.parse(localStorage.getItem(`stash_${uid}_cached_pos_products`) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
