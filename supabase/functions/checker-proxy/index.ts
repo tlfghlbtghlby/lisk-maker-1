@@ -51,7 +51,7 @@ const ITEM_KEYS = ['code', 'barcode', 'productId', 'productName', 'name', 'unitP
 
 const pick = (o: any, keys: string[]) => { const r: any = {}; if (o && typeof o === 'object') for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };
 
-/** إخفاء المخزون يُطبَّق هنا لا في الواجهة: 'none' (الافتراضي) لا يُرسل المخزون، و'colors' يُرسل رقماً بديلاً يعطي اللون نفسه فقط، و'count' يُرسل العدد. */
+/** إخفاء المخزون يُطبّق هنا لا في الواجهة: 'none' (الافتراضي) لا يُرسل المخزون، و'colors' يُرسل رقماً بديلاً يعطي اللون نفسه فقط، و'count' يُرسل العدد. */
 function maskStock(p: any, st: any): any {
   if (typeof p.stock !== 'number') { delete p.stock; return p; }
   const mode = st?.checkerStockMode;
@@ -122,7 +122,7 @@ const cleanStore = (s: unknown) => String(s || '').trim().replace(/^store_/, '')
 
 const LEGACY_LEVELS = Deno.env.get('CHECKER_LEGACY_LEVELS') === '1';
 let _hk: CryptoKey | null = null;
-/** رمز مستوى السعر لمحل: HMAC ثابت (لا يُخزَّن). فارغ إن لم يتوفر السر. */
+/** رمز مستوى السعر لمحل: HMAC ثابت (لا يُخزّن). فارغ إن لم يتوفر السر. */
 async function epochOf(bare: string): Promise<number> {
   const { data } = await sb.from('documents').select('data').eq('collection', 'checker_epoch').eq('id', bare).maybeSingle();
   const n = Math.floor(Number((data as any)?.data?.n));
@@ -212,7 +212,7 @@ Deno.serve(async (req) => {
         }
         const out: any = pick(d, TOP_FLAGS);
         out.settings = pick(d.settings, SETTINGS_KEYS);
-        // الصور على Cloudflare R2 الخاص بالمحل: الرابط من الخادم (لا من إعدادات المحل) ويُفعَّل بقرار المدير فقط
+        // الصور على Cloudflare R2 الخاص بالمحل: الرابط من الخادم (لا من إعدادات المحل) ويُفعّل بقرار المدير فقط
         if (rec?.enableR2Images === true) {
           const { data: r2 } = await sb.from('shop_r2').select('public_base').eq('uid', 'user_' + bare).maybeSingle();
           if (r2?.public_base) out.r2Base = String(r2.public_base).replace(/\/+$/, '') + '/';
