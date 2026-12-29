@@ -4031,6 +4031,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                   )}
 
                   {selectedCustomer && (
+                    <>
                     {saleType === 'credit' && paidAmount > payable && !hasPermission('canReceiveDebtPayment') && (
                       <div className="text-[10px] font-bold text-rose-700 pb-0.5">المبلغ الزائد عن القائمة لن يُسجَّل: ليست لديك صلاحية استلام تسديد الديون.</div>
                     )}
@@ -4040,6 +4041,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
                         <span>الدين الجديد: <strong className="text-rose-800 font-bold">{formatMoney(newCustomerDebt)}</strong></span>
                       )}
                     </div>
+                    </>
                   )}
 
                   {saleType === 'credit' && (
