@@ -75,7 +75,7 @@ export function stockLevelOf(stock: number, redMax: number, yellowMax: number): 
 }
 
 /** رموز روابط الجملة/جملة الجملة/الخاص من الخادم (لصاحب المحل فقط). null عند التعذر. */
-export async function fetchLevelMacs(store: string): Promise<Partial<Record<PriceType, string>> | null> {
+export async function fetchLevelMacs(store: string, rotate = false): Promise<Partial<Record<PriceType, string>> | null> {
   try {
     const s = JSON.parse(localStorage.getItem('active_client_session') || 'null');
     const ph = typeof s?.passwordHash === 'string' && s.passwordHash.startsWith('pbkdf2$') ? s.passwordHash : '';
@@ -83,7 +83,7 @@ export async function fetchLevelMacs(store: string): Promise<Partial<Record<Pric
     const r = await fetch(`${supabaseUrl}/functions/v1/checker-proxy`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
-      body: JSON.stringify({ action: 'level_links', store, passwordHash: ph }),
+      body: JSON.stringify({ action: rotate ? 'rotate_links' : 'level_links', store, passwordHash: ph }),
     });
     const j = await r.json().catch(() => null);
     if (!j?.ok || !j.macs) return null;
