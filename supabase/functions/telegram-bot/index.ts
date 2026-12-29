@@ -63,6 +63,12 @@ async function storeExpired(storeUid: string): Promise<boolean> {
   const r: any = (data as any)?.data;
   return !!r && !r.isPermanent && !!r.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now();
 }
+// حساب أوقفه المدير: لا يخدمه البوت إطلاقاً (حتى النسخ الاحتياطي)، ويعود تلقائياً عند إعادة التفعيل (البند 98/99)
+async function storeDisabled(storeUid: string): Promise<boolean> {
+  if (storeUid === TG_ADMIN) return false;
+  const { data } = await sb.from('documents').select('data').eq('collection', 'users').eq('id', storeUid).maybeSingle();
+  return (data as any)?.data?.isActive === false;
+}
 const EXPIRED_MSG = 'انتهى اشتراكك في هذه الميزة. النسخ الاحتياطي اليومي يستمر، وجدّد الاشتراك لتعود بقية الإشعارات.';
 
 async function tg(method: string, payload: Record<string, unknown>) {
@@ -236,7 +242,7 @@ Deno.serve(async req => {
     const { data: rows } = await sb.from('tg_summary').select('*').eq('enabled', true).not('body', 'is', null).limit(500);
     let sentStores = 0;
     for (const r of rows || []) {
-      if (await storeExpired(String(r.store_uid))) continue;
+      if ((await storeExpired(String(r.store_uid))) || (await storeDisabled(String(r.store_uid)))) continue;
       const loc = new Date(Date.now() + (Number(r.tz) || 0) * 60000);
       const localDay = loc.toISOString().slice(0, 10);
       if (r.sent_day === localDay || r.day !== localDay || loc.getUTCHours() < Number(r.hour)) continue;
@@ -253,6 +259,7 @@ Deno.serve(async req => {
 
   if (action === 'register') {
     const kind = kindOf(body.kind);
+    if (await storeDisabled(storeUid)) return json({ error: 'disabled' }, 403);
     if (await storeExpired(storeUid)) return json({ error: 'expired', message: EXPIRED_MSG }, 403);
     const code = String(body.code || '').toUpperCase();
     if (!CODE_RE.test(code) || !storeUid || secret.length < 16) return json({ error: 'bad_request' }, 400);
@@ -300,6 +307,7 @@ Deno.serve(async req => {
   }
 
   if (!(await authStore(storeUid, secret))) return json({ error: 'forbidden' }, 403);
+  if (action !== 'unlink' && action !== 'status' && (await storeDisabled(storeUid))) return json({ error: 'disabled' }, 403);
   // كل شيء عدا النسخ الاحتياطي (document) والحالة وفك الربط يتوقف عند انتهاء الاشتراك
   if (action !== 'document' && action !== 'status' && action !== 'unlink' && (await storeExpired(storeUid))) return json({ error: 'expired', message: EXPIRED_MSG }, 403);
 

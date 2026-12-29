@@ -18,7 +18,7 @@ const LEGACY_ADMIN = 'admin_master_001';
 const ADMIN_UID = 'user_tlfghlbtghlby@gmail.com';
 const expiredAcct = (r: any) => !r?.isPermanent && !!r?.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now(); // اشتراك منتهٍ
 // الوثيقة تخص هذا الحساب (لا تعتمد على بادئة المعرّف وحدها: حساب اسمه يمتد من اسم آخر يتشارك البادئة)
-const owns = (data: any, uid: string) => !data?.userId || data.userId === uid;
+const owns = (data: any, uid: string) => data?.userId === uid; // وثيقة بلا userId لا تخص أحداً (البند 93)
 const isHash = (v: unknown): v is string => typeof v === 'string' && v.startsWith('pbkdf2$') && v.split('$').length === 4;
 const same = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 

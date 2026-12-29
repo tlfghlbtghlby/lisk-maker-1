@@ -3,6 +3,23 @@ import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { isApplied, pendingAll, removePending, type TransferRec } from '../utils/branchTransfers';
 
+
+/** شريط تقدم النقل: خُصمت من المصدر ← بانتظار دخول الفرع ← وصلت. */
+const TransferProgress: React.FC<{ st: 'pending' | 'done' | 'unknown' | 'in' }> = ({ st }) => {
+  const pct = st === 'done' || st === 'in' ? 100 : st === 'unknown' ? 66 : 50;
+  const bar = st === 'unknown' ? 'bg-amber-500' : st === 'pending' ? 'bg-sky-500' : 'bg-emerald-500';
+  const steps = st === 'in' ? ['خُصمت من الفرع المرسِل', 'وصلت', 'أُضيفت إلى مخزونك'] : ['خُصمت من مخزونك', st === 'unknown' ? 'لم يتأكد وصولها' : 'بانتظار دخول الفرع', 'وصلت'];
+  const reached = st === 'pending' ? 1 : st === 'unknown' ? 1 : 3;
+  return (
+    <div className="mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="تقدم النقل">
+      <div className="h-2 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} /></div>
+      <div className="flex justify-between mt-1 text-[11px] text-slate-600">
+        {steps.map((t, i) => <span key={i} className={i < reached ? 'font-bold text-slate-800' : ''}>{i < reached ? '✓ ' : '○ '}{t}</span>)}
+      </div>
+    </div>
+  );
+};
+
 /** «المنقول»: قوائم نقل المخزون بين الفروع، منفصلة عن المبيعات والفواتير. */
 export const BranchTransfersLog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { settings, updateSettings, products, addProductsBulk, currentUser } = useApp() as any;
@@ -39,6 +56,7 @@ export const BranchTransfersLog: React.FC<{ onClose: () => void }> = ({ onClose 
                 <span className="text-slate-500 shrink-0">{new Date(r.at).toLocaleString('ar-IQ')}</span>
               </button>
               <div className="text-slate-600 mt-1">{r.lines.length} مادة · بالكلفة {Math.round(r.value).toLocaleString('en-US')} {cur}{r.dir === 'out' ? (state(r) === 'pending' ? ' · بانتظار دخول الفرع من هذا الجهاز' : state(r) === 'done' ? ' · ✓ وصل' : ' · ⚠ لم يتأكد وصوله') : ''}</div>
+              <TransferProgress st={r.dir === 'out' ? state(r) : 'in'} />
               {open === r.id && <div className="mt-2 space-y-0.5">{r.lines.map((l, i) => <div key={i} className="flex justify-between"><span>{l.name}</span><span>× {l.qty}</span></div>)}
                 {r.dir === 'out' && state(r) !== 'done' && <button type="button" onClick={() => cancel(r)} className="mt-2 px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">{state(r) === 'pending' ? 'إلغاء النقل' : 'لم يصل: أرجع الكميات'}</button>}</div>}
             </div>

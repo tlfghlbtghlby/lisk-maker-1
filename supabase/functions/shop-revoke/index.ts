@@ -62,16 +62,32 @@ Deno.serve(async (req) => {
       return json({ ok: true, result: await revokeShop(uid, rec) });
     }
     if (body?.action === 'sweep') {
-      const { data: rows } = await sb.from('documents').select('id,data').eq('collection', 'users').limit(2000);
+      // يمرّ على كل المحلات صفحة بعد صفحة (مرتبة بالمعرّف)، 5 محلات معاً، وبميزانية وقت؛ إن لم يكتمل يحفظ المؤشر ويكمل في الدورة التالية (البند 94)
+      const started = Date.now(); const BUDGET_MS = 100_000; const PAGE = 500;
+      const { data: cur } = await sb.from('tg_config').select('value').eq('key', 'revoke_cursor').maybeSingle();
+      let after = String((cur as any)?.value || '');
       const out: Record<string, string | number> = {};
-      for (const r of rows || []) {
-        const rec: any = (r as any).data;
-        const id = String((r as any).id);
-        if (rec?.cloud?.enabled !== true) continue;
-        if (!(rec.isActive === false || (id !== ADMIN_UID && expiredAcct(rec)))) continue;
-        try { out[id] = await revokeShop(id, rec); } catch (e) { out[id] = 'fail:' + String(e).slice(0, 60); }
+      let finished = true;
+      outer: for (;;) {
+        let q = sb.from('documents').select('id,data').eq('collection', 'users').eq('data->cloud->>enabled', 'true').order('id', { ascending: true }).limit(PAGE);
+        if (after) q = q.gt('id', after);
+        const { data: rows, error } = await q;
+        if (error) { finished = false; break; }
+        if (!rows || !rows.length) break;
+        const todo = rows.filter((r: any) => { const rec = r.data; const id = String(r.id); return rec?.cloud?.enabled === true && (rec.isActive === false || (id !== ADMIN_UID && expiredAcct(rec))); });
+        let lastDone = after;
+        for (let i = 0; i < todo.length; i += 5) {
+          if (Date.now() - started > BUDGET_MS) { after = lastDone; finished = false; break outer; }
+          const grp = todo.slice(i, i + 5);
+          await Promise.all(grp.map(async (r: any) => { const id = String(r.id); try { out[id] = await revokeShop(id, r.data); } catch (e) { out[id] = 'fail:' + String(e).slice(0, 60); } }));
+          lastDone = String(grp[grp.length - 1].id);
+        }
+        after = String((rows[rows.length - 1] as any).id);
+        if (rows.length < PAGE) break;
       }
-      return json({ ok: true, revoked: out });
+      if (finished) await sb.from('tg_config').delete().eq('key', 'revoke_cursor');
+      else await sb.from('tg_config').upsert({ key: 'revoke_cursor', value: after }, { onConflict: 'key' });
+      return json({ ok: true, finished, revoked: out });
     }
     return json({ error: 'bad_action' }, 400);
   } catch (e) {
