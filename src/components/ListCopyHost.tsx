@@ -67,6 +67,7 @@ export const ListCopyHost: React.FC = () => {
   }, [on, settings?.listCopyConfirm, doCopy]);
 
   const pasteOne = (c: CopiedList, remove: boolean) => {
+    if (hasPermission?.('canSell') === false) { setMsg('ليست لديك صلاحية البيع.'); return; }
     const { items, missing } = buildCartItems(c.lines, products, 'retail');
     if (!items.length) { setMsg('لا توجد مادة مطابقة في هذا المحل (بالباركود أو الاسم).'); return; }
     openReservationInDraft(items, '', '', c.note || undefined);
@@ -100,7 +101,7 @@ export const ListCopyHost: React.FC = () => {
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button type="button" onClick={() => setPrev(prev === c.id ? '' : c.id)} className="text-slate-600 font-bold cursor-pointer">{prev === c.id ? 'إخفاء' : 'معاينة'}</button>
                     {hasPermission?.('canSell') !== false && (mode === 'ask' || mode === 'paste') && <button type="button" onClick={() => pasteOne(c, false)} className="text-emerald-700 font-bold cursor-pointer">لصق فقط</button>}
-                    {(mode === 'ask' || mode === 'pasteRemove') && <button type="button" onClick={() => pasteOne(c, true)} className="text-blue-700 font-bold cursor-pointer">لصق وإزالة من المنسوخات</button>}
+                    {hasPermission?.('canSell') !== false && (mode === 'ask' || mode === 'pasteRemove') && <button type="button" onClick={() => pasteOne(c, true)} className="text-blue-700 font-bold cursor-pointer">لصق وإزالة من المنسوخات</button>}
                     <button type="button" onClick={() => { if (window.confirm('حذف هذه القائمة من المنسوخات؟')) removeCopied(c.id); }} className="text-rose-700 font-bold cursor-pointer me-auto">حذف</button>
                   </div>
                 </Row>

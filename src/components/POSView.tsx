@@ -1923,7 +1923,7 @@ export const POSView: React.FC<POSViewProps> = ({ onInvoiceCreated, onOpenNewPro
   const actualPaidAmount = saleType === 'direct' ? finalTotal : Math.min(paidAmount, payable);
   const remainingDebt = Math.max(0, payable - actualPaidAmount);
   // المبلغ الزائد عن قيمة القائمة (آجل) يُخصم من الدين القديم بدل أن يضيع
-  const extraPaid = saleType === 'credit' ? Math.max(0, paidAmount - payable) : 0;
+  const extraPaid = saleType === 'credit' && hasPermission('canReceiveDebtPayment') ? Math.max(0, paidAmount - payable) : 0;
   const previousCustomerDebt = selectedCustomer ? selectedCustomer.totalDebt : 0;
   const newCustomerDebt = previousCustomerDebt + remainingDebt - extraPaid;
 

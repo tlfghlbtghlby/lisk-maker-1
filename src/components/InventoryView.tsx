@@ -285,6 +285,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     }
   };
 
+  // خلية نصية آمنة للـ CSV: تضاعف الاقتباس وتبطل الصيغ (تبدأ بـ = + - @ أو Tab/CR)
+  const csvText = (v: any) => { let t = String(v ?? ''); if (/^[\s]*[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const handleExportCSV = () => {
     const headers = canViewCost 
       ? ['الكود', 'اسم المادة', 'الفئة', 'الوحدة', 'سعر الجملة (التكلفة)', 'سعر التجزئة', 'سعر بيع الجملة', 'جملة الجملة', 'السعر الخاص', 'تعبئة الكارتون', 'الكمية بالمخزن', 'الحد الأدنى']
@@ -293,10 +295,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const rows = products.map((p) => {
       if (canViewCost) {
         return [
-          `"${p.code}"`,
-          `"${p.name}"`,
-          `"${p.category}"`,
-          `"${p.unit}"`,
+          csvText(p.code),
+          csvText(p.name),
+          csvText(p.category),
+          csvText(p.unit),
           p.costPrice,
           p.retailPrice,
           p.wholesalePrice,
@@ -308,10 +310,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         ];
       } else {
         return [
-          `"${p.code}"`,
-          `"${p.name}"`,
-          `"${p.category}"`,
-          `"${p.unit}"`,
+          csvText(p.code),
+          csvText(p.name),
+          csvText(p.category),
+          csvText(p.unit),
           p.retailPrice,
           p.wholesalePrice,
           p.superWholesalePrice || '',
@@ -536,23 +538,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
             </div>}
             {tbl.show('ai') && <div {...tbl.props('ai')} className="flex flex-wrap items-center gap-2">
-            <button
+            {hasPermission('canAddNewProduct') && <button
               onClick={() => setAiScanOpen(true)}
               className="px-3 py-2 text-xs font-bold text-white bg-gradient-to-l from-violet-600 to-fuchsia-600 hover:opacity-90 rounded-lg shadow-xs flex items-center gap-1.5 transition cursor-pointer"
             >
               <SparklesIcon className="w-4 h-4" />
               <span>إضافة من صورة (AI)</span>
-            </button>
+            </button>}
 
             </div>}
             {tbl.show('new') && <div {...tbl.props('new')} className="flex flex-wrap items-center gap-2">
-            <button
+            {hasPermission('canAddNewProduct') && <button
               onClick={onOpenNewProduct}
               className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs flex items-center gap-1.5 transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>إدخال مادة جديدة</span>
-            </button>
+            </button>}
 
             </div>}
             {tbl.show('quick') && <div {...tbl.props('quick')} className="flex flex-wrap items-center gap-2">

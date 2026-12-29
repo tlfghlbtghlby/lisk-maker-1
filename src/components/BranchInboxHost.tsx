@@ -63,8 +63,10 @@ export const BranchInboxHost: React.FC = () => {
     try {
       const c = await reqClaim(r.id); if (!c) { setTransfers((x) => x.filter((y) => y.id !== r.id)); setBusy(false); return; }
       const find = productMatcher(live.current.products); const now = new Date().toISOString(); const upd: Product[] = [];
-      for (const l of r.payload?.lines || []) {
-        const p = find(l.code, l.name); const qty = Number(l.qty) || 0;
+      // سقف لعدد السطور، وتُتجاهل أي كمية ليست رقمًا موجبًا معقولًا
+      for (const l of (r.payload?.lines || []).slice(0, 2000)) {
+        const qty = Number(l.qty); if (!Number.isFinite(qty) || qty <= 0 || qty > 1e7) continue;
+        const p = find(l.code, l.name);
         if (p) upd.push({ ...p, stock: Math.round(((Number(p.stock) || 0) + qty) * 1000) / 1000, updatedAt: now });
         else upd.push({ id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '_' + upd.length, name: l.name, code: l.code || '', unit: l.unit || 'قطعة', costPrice: Number(l.costPrice) || 0, retailPrice: Number(l.retailPrice) || 0, wholesalePrice: Number(l.wholesalePrice) || 0, piecesPerCarton: l.piecesPerCarton || 1, stock: qty, ownerUid: uid, createdAt: now, updatedAt: now } as any);
       }

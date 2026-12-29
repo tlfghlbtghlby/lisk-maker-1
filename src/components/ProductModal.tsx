@@ -715,6 +715,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       stockNote: stockNote.trim(),
     };
 
+    if (!productToEdit && !hasPermission('canAddNewProduct')) { setValidationError('ليست لديك صلاحية إضافة مواد جديدة.'); return; }
+    if (productToEdit && !hasPermission('canEditProductPrice')) {
+      const changed = ['costPrice', 'retailPrice', 'wholesalePrice', 'superWholesalePrice', 'specialPrice'].some((k) => (Number((productData as any)[k]) || 0) !== (Number((productToEdit as any)[k]) || 0));
+      if (changed) { setValidationError('ليست لديك صلاحية تعديل الأسعار.'); return; }
+    }
+
     if (productToEdit) {
       updateProduct(productToEdit.id, productData);
     } else {

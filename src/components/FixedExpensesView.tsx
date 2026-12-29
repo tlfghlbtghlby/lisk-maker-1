@@ -18,7 +18,8 @@ const daysBetween = (a: string, b: string) => Math.max(1, Math.round((new Date(b
 
 /** المصروفات الثابتة (رواتب، إيجار...) + معاينة الأرباح مقابلها لمدة يحددها صاحب المحل */
 export function FixedExpensesView() {
-  const { settings, updateSettings, formatMoney, invoices, hasPermission } = useApp() as any;
+  const { settings, updateSettings: updateSettingsRaw, formatMoney, invoices, hasPermission } = useApp() as any;
+  const updateSettings = (patch: any) => { if (hasPermission?.('canManageExpenses') === false) { try { alert('ليست لديك صلاحية تعديل المصروفات. يمكنك العرض فقط.'); } catch {} return; } return updateSettingsRaw(patch); };
   const showProfit = !!hasPermission?.('canViewCostPrice');
   const list: FixedExpense[] = settings.fixedExpenses || [];
 

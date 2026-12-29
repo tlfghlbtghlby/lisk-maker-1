@@ -1044,6 +1044,8 @@ export interface RolePermissions {
   canViewReports: boolean;
   /** تعديل المحاسبة (قيود، مستندات، رواتب، أقساط). غير المحدَّد = يتبع canViewReports (خطوة 1 متوافقة)، و false تمنع الكتابة وتبقي العرض */
   canManageAccounting?: boolean;
+  /** تعديل المصروفات. غير المحدَّد = يتبع canViewReports */
+  canManageExpenses?: boolean;
   canAccessSettings: boolean;
   canAccessInventory: boolean;
   canAccessShifts: boolean;
