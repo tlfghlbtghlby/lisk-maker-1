@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { pendingAll, removePending, type TransferRec } from '../utils/branchTransfers';
+import { isApplied, pendingAll, removePending, type TransferRec } from '../utils/branchTransfers';
 
 /** «المنقول»: قوائم نقل المخزون بين الفروع، منفصلة عن المبيعات والفواتير. */
 export const BranchTransfersLog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -12,8 +12,13 @@ export const BranchTransfersLog: React.FC<{ onClose: () => void }> = ({ onClose 
   const [open, setOpen] = useState('');
   const pend = new Set(pendingAll().filter((t) => t.fromUid === me).map((t) => t.id));
   const cur = (settings as any)?.currency || '';
+  // حالة النقل الصادر: بانتظار (سجل معلّق على هذا الجهاز) / وصل (استلمه المستلم من هذا الجهاز) / غير مؤكد (لا هذا ولا ذاك، مثلاً بعد مسح بيانات الجهاز)
+  const state = (r: TransferRec): 'pending' | 'done' | 'unknown' => (pend.has(r.id) ? 'pending' : isApplied(r.id) ? 'done' : 'unknown');
   const cancel = async (r: TransferRec) => {
-    if (!window.confirm(`إلغاء النقل؟ ستعود الكميات إلى مخزونك لأن «${r.peerName}» لم يستلمها بعد.`)) return;
+    const unk = state(r) === 'unknown';
+    if (!window.confirm(unk
+      ? `لا يوجد على هذا الجهاز ما يثبت أن «${r.peerName}» استلم هذه الكميات. افتح «${r.peerName}» وتأكد من «المنقول» فيه أولاً: إن وجدت القائمة هناك فلا تُرجع الكميات (ستتكرر). هل تريد إرجاع الكميات إلى مخزونك الآن؟`
+      : `إلغاء النقل؟ ستعود الكميات إلى مخزونك لأن «${r.peerName}» لم يستلمها بعد.`)) return;
     const upd: any[] = [];
     for (const l of r.lines) { const p = (products as any[]).find((x) => (l.code && String(x.code) === l.code) || x.name === l.name); if (p) upd.push({ ...p, stock: Math.round(((Number(p.stock) || 0) + Number(l.qty)) * 1000) / 1000, updatedAt: new Date().toISOString() }); }
     if (upd.length) { const res = await addProductsBulk(upd); if (!res?.success) { window.alert(res?.error || 'تعذّر إرجاع الكميات.'); return; } }
@@ -33,9 +38,9 @@ export const BranchTransfersLog: React.FC<{ onClose: () => void }> = ({ onClose 
                 <span className="font-bold text-slate-800">{r.dir === 'out' ? `منقول إلى «${r.peerName}»` : `منقول من «${r.peerName}»`}</span>
                 <span className="text-slate-500 shrink-0">{new Date(r.at).toLocaleString('ar-IQ')}</span>
               </button>
-              <div className="text-slate-600 mt-1">{r.lines.length} مادة · بالكلفة {Math.round(r.value).toLocaleString('en-US')} {cur}{r.dir === 'out' && pend.has(r.id) ? ' · بانتظار دخول الفرع من هذا الجهاز' : ''}</div>
+              <div className="text-slate-600 mt-1">{r.lines.length} مادة · بالكلفة {Math.round(r.value).toLocaleString('en-US')} {cur}{r.dir === 'out' ? (state(r) === 'pending' ? ' · بانتظار دخول الفرع من هذا الجهاز' : state(r) === 'done' ? ' · ✓ وصل' : ' · ⚠ لم يتأكد وصوله') : ''}</div>
               {open === r.id && <div className="mt-2 space-y-0.5">{r.lines.map((l, i) => <div key={i} className="flex justify-between"><span>{l.name}</span><span>× {l.qty}</span></div>)}
-                {r.dir === 'out' && pend.has(r.id) && <button type="button" onClick={() => cancel(r)} className="mt-2 px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">إلغاء النقل</button>}</div>}
+                {r.dir === 'out' && state(r) !== 'done' && <button type="button" onClick={() => cancel(r)} className="mt-2 px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">{state(r) === 'pending' ? 'إلغاء النقل' : 'لم يصل: أرجع الكميات'}</button>}</div>}
             </div>
           ))}
         </div>

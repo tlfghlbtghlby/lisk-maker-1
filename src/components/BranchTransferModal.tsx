@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { listBranches, ownerUid } from '../utils/branches';
-import { addPending, hasLocalCopy, newTransferId, removePending, valueOf, withLog, LOG_KEY, type TransferLine } from '../utils/branchTransfers';
+import { addPending, pendingAll, hasLocalCopy, newTransferId, removePending, valueOf, withLog, LOG_KEY, type TransferLine } from '../utils/branchTransfers';
 import { normAr } from '../utils/arabicSearch';
 import type { Product } from '../types';
 import { SearchSelect } from './SearchSelect';
@@ -48,10 +48,13 @@ export const BranchTransferModal: React.FC<{ onClose: () => void }> = ({ onClose
     const tl: TransferLine[] = out.map(({ p, qty }) => ({ code: String(p.code || ''), name: p.name, qty, unit: p.unit, costPrice: p.costPrice, retailPrice: p.retailPrice, wholesalePrice: p.wholesalePrice, piecesPerCarton: p.piecesPerCarton }));
     const id = newTransferId(); const at = new Date().toISOString();
     if (!addPending({ id, at, fromUid: me, fromName: myName, toUid: dest.uid, toName: dest.name, lines: tl })) { setBusy(false); return setErr('تعذّر حفظ النقل على هذا الجهاز (المساحة ممتلئة).'); }
+    if (!pendingAll().some((t) => t.id === id)) { setBusy(false); return setErr('تعذّر تأكيد حفظ النقل على هذا الجهاز؛ لم يتم النقل.'); }
+    // السجل يُكتب قبل الخصم: إن انقطع التطبيق بينهما يبقى النقل ظاهراً في «المنقول» ويمكن إلغاؤه
+    const prevLog = (settings as any)?.[LOG_KEY];
+    updateSettings({ [LOG_KEY]: withLog(prevLog, { id, at, dir: 'out', peerUid: dest.uid, peerName: dest.name, lines: tl, value: valueOf(tl) }) } as any);
     const upd = out.map(({ p, qty }) => ({ ...p, stock: Math.max(0, Math.round(((Number(p.stock) || 0) - qty) * 1000) / 1000), updatedAt: at }));
     const res = await addProductsBulk(upd);
-    if (!res?.success) { removePending(id); setBusy(false); return setErr(res?.error || 'تعذّر خصم الكميات؛ لم يتم النقل.'); }
-    updateSettings({ [LOG_KEY]: withLog((settings as any)?.[LOG_KEY], { id, at, dir: 'out', peerUid: dest.uid, peerName: dest.name, lines: tl, value: valueOf(tl) }) } as any);
+    if (!res?.success) { removePending(id); updateSettings({ [LOG_KEY]: prevLog || [] } as any); setBusy(false); return setErr(res?.error || 'تعذّر خصم الكميات؛ لم يتم النقل.'); }
     setBusy(false); setDone(dest.name);
   };
   const inp = 'px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-900';
