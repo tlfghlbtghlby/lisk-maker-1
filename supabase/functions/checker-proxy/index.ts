@@ -242,6 +242,16 @@ Deno.serve(async (req) => {
       if (!RPC_ALLOW.has(fn)) return json({ error: 'bad_fn' }, 400);
       const args = body?.args && typeof body.args === 'object' ? body.args : {};
       if (cleanStore(args.p_store) !== bare) return json({ error: 'bad_store' }, 400); // لا استهداف لمحل آخر
+      // البند 103: الميزة تُفحص بحالتها الحالية: المدير أطفأها، أو صاحب المحل أطفأها في إعداداته (في المحلات ذات المزامنة الجديدة تُقرأ من r_meta لا من المستند القديم المجمّد)
+      if (rec?.enableCheckerPlus === false) return json({ error: 'disabled' }, 403);
+      if (rec?.cloud?.delta === true && cl !== sb) {
+        try {
+          const m = await cl.from('documents').select('data').eq('collection', 'r_meta').eq('id', 'settings').maybeSingle();
+          const v = (m?.data as any)?.data;
+          const sv = v && typeof v === 'object' && 'v' in v ? v.v : v;
+          if (sv && typeof sv === 'object' && sv.checkerPlus !== true) return json({ error: 'disabled' }, 403);
+        } catch { /* تعذّرت القراءة: نترك قرار الدالة كما كان */ }
+      }
       if (fn === 'submit_reservation' && !allow(`resv:${ip}:${bare}`, 6)) return json({ error: 'rate_limited' }, 429);
       // تخمين رموز الزبائن: بعد عدة محاولات بلا نتيجة يُقفل الجهاز لهذا المحل 15 دقيقة (يُحفظ في القاعدة الرئيسية)
       const lkKey = fn === 'lookup_customer_code' ? `lk:${ip}:${bare}`.slice(0, 120) : '';

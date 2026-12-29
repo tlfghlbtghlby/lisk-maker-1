@@ -96,6 +96,12 @@ Deno.serve(async (req) => {
   const uid = String(body?.uid || '').slice(0, 120);
   const ph = String(body?.passwordHash || '');
   if (!uid.startsWith('user_') || !isHash(ph)) return json({ error: 'denied' }, 403);
+  // البند 109: بعد إنشاء الجلسة نعيد فحص الحساب؛ لو تغيّرت كلمة المرور أو أُوقف الحساب أثناء ذلك لا نُسلّم الجلسة
+  const stillValid = async (u: string, h: string): Promise<boolean> => {
+    let r = await getUser(u);
+    if (!r && u === ADMIN_UID) r = await getUser(LEGACY_ADMIN);
+    return !!r && isHash(r.passwordHash) && same(r.passwordHash, h) && r.isActive !== false && (u === ADMIN_UID || !expiredAcct(r));
+  };
   try {
     let rec = await getUser(uid);
     if (!rec && uid === ADMIN_UID) rec = await getUser(LEGACY_ADMIN);
@@ -114,7 +120,7 @@ Deno.serve(async (req) => {
 
     if (cr) {
       const s = await signIn(url, anon, (cr as any).email, await dec((cr as any).password));
-      if (s) return json({ ok: true, session: s });
+      if (s) { if (!(await stillValid(uid, ph))) return json({ error: 'denied' }, 403); return json({ ok: true, session: s }); }
     }
     // أول مرة (أو تعذّر الدخول): نُنشئ/نُصلح الحساب التقني ثم ندخل
     const { data: sec } = await sb.from('shop_cloud_secrets').select('access_token,project_ref').eq('uid', uid).maybeSingle();
@@ -127,6 +133,7 @@ Deno.serve(async (req) => {
     await sb.from('shop_auth_creds').upsert({ uid, email, password: await enc(password), updated_at: new Date().toISOString() });
     const s = await signIn(url, anon, email, password);
     if (!s) return json({ error: 'signin_failed' }, 502);
+    if (!(await stillValid(uid, ph))) return json({ error: 'denied' }, 403);
     return json({ ok: true, session: s });
   } catch (e) {
     console.error('shop_auth_failed', String(e).slice(0, 200));

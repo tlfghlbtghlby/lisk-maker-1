@@ -90,9 +90,16 @@ const MainContent: React.FC = () => {
   // استعلام الحجوزات + رفع رموز الزبائن للسحابة (فقط عند تفعيل الميزة)
   useEffect(() => { const sc = plus.uid ? getShopCloudCfg(plus.uid) : null; setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey, uid: plus.uid! } : null); startReservations(plus.on && plus.uid ? plus.uid : null); return () => startReservations(null); }, [plus.on, plus.uid]);
   const codesSig = JSON.stringify(customersAll.filter(c => c.reserveCode).map(c => [c.reserveCode, c.name, c.phone, c.address || '']));
+  // إطفاء الميزة: نمسح نسخة رموز الزبائن من السحابة (مرة واحدة بعد آخر رفع) حتى لا يبقى بحث الرمز يعرض بيانات الزبائن
+  useEffect(() => {
+    if (plus.on || !plus.uid) return;
+    const k = 'cc_synced_' + plus.uid;
+    try { if (localStorage.getItem(k) !== '1') return; } catch { return; }
+    void syncCustomerCodes(plus.uid, []).then(() => { try { localStorage.removeItem(k); } catch {} }).catch(() => {});
+  }, [plus.on, plus.uid]);
   useEffect(() => {
     if (!plus.on || !plus.uid) return;
-    const t = setTimeout(() => { const sc = getShopCloudCfg(plus.uid!); setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey, uid: plus.uid! } : null); void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).catch(() => {}); }, 1500);
+    const t = setTimeout(() => { const sc = getShopCloudCfg(plus.uid!); setReservationsCloud(sc && sc.enabled ? { url: sc.url, key: sc.anonKey, uid: plus.uid! } : null); void syncCustomerCodes(plus.uid!, (JSON.parse(codesSig) as string[][]).map(a => ({ code: a[0], name: a[1], phone: a[2], address: a[3] }))).then(() => { try { localStorage.setItem('cc_synced_' + plus.uid, '1'); } catch {} }).catch(() => {}); }, 1500);
     return () => clearTimeout(t);
   }, [codesSig, plus.on, plus.uid]);
 
