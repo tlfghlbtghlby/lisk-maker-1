@@ -60,6 +60,7 @@ import { setAutoContrast } from '../utils/autoContrast';
 import { setModernMode } from '../utils/modernMode';
 import { setUiMode } from '../utils/uiMode';
 import { autoPublishStaffEmployees } from '../utils/staffCloud';
+import { hashPassword, verifyPassword } from '../utils/passwordHash';
 
 // رمز المشرف: 1122 كان رمزاً افتراضياً معروفاً فلا يُقبل أبداً، والفارغ لا يُقبل. من لم يضع رمزاً يدخل بكلمة مرور الحساب أو يضع رمزاً من الإعدادات.
 export const WEAK_SUPERVISOR_PIN = '1122';
@@ -4210,8 +4211,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addPresetShift = async (preset: Omit<PresetShift, 'id' | 'createdAt'>): Promise<PresetShift> => {
+    const codeHash = await hashShiftCode(preset.code);
     const newPreset: PresetShift = {
       ...preset,
+      ...(codeHash ? { codeHash } : {}),
       id: 'preset_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
       createdAt: new Date().toISOString(),
       createdBy: sessionRole === 'admin' ? 'الأدمن' : (activeSupervisorName || 'المشرف'),
@@ -4223,7 +4226,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updatePresetShift = async (id: string, updates: Partial<PresetShift>): Promise<void> => {
-    const updated = (settings.presetShifts || []).map(p => p.id === id ? { ...p, ...updates } : p);
+    // عند تغيير الكود يُعاد حساب الهاش (وإن تعذّر يُمسح القديم كي لا يبقى هاش لكود سابق)
+    const upd: Partial<PresetShift> = { ...updates };
+    if (typeof updates.code === 'string') { const h = await hashShiftCode(updates.code); upd.codeHash = h || undefined; }
+    const updated = (settings.presetShifts || []).map(p => p.id === id ? { ...p, ...upd } : p);
     updateSettings({ presetShifts: updated });
   };
 
@@ -4265,6 +4271,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // بدء الشفت مع ربطه بهوية الحساب والمتجر والمشرف المنفذ
+  const hashShiftCode = async (code: string): Promise<string | undefined> => {
+    const c = String(code || '').trim(); if (!c) return undefined;
+    try { return await hashPassword(c); } catch { return undefined; }
+  };
+
   const startShift = async (
     startingCash: number = 0,
     notes: string = '',
@@ -4287,7 +4298,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const correctCode = (selectedPreset.code || '').trim();
     const matchesAccountPass = sessionRole === 'admin' && enteredCode ? await verifyAccountPassword(currentUser, enteredCode) : false;
 
-    if (!(enteredCode && enteredCode === correctCode) && !matchesAccountPass) {
+    // الخطوة 1: النص هو المرجع ما دام موجودًا (كما كان). إن كان فارغًا (الخطوة 2 لاحقًا) نتحقق من الهاش.
+    const codeOk = !!enteredCode && (correctCode ? enteredCode === correctCode : (!!selectedPreset.codeHash && await verifyPassword(enteredCode, selectedPreset.codeHash)));
+    if (!codeOk && !matchesAccountPass) {
       return { success: false, error: `الرمز السري الخاص بالشفت (${selectedPreset.name}) غير صحيح.` };
     }
 
