@@ -40,7 +40,7 @@ export default function AttendancePhotosLog() {
     try { const t = await fn(); setMsg({ ok: true, text: t }); } catch { setMsg({ ok: false, text: 'تعذّر الاتصال بحسابك، حاول بعد قليل' }); }
     setBusy(false); loadAcct();
   };
-  const makeKey = () => acct(async () => { const k = await createStaffKey(); setKeyText(k); setQr(await QRCode.toDataURL(k, { errorCorrectionLevel: 'L', margin: 2, width: 560 })); return 'تم إنشاء المفتاح. انسخه أو اعرض رمز QR على جهاز التسجيل'; });
+  const makeKey = () => acct(async () => { const k = await createStaffKey(emps); setKeyText(k); setQr(await QRCode.toDataURL(k, { errorCorrectionLevel: 'L', margin: 2, width: 560 })); return 'تم إنشاء المفتاح. انسخه أو اعرض رمز QR على جهاز التسجيل'; });
   const stopKeys = () => acct(async () => { await revokeStaffKeys(); setKeyText(''); setQr(''); return 'أُوقفت كل المفاتيح. لن يتصل أي جهاز تسجيل بها بعد الآن'; });
   const sendAcctEmps = () => acct(async () => `تم نشر ${await publishStaffEmployees(emps)} موظف لبرنامج التسجيل`);
   const canRecv = !!api()?.attendancePull;
