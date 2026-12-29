@@ -97,6 +97,8 @@ const inflight = new globalThis.Map<string, Promise<string | null>>();
 const timers = new globalThis.Map<string, any>();
 const failUntil = new globalThis.Map<string, number>();
 const failCount = new globalThis.Map<string, number>();
+// رقم جيل الخروج: تجديد بدأ قبل تسجيل الخروج لا يُعيد حفظ الرموز بعده (البند 107)
+let logoutGen = 0;
 // فشل دائم (حساب موقوف، أو لا ربط للمزامنة): لا فائدة من التكرار السريع، ويُعرض لصاحب المحل نص واضح
 const problems = new globalThis.Map<string, string>();
 export const shopAuthProblem = (uid: string): string | null => problems.get(uid) || null;
@@ -153,10 +155,12 @@ export function shopToken(uid: string, force = false): Promise<string | null> {
   const running = inflight.get(uid);
   if (running) return running;
   if (!force && (failUntil.get(uid) || 0) > Date.now()) return Promise.resolve(cur && cur.exp * 1000 > Date.now() ? cur.access : null);
+  const gen = logoutGen;
   const p = (async () => {
     let t: Tok | null = null;
     if (cur?.refresh) t = await refreshWithAuth(uid, c, cur);
     if (!t) t = await loginViaServer(uid);
+    if (gen !== logoutGen) return null; // خرج المستخدم أثناء التجديد: نتجاهل النتيجة
     if (t) { failUntil.delete(uid); failCount.delete(uid); applyTok(uid, t); return t.access; }
     // تراجع تدريجي: 5 ثوانٍ ثم 15 ثم 60؛ والفشل الدائم 5 دقائق
     const n = (failCount.get(uid) || 0) + 1; failCount.set(uid, n);
@@ -170,6 +174,7 @@ export const ensureShopAuth = (uid: string) => shopToken(uid);
 
 /** عند تسجيل الخروج: نمسح رموز سحابة المحل من هذا الجهاز. */
 export function clearShopTokens() {
+  logoutGen++; inflight.clear();
   toks.clear(); failUntil.clear(); timers.forEach((t) => clearTimeout(t)); timers.clear();
   try { localStorage.removeItem(TKEY); } catch { /* ignore */ }
 }
