@@ -48,15 +48,29 @@ export function createDnsServer(o) {
     return ips.find((x) => x.split('.').slice(0, 3).join('.') === r.slice(0, 3).join('.')) || ips[0] || null;
   };
 
+  // حماية من الإغراق: سقف للتحويلات المتزامنة، وسقف للاستعلامات في الثانية لكل جهاز
+  const MAX_ACTIVE = 64; const PER_SEC = 50;
+  let active = 0; const rate = new Map();
+  const allowed = (addr) => {
+    const sec = Math.floor(Date.now() / 1000);
+    if (rate.size > 2000) rate.clear();
+    let e = rate.get(addr);
+    if (!e || e.t !== sec) { e = { t: sec, n: 0 }; rate.set(addr, e); }
+    return ++e.n <= PER_SEC;
+  };
+
   const forward = (sock, msg, rinfo) => {
+    if (active >= MAX_ACTIVE || !allowed(rinfo.address)) return;
+    active++; let released = false;
+    const release = () => { if (!released) { released = true; active--; } };
     const ups = upstreams();
     let k = 0;
     const tryNext = () => {
-      if (k >= ups.length) return;
+      if (k >= ups.length) { release(); return; }
       const u = ups[k++];
       const s = dgram.createSocket('udp4');
       const t = setTimeout(() => { try { s.close(); } catch { /* */ } tryNext(); }, 1500);
-      s.on('message', (resp) => { clearTimeout(t); try { sock.send(resp, rinfo.port, rinfo.address); } catch { /* */ } try { s.close(); } catch { /* */ } });
+      s.on('message', (resp) => { clearTimeout(t); release(); try { sock.send(resp, rinfo.port, rinfo.address); } catch { /* */ } try { s.close(); } catch { /* */ } });
       s.on('error', () => { clearTimeout(t); try { s.close(); } catch { /* */ } tryNext(); });
       s.send(msg, 53, u, (e) => { if (e) { clearTimeout(t); try { s.close(); } catch { /* */ } tryNext(); } });
     };

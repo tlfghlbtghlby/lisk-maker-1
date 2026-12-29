@@ -54,7 +54,8 @@ app.get('/api/network-info', (req, res) => {
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production' || fs.existsSync(path.join(__dirname, 'dist'));
 
-  if (process.env.NODE_ENV !== 'production' && !process.env.PREVIEW_MODE) {
+  // خادم التطوير (Vite) فقط عندما لا يوجد تطبيق مبني: لا يُشغَّل أبدًا فوق dist أو في الإنتاج
+  if (!isProd && !process.env.PREVIEW_MODE) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },

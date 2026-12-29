@@ -21,7 +21,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => 'je_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 export const AccountingView: React.FC = () => {
-  const { settings, updateSettings, invoices, payments, products, customers, recordPayment, formatMoney: fm0 } = useApp() as any;
+  const { settings, updateSettings: updateSettingsRaw, invoices, payments, products, customers, recordPayment: recordPaymentRaw, formatMoney: fm0, hasPermission } = useApp() as any;
+  // العرض لمن يملك «التقارير»، أما الكتابة (قيود، مستندات، رواتب، أقساط، حذف) فتحتاج صلاحية تعديل المحاسبة
+  const canWrite: boolean = !hasPermission || hasPermission('canManageAccounting');
+  const deny = () => { try { alert('ليست لديك صلاحية تعديل المحاسبة. يمكنك العرض فقط.'); } catch {} };
+  const updateSettings = ((...a: any[]) => canWrite ? updateSettingsRaw(...a) : deny()) as typeof updateSettingsRaw;
+  const recordPayment = ((...a: any[]) => canWrite ? recordPaymentRaw(...a) : deny()) as typeof recordPaymentRaw;
   const [dispCur, setDispCur] = useState(false);
   const acc = settings.accounting || {};
   const [tab, setTab] = useState<Tab>('coa');

@@ -1042,6 +1042,8 @@ export interface RolePermissions {
   canEditInvoice?: boolean;
   canViewCustomers: boolean;
   canViewReports: boolean;
+  /** تعديل المحاسبة (قيود، مستندات، رواتب، أقساط). غير المحدَّد = يتبع canViewReports (خطوة 1 متوافقة)، و false تمنع الكتابة وتبقي العرض */
+  canManageAccounting?: boolean;
   canAccessSettings: boolean;
   canAccessInventory: boolean;
   canAccessShifts: boolean;
