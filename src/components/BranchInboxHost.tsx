@@ -1,38 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { inboxList, reqClaim, reqDeductClaim, reqDeductDone, reqFinish, reqList, reqSource, type BranchRequest } from '../utils/branches';
+import { inboxList, reqClaim, reqFinish, reqSource, type BranchRequest } from '../utils/branches';
+import { isApplied, markApplied, pendingFor, removePending, valueOf, withLog, LOG_KEY } from '../utils/branchTransfers';
 import { fetchProductsWith, planSync, PRICE_FIELD_LABELS, type SyncPlan } from '../utils/branchCatalog';
-import { phoneKey } from '../utils/branchDebts';
 import { productMatcher } from '../utils/copiedLists';
 import type { Product } from '../types';
 
-const REFUNDED = 'transfer_refunded_v1';
-const refundedSet = (): Set<string> => { try { return new Set(JSON.parse(localStorage.getItem(REFUNDED) || '[]')); } catch { return new Set(); } };
-const markRefunded = (id: string) => { try { const s = refundedSet(); s.add(id); localStorage.setItem(REFUNDED, JSON.stringify([...s].slice(-500))); } catch { /* ignore */ } };
-
-/** وارد المحل: ينفّذ تسديدات الديون تلقائياً، ويعرض النقل للموافقة، ويُرجع المخزون المرفوض. يفحص كل دقيقتين. */
+/** وارد المحل: يضيف المخزون المنقول محلياً من فرع آخر على هذا الجهاز، ويعرض طلبات نسخ الأسعار. */
 export const BranchInboxHost: React.FC = () => {
-  const { currentUser, products, customers, addProductsBulk, recordPayment } = useApp() as any;
-  const [transfers, setTransfers] = useState<BranchRequest[]>([]);
+  const { currentUser, products, addProductsBulk, cloudReady, settings, updateSettings } = useApp() as any;
   const [msgs, setMsgs] = useState<string[]>([]);
   const [pulls, setPulls] = useState<BranchRequest[]>([]);
   const [prev, setPrev] = useState<{ r: BranchRequest; plan: SyncPlan } | null>(null);
   const [busy, setBusy] = useState(false);
-  const live = useRef({ products, customers, addProductsBulk, recordPayment });
-  live.current = { products, customers, addProductsBulk, recordPayment };
+  const live = useRef({ products, addProductsBulk, cloudReady, settings, updateSettings });
+  live.current = { products, addProductsBulk, cloudReady, settings, updateSettings };
   const working = useRef(false);
   const uid = String(currentUser?.uid || ''); const isAdmin = currentUser?.role === 'admin';
   const note = (m: string) => setMsgs((x) => [...x, m].slice(-5));
-
-  const applyDebt = async (r: BranchRequest) => {
-    const c = await reqClaim(r.id); if (!c) return; // سبقه حساب آخر
-    const p = r.payload || {}; const L = live.current;
-    const k = phoneKey(p.phone);
-    const cust = (L.customers as any[]).find((x) => (k && phoneKey(x.phone) === k)) || (L.customers as any[]).find((x) => x.name && x.name === p.customerName);
-    if (!cust) { await reqFinish(r.id, 'rejected', 'customer_not_found'); note(`تعذّر تسديد ${p.customerName || 'زبون'}: لا يوجد زبون مطابق عندك.`); return; }
-    L.recordPayment(cust.id, Number(p.amount), `تسديد عبر فرع ${p.byName || ''}${p.notes ? ' — ' + p.notes : ''}`, { employee: p.employee, viaBranch: p.byName || 'فرع' });
-    await reqFinish(r.id, 'done'); note(`تم تسجيل تسديد ${Number(p.amount).toLocaleString()} للزبون ${cust.name} (استُلم في ${p.byName || 'فرع'}).`);
-  };
 
   const poll = useCallback(async () => {
     if (working.current || !uid || isAdmin) return;
@@ -40,19 +25,6 @@ export const BranchInboxHost: React.FC = () => {
     working.current = true;
     try {
       const inbox = await inboxList();
-      for (const r of inbox.filter((x) => x.type === 'debt_payment')) { try { await applyDebt(r); } catch { /* يُعاد لاحقاً إن لم يُستلم */ } }
-      setTransfers(inbox.filter((x) => x.type === 'transfer'));
-      // نقل أرسلناه وأكّده المستلم: نحذف الكميات من مخزوننا الآن (مرة واحدة لكل طلب)
-      const mine = (await reqList().catch(() => [])).filter((x) => x.type === 'transfer' && x.from === uid && x.status === 'done' && !refundedSet().has(x.id));
-      for (const r of mine) {
-        // حجز الخصم في الخادم: جهاز واحد فقط يخصم (لا ازدواج بين أجهزة المحل ولا بعد مسح بيانات المتصفح)
-        const first = await reqDeductClaim(r.id);
-        if (first === false) continue; // جهاز آخر يخصمه الآن أو حُذف الطلب؛ يُعاد الفحص في الجولة التالية
-        const find = productMatcher(live.current.products); const upd: Product[] = [];
-        for (const l of r.payload?.lines || []) { const p = find(l.code, l.name); if (p) upd.push({ ...p, stock: Math.max(0, Math.round(((Number(p.stock) || 0) - Number(l.qty)) * 1000) / 1000), updatedAt: new Date().toISOString() }); }
-        if (upd.length) { const res = await live.current.addProductsBulk(upd); if (res?.success) { markRefunded(r.id); if (first) await reqDeductDone(r.id); note('أكّد المستلم نقل المخزون وحُذفت الكميات من مخزونك.'); } }
-        else { markRefunded(r.id); if (first) await reqDeductDone(r.id); }
-      }
       setPulls(inbox.filter((x) => x.type === 'catalog_pull'));
     } catch { /* لا اتصال/لا فروع */ } finally { working.current = false; }
   }, [uid, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -60,31 +32,33 @@ export const BranchInboxHost: React.FC = () => {
   useEffect(() => { if (!uid || isAdmin) return; const f = setTimeout(poll, 10_000); const t = setInterval(poll, 300_000); return () => { clearTimeout(f); clearInterval(t); }; }, [uid, isAdmin, poll]);
 
   const allowSave = () => { (window as any).__brApproveUntil = Date.now() + 20000; };
-  const accept = async (r: BranchRequest) => {
-    allowSave();
-    setBusy(true);
+  // نقل مخزون من فرع آخر على هذا الجهاز: يُضاف عند دخول هذا الفرع بعد تحميل بياناته من السحابة، ثم يُرفع إلى سحابته كأي تعديل
+  const applying = useRef(false);
+  const applyLocal = useCallback(async () => {
+    if (applying.current || !uid || isAdmin) return;
+    const t = pendingFor(uid)[0]; if (!t) return;
+    if (isApplied(t.id)) { removePending(t.id); return; }
+    if (!live.current.cloudReady()) return;
+    applying.current = true;
     try {
-      const c = await reqClaim(r.id); if (!c) { setTransfers((x) => x.filter((y) => y.id !== r.id)); setBusy(false); return; }
+      allowSave();
       const find = productMatcher(live.current.products); const now = new Date().toISOString(); const upd: Product[] = [];
-      // سقف لعدد السطور، وتُتجاهل أي كمية ليست رقمًا موجبًا معقولًا
-      for (const l of (r.payload?.lines || []).slice(0, 2000)) {
+      for (const l of (t.lines || []).slice(0, 2000)) {
         const qty = Number(l.qty); if (!Number.isFinite(qty) || qty <= 0 || qty > 1e7) continue;
         const p = find(l.code, l.name);
         if (p) upd.push({ ...p, stock: Math.round(((Number(p.stock) || 0) + qty) * 1000) / 1000, updatedAt: now });
         else upd.push({ id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '_' + upd.length, name: l.name, code: l.code || '', unit: l.unit || 'قطعة', costPrice: Number(l.costPrice) || 0, retailPrice: Number(l.retailPrice) || 0, wholesalePrice: Number(l.wholesalePrice) || 0, piecesPerCarton: l.piecesPerCarton || 1, stock: qty, ownerUid: uid, createdAt: now, updatedAt: now } as any);
       }
+      if (!upd.length) { removePending(t.id); return; }
       const res = await live.current.addProductsBulk(upd);
-      if (!res?.success) { await reqFinish(r.id, 'rejected', 'apply_failed'); note('تعذّر إضافة المخزون؛ أُعيد الطلب للمرسل.'); }
-      else { await reqFinish(r.id, 'done'); note(`تمت إضافة ${upd.length} مادة من ${r.payload?.fromName || 'فرع'}.`); }
-      setTransfers((x) => x.filter((y) => y.id !== r.id));
-    } catch (e: any) { note(e?.message || 'تعذّر التنفيذ'); }
-    setBusy(false);
-  };
-  const reject = async (r: BranchRequest) => {
-    setBusy(true);
-    try { const c = await reqClaim(r.id); if (c) await reqFinish(r.id, 'rejected', 'by_receiver'); setTransfers((x) => x.filter((y) => y.id !== r.id)); } catch (e: any) { note(e?.message || 'تعذّر الرفض'); }
-    setBusy(false);
-  };
+      if (res?.success) {
+        markApplied(t.id); removePending(t.id);
+        live.current.updateSettings({ [LOG_KEY]: withLog((live.current.settings as any)?.[LOG_KEY], { id: t.id, at: now, dir: 'in', peerUid: t.fromUid, peerName: t.fromName, lines: t.lines, value: valueOf(t.lines) }) } as any);
+        note(`أُضيفت ${upd.length} مادة منقولة من «${t.fromName}». تجدها في «المنقول».`);
+      }
+    } catch { /* يُعاد لاحقاً */ } finally { applying.current = false; }
+  }, [uid, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!uid || isAdmin) return; const t = setInterval(() => void applyLocal(), 5000); return () => clearInterval(t); }, [uid, isAdmin, applyLocal]);
 
   const startPull = async (r: BranchRequest) => {
     setBusy(true);
@@ -110,7 +84,7 @@ export const BranchInboxHost: React.FC = () => {
   const cancelPull = async () => { if (prev) await reqFinish(prev.r.id, 'rejected', 'by_receiver').catch(() => {}); setPrev(null); };
   const declinePull = async (r: BranchRequest) => { setBusy(true); try { if (await reqClaim(r.id)) await reqFinish(r.id, 'rejected', 'by_receiver'); } catch { /* ignore */ } setPulls((x) => x.filter((y) => y.id !== r.id)); setBusy(false); };
 
-  if (!transfers.length && !msgs.length && !pulls.length && !prev) return null;
+  if (!msgs.length && !pulls.length && !prev) return null;
   return (
     <div className="fixed bottom-4 end-4 z-[115] w-80 max-w-[92vw] space-y-2 no-print" dir="rtl" data-testid="branch-inbox">
       {msgs.map((m, i) => <div key={i} className="bg-slate-900 text-white text-xs p-2 rounded-lg shadow-lg" role="status" onClick={() => setMsgs((x) => x.filter((_, j) => j !== i))}>{m}</div>)}
@@ -128,13 +102,6 @@ export const BranchInboxHost: React.FC = () => {
           <div className="flex gap-2"><button disabled={busy || (!prev.plan.updates.length && !prev.plan.adds.length)} onClick={applyPull} className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer">تطبيق</button><button disabled={busy} onClick={cancelPull} className="flex-1 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-bold cursor-pointer">إلغاء</button></div>
         </div>
       )}
-      {transfers.map((r) => (
-        <div key={r.id} className="bg-white border border-amber-300 rounded-xl shadow-lg p-3 text-xs space-y-1.5">
-          <b className="text-slate-800">🚚 طلب نقل مخزون من {r.payload?.fromName || 'فرع'}</b>
-          <div className="max-h-28 overflow-auto text-slate-600">{(r.payload?.lines || []).map((l: any, i: number) => <div key={i}>{l.name} × {l.qty}</div>)}</div>
-          <div className="flex gap-2"><button disabled={busy} onClick={() => accept(r)} className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer">قبول وإضافة للمخزون</button><button disabled={busy} onClick={() => reject(r)} className="flex-1 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold disabled:opacity-50 cursor-pointer">رفض</button></div>
-        </div>
-      ))}
     </div>
   );
 };

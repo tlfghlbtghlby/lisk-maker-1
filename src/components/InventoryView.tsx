@@ -141,6 +141,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   });
   const unitOptions = useMemo(() => Array.from(new Set(['قطعة', 'كغم', 'غرام', 'لتر', 'علبة', 'باكيت', 'شدة', 'درزن', ...products.map((p) => p.unit).filter(Boolean)])), [products]);
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  // إضافة وحدة أساسية جديدة داخل الخانة نفسها (بدل نافذة): المادة التي تُكتب لها الوحدة الآن
+  const [unitAdd, setUnitAdd] = useState<string | null>(null);
   // التعديل المباشر: إضافة باركود (الأول إن لم يوجد، وإلا باركود إضافي)
   const [bcAdd, setBcAdd] = useState<string | null>(null);
   const addBarcode = (p: any, raw: string) => {
@@ -748,14 +750,31 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
 
                       <td data-col="unit" className="py-3 px-4 text-xs text-slate-500">
-                        {editOn && canEditFields ? (
+                        {editOn && canEditFields && unitAdd === prod.id ? (
+                          <input
+                            data-testid="inl-unit-new"
+                            autoFocus
+                            maxLength={30}
+                            placeholder="اكتب الوحدة ثم Enter"
+                            className="w-28 px-1.5 py-1 rounded-md border border-emerald-400 bg-white text-slate-900 font-bold text-xs"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') { setUnitAdd(null); return; }
+                              if (e.key !== 'Enter') return;
+                              e.preventDefault();
+                              const t = (e.target as HTMLInputElement).value.trim();
+                              setUnitAdd(null);
+                              if (t) { setBasis(prod.id, false); setField(prod.id, { unit: t }); }
+                            }}
+                            onBlur={(e) => { const t = e.target.value.trim(); setUnitAdd(null); if (t) { setBasis(prod.id, false); setField(prod.id, { unit: t }); } }}
+                          />
+                        ) : editOn && canEditFields ? (
                           <select
                             data-testid="inl-unit"
                             value={basisOf(prod) === 'carton' ? '__carton' : (prod.unit || 'قطعة')}
                             onChange={(e) => {
                               const v = e.target.value;
                               if (v === '__carton') { setBasis(prod.id, true); return; }
-                              if (v === '__custom') { const t = window.prompt('اكتب اسم الوحدة الجديدة'); if (t && t.trim()) { setBasis(prod.id, false); setField(prod.id, { unit: t.trim() }); } return; }
+                              if (v === '__custom') { setUnitAdd(prod.id); return; }
                               setBasis(prod.id, false);
                               if (v !== prod.unit) setField(prod.id, { unit: v });
                             }}
@@ -764,7 +783,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           >
                             {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
                             {(prod.piecesPerCarton || 0) > 1 && <option value="__carton">كرتون ({prod.piecesPerCarton})</option>}
-                            <option value="__custom">+ وحدة جديدة…</option>
+                            <option value="__custom">+ إضافة وحدة أساسية جديدة</option>
                           </select>
                         ) : prod.unit}
                       </td>

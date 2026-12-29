@@ -11,9 +11,6 @@ import CustomerStatementPrint from './CustomerStatementPrint';
 import VoucherPrint, { VoucherData } from './VoucherPrint';
 import OverdueRemindersModal from './OverdueRemindersModal';
 import DebtAgingModal from './DebtAgingModal';
-import { BranchDebtsModal } from './BranchDebtsModal';
-import { BranchDebtTarget, type DebtTarget } from './BranchDebtTarget';
-import { reqAdd } from '../utils/branches';
 import { InvoicePayModal, InvoicePayInfo } from './InvoicePayModal';
 import { PaymentEmployeeField, employeeOk, usePaymentEmployeeMode } from './PaymentEmployeeField';
 import { Customer, Invoice, PaymentRecord } from '../types';
@@ -112,7 +109,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
   // فترة التصفية (تحدد قوائم ودفعات ومواد الزبون في كشف الحساب). فارغة = كل الفترة
   const [showOverdue, setShowOverdue] = useState(false);
   const [showAging, setShowAging] = useState(false);
-  const [showBranchDebts, setShowBranchDebts] = useState(false);
   const [periodFrom, setPeriodFrom] = useState('');
   const [periodTo, setPeriodTo] = useState('');
   const [showPurchasedItems, setShowPurchasedItems] = useState(false);
@@ -221,7 +217,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
    * الرصيد بعد كل عملية: نرتّب كل حركات الزبون (قوائم آجلة + ديون يدوية + سندات تسديد غير ملغاة) زمنياً،
    * ثم نحسب للخلف انطلاقاً من الدين الحالي الفعلي، فيتطابق الرصيد بعد آخر عملية مع الدين الحالي دائماً.
    */
-  const [debtTarget, setDebtTarget] = useState<DebtTarget>({ branch: null, debt: null, custName: '' });
   const [payInv, setPayInv] = useState<any>(null);
   const [payEmp, setPayEmp] = useState('');
   const empMode = usePaymentEmployeeMode();
@@ -301,27 +296,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       return;
     }
     if (!employeeOk(empMode, payEmp)) { setPaymentError('اختر أو اكتب اسم الموظف المستلم'); return; }
-    if (debtTarget.branch) {
-      // تسديد دين فرع آخر: النقد يدخل درج هذا المحل (وارد بلا ربح)، والفرع يسجّل التسديد عند فتحه، والفرق يظهر في الحسابات الداخلية
-      const amt = Number(paymentAmount);
-      const owed = Math.max(0, debtTarget.debt || 0);
-      if (amt > owed + 0.0001) { setPaymentError(`المبلغ أكبر من دينه عند الفرع (${formatMoney(owed)}).`); return; }
-      if (!activeShift) { setPaymentError('افتح شفتاً أولاً ليدخل المبلغ إلى درج هذا المحل.'); return; }
-      const b = debtTarget.branch;
-      (async () => {
-        try {
-          await reqAdd('debt_payment', String(currentUser?.uid || ''), b.uid, {
-            amount: amt, phone: selectedCustomer.phone, customerName: debtTarget.custName, employee: payEmp, notes: paymentNotes.trim(),
-            byName: currentUser?.storeName || currentUser?.displayName || currentUser?.username || '',
-          });
-          const list = ((settings as any).incomes || []) as any[];
-          updateSettings({ incomes: [...list, { id: 'inc_' + Date.now().toString(36), date: new Date().toISOString().slice(0, 10), category: 'تسديد دين لفرع آخر', description: `${debtTarget.custName} ← ${b.name}`, amount: amt, profitMode: 'none', shiftId: activeShift.id, shiftNumber: activeShift.shiftNumber, toCash: true, createdAt: new Date().toISOString() }] });
-          setIsPaymentModalOpen(false);
-          window.alert(`تم استلام ${formatMoney(amt)} في درجك وأُرسل التسديد إلى «${b.name}». يُسجَّل في حسابه عند فتح برنامجه، وتظهر عليك مبلغ للفرع في الحسابات الداخلية.`);
-        } catch (e: any) { setPaymentError(e?.message || 'تعذّر إرسال التسديد للفرع.'); }
-      })();
-      return;
-    }
     setPaymentError(null);
 
     // سقف التسديد: مبلغ أكبر من الدين المستحق
@@ -424,7 +398,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       {/* فترة عرض الديون والقوائم */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-end gap-3">
         <button type="button" data-testid="open-aging" onClick={() => setShowAging(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-700 hover:bg-slate-800 text-white cursor-pointer">📊 أعمار الديون</button>
-        {(settings as any).showBranchesTab === true && !localStorage.getItem('parent_client_session') && <button type="button" data-testid="open-branch-debts" onClick={() => setShowBranchDebts(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">🏬 ديون الفروع</button>}
         <button type="button" data-testid="open-overdue" onClick={() => setShowOverdue(true)} className="px-3 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white cursor-pointer">⏰ تذكير المتأخرين</button>
         <div className="text-xs font-bold text-slate-700 self-center">📅 الديون والقوائم حسب الفترة:</div>
         <label className="text-[11px] font-bold text-slate-600">من تاريخ
@@ -1220,7 +1193,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
                   </div>
                 )}
                 
-                <BranchDebtTarget customer={selectedCustomer} enabled={(settings as any).showBranchesTab === true && !localStorage.getItem('parent_client_session')} onChange={setDebtTarget} />
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs flex justify-between items-center text-amber-900">
                   <span>الدين الحالي المستحق:</span>
                   <span className={`font-black text-sm ${selectedCustomer.totalDebt < 0 ? 'text-emerald-600' : ''}`}>{formatMoney(selectedCustomer.totalDebt)}</span>
@@ -1472,7 +1444,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onViewInvoice }) =
       {telegramCustomer && (
         <CustomerTelegramModal customer={telegramCustomer} onClose={() => setTelegramCustomer(null)} />
       )}
-      {showBranchDebts && <BranchDebtsModal onClose={() => setShowBranchDebts(false)} />}
       {showAging && <DebtAgingModal onClose={() => setShowAging(false)} />}
       {showOverdue && <OverdueRemindersModal onClose={() => setShowOverdue(false)} />}
       <CustomerImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />

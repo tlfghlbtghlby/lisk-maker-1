@@ -67,38 +67,13 @@ export const branchCloudSession = async (branchUid: string): Promise<{ access_to
 
 export const ownerUid = (): string => String(ownerSession()?.uid || '');
 
-// ===== الحسابات الداخلية: قيد «from يدين لـ to» =====
-export interface LedgerEntry { id: string; from: string; to: string; amount: number; note: string; at: string; voided: boolean }
-export const ledgerList = async (): Promise<LedgerEntry[]> => (await call('ledger_list')).entries || [];
-export const ledgerAdd = async (from: string, to: string, amount: number, note: string): Promise<void> => { await call('ledger_add', { from, to, amount, note }); };
-export const ledgerVoid = async (id: string): Promise<void> => { await call('ledger_void', { id }); };
-
-/** الرصيد الصافي لكل زوج: موجب = a يدين لـ b. المفتاح `a|b` بترتيب أبجدي، القيود الملغاة تُتجاهل. */
-export function netBalances(entries: LedgerEntry[]): { a: string; b: string; net: number }[] {
-  const m = new Map<string, number>();
-  for (const e of entries) {
-    if (e.voided || !(e.amount > 0)) continue;
-    const [a, b] = e.from < e.to ? [e.from, e.to] : [e.to, e.from];
-    const k = `${a}|${b}`;
-    m.set(k, (m.get(k) || 0) + (e.from === a ? e.amount : -e.amount));
-  }
-  return [...m].map(([k, net]) => { const [a, b] = k.split('|'); return { a, b, net }; }).filter((x) => Math.abs(x.net) > 1e-9);
-}
-
-// ===== طلبات بين الفروع (نقل مخزون / تسديد دين فرع آخر) =====
-export interface BranchRequest { id: string; owner: string; type: 'transfer' | 'debt_payment' | 'catalog_pull'; from: string; to: string; payload: any; status: 'pending' | 'claimed' | 'done' | 'rejected'; at: string; result?: string }
+// ===== طلبات بين الفروع (نسخ الكتالوج؛ نقل المخزون صار محلياً) =====
+export interface BranchRequest { id: string; owner: string; type: 'catalog_pull'; from: string; to: string; payload: any; status: 'pending' | 'claimed' | 'done' | 'rejected'; at: string; result?: string }
 export const reqAdd = async (type: BranchRequest['type'], from: string, to: string, payload: any): Promise<string> => (await call('req_add', { type, from, to, payload })).id;
-export const reqList = async (): Promise<BranchRequest[]> => (await call('req_list')).requests || [];
 export const inboxList = async (): Promise<BranchRequest[]> => (await call('inbox', {}, true)).requests || [];
 /** يستلم الطلب ذرّياً: يرجع الطلب لمرة واحدة فقط (null إن سبقك أحد). */
 export const reqClaim = async (id: string): Promise<BranchRequest | null> => (await call('req_claim', { id }, true)).request || null;
 export const reqFinish = async (id: string, status: 'done' | 'rejected', result = ''): Promise<void> => { await call('req_finish', { id, status, result }, true); };
-/** المرسل يحجز خصم نقل مؤكَّد: true لجهاز واحد فقط. null = لا يدعمه الخادم بعد (يُكمل بالطريقة القديمة)، false = جهاز آخر يخصمه الآن أو حُذف الطلب. */
-export const reqDeductClaim = async (id: string): Promise<boolean | null> => {
-  try { return !!(await call('req_deduct_claim', { id }, true)).first; } catch (e: any) { return String(e?.message) === 'gone' ? false : null; }
-};
-/** بعد الخصم: يُحذف الطلب من الخادم. */
-export const reqDeductDone = async (id: string): Promise<void> => { try { await call('req_deduct_done', { id }, true); } catch { /* يُنظَّف بعد 30 يوماً */ } };
 /** جلسة قراءة لمصدر طلب نسخ كتالوج استلمتَه (claimed). */
 export const reqSource = async (id: string): Promise<{ access_token: string; cloud: NonNullable<Branch['cloud']>; sourceUid: string }> => {
   const j = await call('req_source', { id }, true);

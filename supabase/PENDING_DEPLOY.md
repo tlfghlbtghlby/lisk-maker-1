@@ -33,3 +33,6 @@
 ## ملاحظات
 - الموصّل يجب أن يكون مربوطًا بمنظمة POS (`sgjfmzpjmvmwvdtswgdc`) والمشروع `obodoxxzolgcwvzkkoua`.
 - `shared-cert` يرفض معرّف المدير بسبب نمط `storeId` (لا يقبل `@`)؛ سلوك قديم لم أغيّره.
+
+## 3.0.16 (2026-12-29): إلغاء الديون بين الفروع، ونقل المخزون محلياً
+- `branch-link` v10 منشورة: حُذفت ledger_* وreq_list وreq_deduct_* ونوعا الطلب transfer/debt_payment. بقي catalog_pull فقط. جدولا branch_ledger وbranch_requests كانا فارغين عند الحذف.
