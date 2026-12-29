@@ -1217,7 +1217,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
           </div>
 
           <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="text-xs font-bold text-slate-200">روابط الأسعار الأخرى (الرابط الأعلى هو رابط المفرد)</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-slate-200">روابط الأسعار الأخرى (الرابط الأعلى هو رابط المفرد)</div>
+              <button type="button" onClick={async () => {
+                if (!window.confirm('سيتم إنشاء روابط جديدة للجملة وجملة الجملة والخاص، وتتوقف الروابط القديمة عن العمل عند كل من حصل عليها. بعدها أعد إرسال الروابط الجديدة لمن تريد. هل تريد المتابعة؟')) return;
+                const m = await fetchLevelMacs(String(realStoreId), true);
+                if (m) { setLevelMacs(m as any); window.alert('تم تغيير الروابط. الروابط القديمة لم تعد تعمل.'); }
+                else window.alert('تعذر تغيير الروابط الآن. تأكد من الاتصال وحاول مرة أخرى.');
+              }} className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer whitespace-nowrap">
+                تغيير الروابط
+              </button>
+            </div>
             {extraLinks.map(({ level, enabled, url }) => (
               <div key={level} className="space-y-1.5">
                 <div className="flex items-center gap-2">

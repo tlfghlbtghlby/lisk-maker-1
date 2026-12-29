@@ -61,6 +61,16 @@ async function audit(owner: string, branch: string, action: string) {
   const at = new Date().toISOString();
   await sb.from('documents').upsert({ collection: 'branch_audit', id: `${owner}__${at}__${action}`, data: { owner, branch, action, at }, updated_at: at }, { onConflict: 'collection,id' });
 }
+// مالك السجل من معرّفه (owner__وقت ISO__عشوائي): مطابقة تامة، فلا يرى حساب اسمه بداية اسم آخر سجلات الآخر (البند 82). يعمل على السجلات القديمة بلا ترحيل.
+const ID_RE = /^(.+)__(\d{4}-\d{2}-\d{2}T[\d:.]+Z)__[A-Za-z0-9-]{1,40}$/;
+const ownerOfId = (id: string): string => ID_RE.exec(id)?.[1] ?? '';
+/** مالك الطلب ما يزال صالحاً لتنفيذ طلباته: حسابه فعّال وغير منتهٍ، ورابطه بالمستلم قائم (البند 84). */
+async function ownerStillValid(o: string, uid: string): Promise<boolean> {
+  if (o === uid) return true;
+  const u = await getUser(o);
+  if (!u || u.isActive === false || expired(u)) return false;
+  return (await getLinks(o)).some((l) => l.uid === uid);
+}
 const expired = (r: any) => !r?.isPermanent && !!r?.trialExpiresAt && new Date(r.trialExpiresAt).getTime() < Date.now();
 const nameOf = (r: any) => String(r?.storeName || r?.displayName || r?.username || '').slice(0, 80);
 const cloudOf = (r: any) => {
@@ -121,7 +131,7 @@ Deno.serve(async (req) => {
     if (op === 'ledger_list') {
       const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_ledger').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: false }).limit(2000);
       if (error) return json({ error: 'db' }, 500);
-      return json({ ok: true, entries: (data || []).filter((r: any) => String(r.id).startsWith(uid + '__')).map((r: any) => ({ id: r.id, ...r.data })) });
+      return json({ ok: true, entries: (data || []).filter((r: any) => ownerOfId(String(r.id)) === uid).map((r: any) => ({ id: r.id, ...r.data })) });
     }
     if (op === 'ledger_add') {
       const parties = new Set([uid, ...links.map((l) => l.uid)]);
@@ -137,7 +147,7 @@ Deno.serve(async (req) => {
     }
     if (op === 'ledger_void') {
       const id = String(body?.id || '');
-      if (!id.startsWith(uid + '__')) return json({ error: 'bad_id' }, 400);
+      if (ownerOfId(id) !== uid) return json({ error: 'bad_id' }, 400);
       const { data } = await sb.from('documents').select('data').eq('collection', 'branch_ledger').eq('id', id).maybeSingle();
       if (!data) return json({ error: 'not_found' }, 404);
       await sb.from('documents').upsert({ collection: 'branch_ledger', id, data: { ...(data as any).data, voided: true }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
@@ -171,7 +181,7 @@ Deno.serve(async (req) => {
     if (op === 'req_list') {
       const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_requests').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: false }).limit(200);
       if (error) return json({ error: 'db' }, 500);
-      return json({ ok: true, requests: (data || []).filter((r: any) => String(r.id).startsWith(uid + '__')).map((r: any) => ({ id: r.id, ...r.data })) });
+      return json({ ok: true, requests: (data || []).filter((r: any) => ownerOfId(String(r.id)) === uid).map((r: any) => ({ id: r.id, ...r.data })) });
     }
     // وارد المحل الحالي (أي حساب بهويته هو): طلبات pending موجّهة له من مالك ما يزال رابطه قائماً
     if (op === 'inbox') {
@@ -181,7 +191,7 @@ Deno.serve(async (req) => {
       const cache = new Map<string, boolean>();
       for (const r of data || []) {
         const o = String((r as any).data?.owner || '');
-        if (!cache.has(o)) cache.set(o, o === uid || (await getLinks(o)).some((l) => l.uid === uid));
+        if (!cache.has(o)) cache.set(o, await ownerStillValid(o, uid));
         if (cache.get(o)) out.push({ id: (r as any).id, ...(r as any).data });
       }
       return json({ ok: true, requests: out });
@@ -193,6 +203,8 @@ Deno.serve(async (req) => {
       const d: any = (row as any)?.data;
       if (!d || d.to !== uid) return json({ error: 'not_found' }, 404);
       if (op === 'req_claim') {
+        // المالك أُلغي رابطه أو أُوقف حسابه بعد إرسال الطلب: لا يُستلم (طلب وقف التنفيذ). req_finish لا يتأثر كي لا يبقى طلب مستلَم معلّقاً.
+        if (!(await ownerStillValid(String(d.owner || ''), uid))) return json({ error: 'not_found' }, 404);
         const { data: upd } = await sb.from('documents').update({ data: { ...d, status: 'claimed', claimedAt: new Date().toISOString() }, updated_at: new Date().toISOString() }).eq('collection', 'branch_requests').eq('id', id).eq('data->>status', 'pending').select('id');
         return json({ ok: true, claimed: !!(upd && upd.length), request: upd && upd.length ? d : null });
       }
@@ -209,6 +221,8 @@ Deno.serve(async (req) => {
       const d: any = (row as any)?.data;
       if (!d || d.to !== uid || d.type !== 'catalog_pull' || d.status !== 'claimed') return json({ error: 'not_found' }, 404);
       const ol = await getLinks(String(d.owner || ''));
+      const ow = d.owner === uid ? null : await getUser(String(d.owner || ''));
+      if (d.owner !== uid && (!ow || ow.isActive === false || expired(ow))) return json({ error: 'not_found' }, 404);
       const src = String(d.payload?.source || '');
       if (!(d.owner === uid || ol.some((l) => l.uid === uid)) || !(src === d.owner || ol.some((l) => l.uid === src))) return json({ error: 'not_linked' }, 403);
       const b = await getUser(src);

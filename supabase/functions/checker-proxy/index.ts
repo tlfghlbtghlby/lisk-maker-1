@@ -123,10 +123,16 @@ const cleanStore = (s: unknown) => String(s || '').trim().replace(/^store_/, '')
 const LEGACY_LEVELS = Deno.env.get('CHECKER_LEGACY_LEVELS') === '1';
 let _hk: CryptoKey | null = null;
 /** رمز مستوى السعر لمحل: HMAC ثابت (لا يُخزَّن). فارغ إن لم يتوفر السر. */
-async function levelMac(bare: string, lv: string): Promise<string> {
+async function epochOf(bare: string): Promise<number> {
+  const { data } = await sb.from('documents').select('data').eq('collection', 'checker_epoch').eq('id', bare).maybeSingle();
+  const n = Math.floor(Number((data as any)?.data?.n));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+/** epoch=0 يعطي الرمز القديم نفسه (الروابط المطبوعة تبقى صالحة)؛ «تغيير الروابط» يرفع الرقم فتتوقف كل الروابط السابقة (البند 88). */
+async function levelMac(bare: string, lv: string, epoch = 0): Promise<string> {
   if (!SK) return '';
   if (!_hk) _hk = await crypto.subtle.importKey('raw', b64d(SK), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const m = new Uint8Array(await crypto.subtle.sign('HMAC', _hk, new TextEncoder().encode(`chk:${bare}:${lv}`)));
+  const m = new Uint8Array(await crypto.subtle.sign('HMAC', _hk, new TextEncoder().encode(epoch > 0 ? `chk:${bare}:e${epoch}:${lv}` : `chk:${bare}:${lv}`)));
   return Array.from(m.slice(0, 12), (x) => x.toString(16).padStart(2, '0')).join('');
 }
 const same = (a: string, b: string) => { if (!a || !b || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
@@ -161,12 +167,23 @@ Deno.serve(async (req) => {
   if (!allow(`${action}:${ip}`, action === 'rpc' ? 30 : 90)) return json({ error: 'rate_limited' }, 429);
   try {
     const rec = await userRec(bare);
+    // حساب موقوف أو منتهي الاشتراك: لا كتالوج ولا بحث زبائن ولا روابط (الفاحص المطفأ يبقى يعمل بقرار صاحبه ما دام اشتراكه ساريا) (87/89)
+    if (rec && 'user_' + bare !== 'user_tlfghlbtghlby@gmail.com' && (rec.isActive === false || (!rec.isPermanent && !!rec.trialExpiresAt && Date.parse(rec.trialExpiresAt) < Date.now()))) {
+      if (action === 'doc') return json({ ok: true, id: null, data: null, hasCloud: false, expired: true });
+      return json({ error: 'expired' }, 403);
+    }
 
     // رموز روابط المستويات: لصاحب المحل فقط (يُثبت هويته بتجزئة كلمة السر)
-    if (action === 'level_links') {
+    if (action === 'level_links' || action === 'rotate_links') {
       const ph = String(body?.passwordHash || '');
       if (!rec || !isHash(rec.passwordHash) || !isHash(ph) || !same(rec.passwordHash, ph)) return json({ error: 'denied' }, 403);
-      return json({ ok: true, macs: { w: await levelMac(bare, 'w'), sw: await levelMac(bare, 'sw'), sp: await levelMac(bare, 'sp') } });
+      let ep = await epochOf(bare);
+      if (action === 'rotate_links') {
+        ep += 1;
+        const { error } = await sb.from('documents').upsert({ collection: 'checker_epoch', id: bare, data: { n: ep }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
+        if (error) return json({ error: 'store_failed' }, 500);
+      }
+      return json({ ok: true, macs: { w: await levelMac(bare, 'w', ep), sw: await levelMac(bare, 'sw', ep), sp: await levelMac(bare, 'sp', ep) } });
     }
 
     const cl = (await shopClient(rec, bare)) || sb; // محل بلا سحابة خاصة: وثيقته في الرئيسية (تُقرأ بمفتاح الخدمة)
@@ -176,7 +193,7 @@ Deno.serve(async (req) => {
       const lv = ['w', 'sw', 'sp'].includes(String(body?.level)) ? String(body.level) : '';
       const lk = String(body?.lk || '').slice(0, 40);
       let granted = '';
-      if (lv && SK && same(lk, await levelMac(bare, lv))) granted = lv;
+      if (lv && SK && same(lk, await levelMac(bare, lv, await epochOf(bare)))) granted = lv;
       const legacy = LEGACY_LEVELS; // بلا سر التشفير لا تُمنح أسعار الجملة (الفشل مغلق)
       const levelDenied = !!lv && !granted && !legacy;
       const keys = [...PRODUCT_KEYS];
