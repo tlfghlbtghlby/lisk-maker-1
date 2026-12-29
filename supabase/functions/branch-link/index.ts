@@ -4,10 +4,7 @@
 //  add:    {op:'add', identifier, password, perm?}  ← {ok, branch}
 //  remove: {op:'remove', branchUid}                 ← {ok}
 //  enter:  {op:'enter', branchUid}                  ← {ok, record, perm}  (سجل حساب الفرع لتسجيل دخول المالك فيه)
-//  ledger_list: {op:'ledger_list'}                  ← {ok, entries:[{id,from,to,amount,note,at,voided}]}
-//  ledger_add:  {op:'ledger_add', from, to, amount, note?}  (من يدين لمن؛ الأطراف: المالك أو فرع مربوط)
-//  ledger_void: {op:'ledger_void', id}              (إلغاء قيد بلا حذفه)
-//  req_deduct_claim / req_deduct_done: {op, id}  (المرسل يخصم نقلاً مؤكَّداً مرة واحدة ثم يُحذف الطلب)
+//  req_add (catalog_pull فقط) / inbox / req_claim / req_finish / req_source: طلبات نسخ الكتالوج بين الفروع. نقل المخزون صار محلياً على الجهاز، ولا حسابات ديون بين الفروع.
 //  auth:   {op:'auth', branchUid}                  ← {ok, session, cloud}  (جلسة سحابة الفرع عبر shop-auth؛ هاش الفرع لا يغادر الخادم)
 // perm 'read' تُحفظ وتُعاد للواجهة لتخفي أزرار التعديل فقط؛ لا يفرضها الخادم لأن جلسة السحابة واحدة. shortcut: فرض القراءة فقط يحتاج مستخدماً تقنياً بصلاحية قراءة، عند الحاجة.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -66,7 +63,7 @@ async function audit(owner: string, branch: string, action: string) {
 const ID_RE = /^(.+)__(\d{4}-\d{2}-\d{2}T[\d:.]+Z)__[A-Za-z0-9-]{1,40}$/;
 const ownerOfId = (id: string): string => ID_RE.exec(id)?.[1] ?? '';
 
-// تنظيف: طلبات الفروع (نقل/تسديد/نسخ) الأقدم من 30 يوماً تُحذف بأي حالة. دفتر الحسابات (branch_ledger) لا يُمسّ لأنه حساب مالي دائم.
+// تنظيف: طلبات الفروع (نسخ الكتالوج) الأقدم من 30 يوماً تُحذف بأي حالة.
 const REQ_KEEP_MS = 30 * 86400_000;
 const lastPrune = new Map<string, number>();
 async function pruneRequests(uid: string): Promise<void> {
@@ -143,63 +140,22 @@ Deno.serve(async (req) => {
       return json({ ok: true, branch: { uid: link.uid, name: link.name, perm: link.perm, addedAt: link.addedAt, isActive: b.isActive !== false, expired: expired(b), cloud: cloudOf(b) } });
     }
 
-    // ===== الحسابات الداخلية: قيود «from يدين لـ to» في السحابة الرئيسية، يقرؤها ويكتبها هذا الخادم فقط. التسوية = قيد بالاتجاه المعاكس. =====
-    if (op === 'ledger_list') {
-      const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_ledger').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: false }).limit(2000);
-      if (error) return json({ error: 'db' }, 500);
-      return json({ ok: true, entries: (data || []).filter((r: any) => ownerOfId(String(r.id)) === uid).map((r: any) => ({ id: r.id, ...r.data })) });
-    }
-    if (op === 'ledger_add') {
-      const parties = new Set([uid, ...links.map((l) => l.uid)]);
-      const from = String(body?.from || ''), to = String(body?.to || '');
-      const amount = Number(body?.amount);
-      if (!parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_parties', message: 'الطرفان غير صحيحين.' }, 400);
-      if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) return json({ error: 'bad_amount', message: 'المبلغ غير صحيح.' }, 400);
-      const at = new Date().toISOString();
-      const id = `${uid}__${at}__${crypto.randomUUID().slice(0, 8)}`;
-      await sb.from('documents').upsert({ collection: 'branch_ledger', id, data: { from, to, amount, note: String(body?.note || '').slice(0, 200), at, voided: false }, updated_at: at }, { onConflict: 'collection,id' });
-      await audit(uid, from === uid ? to : from, 'ledger_add');
-      return json({ ok: true, id });
-    }
-    if (op === 'ledger_void') {
-      const id = String(body?.id || '');
-      if (ownerOfId(id) !== uid) return json({ error: 'bad_id' }, 400);
-      const { data } = await sb.from('documents').select('data').eq('collection', 'branch_ledger').eq('id', id).maybeSingle();
-      if (!data) return json({ error: 'not_found' }, 404);
-      await sb.from('documents').upsert({ collection: 'branch_ledger', id, data: { ...(data as any).data, voided: true }, updated_at: new Date().toISOString() }, { onConflict: 'collection,id' });
-      await audit(uid, uid, 'ledger_void');
-      return json({ ok: true });
-    }
-
     // ===== طلبات بين الفروع (صندوق وارد): المُرسِل يكتب الطلب، والمستلم ينفّذه في بياناته عند فتح برنامجه (سحب لا دفع).
-    // الأنواع: transfer (نقل مخزون) و debt_payment (تسديد دين زبون عند فرع آخر؛ يُسجَّل قيد داخلي «المستلم للمال يدين لصاحب الدين»).
+    // النوع الوحيد: catalog_pull (نسخ أسعار/مواد من فرع). نقل المخزون محلي على الجهاز، وتسديد الديون بين الفروع أُلغي.
     if (op === 'req_add') {
       const parties = new Set([uid, ...links.map((l) => l.uid)]);
       const type = String(body?.type || '');
       const from = String(body?.from || ''), to = String(body?.to || '');
-      if (!['transfer', 'debt_payment', 'catalog_pull'].includes(type) || !parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_request', message: 'طلب غير صحيح.' }, 400);
+      if (type !== 'catalog_pull' || !parties.has(from) || !parties.has(to) || from === to) return json({ error: 'bad_request', message: 'طلب غير صحيح.' }, 400);
       const payload = body?.payload;
       if (!payload || typeof payload !== 'object' || JSON.stringify(payload).length > 120_000) return json({ error: 'bad_payload', message: 'بيانات الطلب غير صحيحة أو كبيرة جداً.' }, 400);
-      if (type === 'transfer' && (!Array.isArray(payload.lines) || !payload.lines.length || payload.lines.length > 500)) return json({ error: 'bad_payload', message: 'قائمة المواد غير صحيحة.' }, 400);
       if (type === 'catalog_pull' && (!parties.has(String(payload.source || '')) || payload.source === to || !Array.isArray(payload.fields))) return json({ error: 'bad_payload', message: 'مصدر النسخ غير صحيح.' }, 400);
-      const amount = Number(payload.amount);
-      if (type === 'debt_payment' && (!Number.isFinite(amount) || amount <= 0 || amount > 1e12)) return json({ error: 'bad_amount', message: 'المبلغ غير صحيح.' }, 400);
       const at = new Date().toISOString();
       const id = `${uid}__${at}__${crypto.randomUUID().slice(0, 8)}`;
       await sb.from('documents').upsert({ collection: 'branch_requests', id, data: { owner: uid, type, from, to, payload, status: 'pending', at }, updated_at: at }, { onConflict: 'collection,id' });
-      if (type === 'debt_payment') {
-        const lid = `${uid}__${at}__${crypto.randomUUID().slice(0, 8)}`;
-        await sb.from('documents').upsert({ collection: 'branch_ledger', id: lid, data: { from, to, amount, note: 'تسديد دين زبون مستلم نيابةً: ' + String(payload.customerName || '').slice(0, 80), at, voided: false, reqId: id }, updated_at: at }, { onConflict: 'collection,id' });
-      }
       await audit(uid, to, 'req_' + type);
       await pruneRequests(uid);
       return json({ ok: true, id });
-    }
-    if (op === 'req_list') {
-      await pruneRequests(uid);
-      const { data, error } = await sb.from('documents').select('id,data').eq('collection', 'branch_requests').like('id', `${uid.replace(/_/g, '\\_')}\\_\\_%`).order('id', { ascending: false }).limit(200);
-      if (error) return json({ error: 'db' }, 500);
-      return json({ ok: true, requests: (data || []).filter((r: any) => ownerOfId(String(r.id)) === uid).map((r: any) => ({ id: r.id, ...r.data })) });
     }
     // وارد المحل الحالي (أي حساب بهويته هو): طلبات pending موجّهة له من مالك ما يزال رابطه قائماً
     if (op === 'inbox') {
@@ -213,25 +169,6 @@ Deno.serve(async (req) => {
         if (cache.get(o)) out.push({ id: (r as any).id, ...(r as any).data });
       }
       return json({ ok: true, requests: out });
-    }
-    // خصم المرسل لنقل أكّده المستلم: يحجز الخصم لجهاز واحد فقط (حجز 10 دقائق فإن فشل الجهاز يُعاد لجهاز آخر)، وبعد الخصم يُحذف الطلب (التأكيد المزدوج)
-    if (op === 'req_deduct_claim' || op === 'req_deduct_done') {
-      const id = String(body?.id || '');
-      const { data: row } = await sb.from('documents').select('data').eq('collection', 'branch_requests').eq('id', id).maybeSingle();
-      const d: any = (row as any)?.data;
-      if (!d || d.from !== uid || d.type !== 'transfer' || d.status !== 'done') return json({ error: 'not_found', message: 'gone' }, 404);
-      if (op === 'req_deduct_done') {
-        if (!d.deductingAt) return json({ error: 'bad_state' }, 409);
-        await sb.from('documents').delete().eq('collection', 'branch_requests').eq('id', id);
-        return json({ ok: true });
-      }
-      const prev = d.deductingAt ? String(d.deductingAt) : null;
-      if (prev && Date.now() - Date.parse(prev) < 600_000) return json({ ok: true, first: false });
-      const now = new Date().toISOString();
-      let q = sb.from('documents').update({ data: { ...d, deductingAt: now }, updated_at: now }).eq('collection', 'branch_requests').eq('id', id);
-      q = prev ? q.eq('data->>deductingAt', prev) : q.is('data->>deductingAt', null);
-      const { data: upd } = await q.select('id');
-      return json({ ok: true, first: !!(upd && upd.length) });
     }
     // استلام الطلب (ذرّي): ينجح لمرة واحدة فقط، فلا يُنفَّذ طلب مرتين حتى لو فتح حسابان في آن واحد
     if (op === 'req_claim' || op === 'req_finish') {

@@ -1,4 +1,5 @@
 import { tiersOf, splitStock, joinStock } from '../utils/stockTiers';
+import { UnitCombo } from './UnitCombo';
 import React, { useState, useEffect, useMemo } from 'react';
 import { isAndroidApp } from '../utils/androidOnly';
 import { shiftDate, daysUntil, reconcileBatches, addBatch, ShelfUnit } from '../utils/expiry';
@@ -1117,22 +1118,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   <Box className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                   <span>الوحدة الأساسية</span>
                 </label>
-                <select
+                <UnitCombo
+                  testId="product-unit"
                   value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
+                  onChange={setUnit}
+                  options={['قطعة', 'كرتون', 'كغم', 'غرام', 'علبة', 'لتر', 'متر', 'باكيت', 'شدة', 'درزن', ...((products as any[]) || []).map((p) => p.unit)]}
                   className="w-full bg-white dark:bg-[#060b13] border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="قطعة">قطعة</option>
-                  <option value="كرتون">كرتون</option>
-                  <option value="كغم">كيلوغرام (كغم)</option>
-                  <option value="غرام">غرام</option>
-                  <option value="علبة">علبة</option>
-                  <option value="لتر">لتر</option>
-                  <option value="متر">متر</option>
-                  <option value="باكيت">باكيت</option>
-                  <option value="شدة">شدة</option>
-                  <option value="درزن">درزن</option>
-                </select>
+                />
               </div>
 
               <div className="space-y-1 flex flex-col justify-end">

@@ -284,6 +284,8 @@ interface AppContextType {
   parentSession: any;
   branchPerm: 'full' | 'read';
   enterBranch: (branchUid: string) => Promise<{ success: boolean; error?: string }>;
+  /** هل حُمِّلت بيانات هذا الحساب من السحابة (يُستعمل قبل إضافة مخزون منقول محلياً) */
+  cloudReady: () => boolean;
   returnToParent: () => Promise<{ success: boolean; error?: string }>;
   sessionRole: SessionRole;
   permissions: RolePermissions;
@@ -4875,6 +4877,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         parentSession,
         branchPerm,
         enterBranch,
+        cloudReady: () => !!currentUser?.uid && cloudLoadedRef.current === currentUser.uid,
         returnToParent,
         sessionRole,
         permissions,

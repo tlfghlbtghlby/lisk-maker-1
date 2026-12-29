@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 
 export interface SearchOption { value: string; label: string; hint?: string }
@@ -21,13 +22,29 @@ export const SearchSelect: React.FC<{
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxH: number } | null>(null);
   const sel = options.find((o) => o.value === value);
 
   useEffect(() => {
     if (!open) return;
-    const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) { setOpen(false); setQ(''); } };
+    const h = (e: MouseEvent) => { const t = e.target as Node; if (box.current && !box.current.contains(t) && !(pop.current && pop.current.contains(t))) { setOpen(false); setQ(''); } };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+
+  // القائمة تُرسم فوق كل شيء (خارج النافذة المنبثقة) كي لا تُقصّ عند حافتها، وتنفتح للأعلى إن لم تتسع للأسفل
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    const place = () => {
+      const r = box.current?.getBoundingClientRect(); if (!r) return;
+      const below = window.innerHeight - r.bottom - 8; const above = r.top - 8;
+      const up = below < 180 && above > below;
+      setPos({ left: r.left, width: r.width, maxH: Math.max(120, Math.min(240, up ? above : below)), ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+    };
+    place();
+    window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [open]);
 
   const list = useMemo(() => {
@@ -59,8 +76,8 @@ export const SearchSelect: React.FC<{
       <button type="button" tabIndex={-1} onMouseDown={(e) => { e.preventDefault(); setOpen((o) => !o); setQ(''); }} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" aria-label="عرض القائمة">
         <ChevronDown className="w-4 h-4" />
       </button>
-      {open && (
-        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-300 rounded-lg shadow-lg max-h-60 overflow-auto">
+      {open && pos && createPortal(
+        <div ref={pop} dir="rtl" style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxH }} className="z-[300] bg-white border border-slate-300 rounded-lg shadow-lg overflow-auto">
           {emptyLabel !== undefined && !q.trim() && (
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick('')} className="w-full text-right px-3 py-2 text-sm text-slate-500 hover:bg-slate-100 border-b border-slate-100">{emptyLabel}</button>
           )}
@@ -71,7 +88,8 @@ export const SearchSelect: React.FC<{
             </button>
           ))}
           {list.length === 0 && <div className="px-3 py-2 text-xs text-slate-400">لا نتائج</div>}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
