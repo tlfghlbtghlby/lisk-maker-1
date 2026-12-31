@@ -950,6 +950,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   <input
                     type="text"
                     data-testid="extra-code-input"
+                    data-no-enter-nav="1"
                     value={extraInput}
                     onChange={(e) => setExtraInput(e.target.value)}
                     onFocus={() => setExtraFocus(true)}

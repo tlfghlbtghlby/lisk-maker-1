@@ -40,6 +40,7 @@ export function InlineCell({
       type="text"
       inputMode={type === 'number' ? 'decimal' : 'text'}
       data-testid={testId}
+      data-inline-cell="1"
       title={title}
       placeholder={placeholder}
       list={list}

@@ -25,7 +25,7 @@ export const WhatsAppAutoPrompt: React.FC = () => {
         const eApi = (window as any).electronAPI;
         const linked = !!eApi?.waStatus && (await eApi.waStatus().catch(() => null))?.status === 'connected';
         if (!linked && settings.waAutoOpen === false) { setItems((p) => [...p, { id: Date.now() + Math.random(), name: c.name, phone, text }].slice(-3)); return; }
-        if (settings.waAttachPdf !== false && settings.waInvoiceFormat === 'a4' && ev.kind === 'invoice' && ev.invoice) {
+        if (settings.waAttachPdf !== false && settings.waInvoiceFormat === 'a4' && (ev.kind === 'invoice' || ev.kind === 'edit') && ev.invoice) {
           setA4({ invoice: { ...ev.invoice, customerPhone: phone }, text, hidden: linked });
           return;
         }
@@ -35,7 +35,7 @@ export const WhatsAppAutoPrompt: React.FC = () => {
             let pdf;
             if (settings.waAttachPdf !== false) {
               const fresh = { ...c, totalDebt: ev.newDebt };
-              if (ev.kind === 'invoice' && ev.invoice) {
+              if ((ev.kind === 'invoice' || ev.kind === 'edit') && ev.invoice) {
                 pdf = await buildInvoicePdf(ev.invoice, fresh, settings.storeName || '', settings.currency || 'د.ع', ev.prevDebt ?? 0, ev.newDebt);
               } else {
                 pdf = await buildStatementPdf(fresh, invoices, ev.kind === 'payment' && ev.payment && !payments.some((x: any) => x.id === ev.payment.id) ? [...payments, ev.payment] : payments, settings.storeName || '', settings.currency || 'د.ع', [...(ev.kind === 'manual' ? [{ customerId: c.id, amount: ev.amount, date: new Date().toISOString(), notes: ev.notes, receiptNumber: '' }] : []), ...(((settings as any).customerDebtEntries as any[]) || [])]);

@@ -37,6 +37,9 @@ interface Row {
   unitLabel?: string;
   expiryDate?: string;
   estimated?: boolean;
+  /** اسم الزبون ونوع الحركة (آجل / بيع مباشر نقد) لحركات البيع */
+  customer?: string;
+  saleType?: string;
 }
 
 export default function ProductMovementModal({ product, onClose }: Props) {
@@ -69,6 +72,8 @@ export default function ProductMovementModal({ product, onClose }: Props) {
           cost: typeof it.costPrice === 'number' ? it.costPrice : undefined,
           sale: isGift ? 0 : (typeof it.unitPrice === 'number' ? (it.discount && q > 0 ? Math.round((it.unitPrice * q - it.discount) / q) : it.unitPrice) : undefined), // السعر الفعلي في القائمة بعد أي خصم (مئوي أو كمية أو مبلغ)
           unitLabel: it.unitType === 'carton' ? (it.packLabel || 'كرتون') : undefined,
+          customer: (() => { const n = String(inv.customerName || '').trim(); return !n || (!inv.customerId && n === 'زبون نقدي مباشر') ? 'بيع مباشر نقد' : n; })(),
+          saleType: inv.type === 'credit' ? 'آجل' : 'بيع مباشر نقد',
         });
       });
     });
@@ -135,7 +140,7 @@ export default function ProductMovementModal({ product, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-3" dir="rtl" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-slate-200">
           <div className="flex items-center gap-2 min-w-0">
             <History className="w-5 h-5 text-indigo-600 shrink-0" />
@@ -188,15 +193,17 @@ export default function ProductMovementModal({ product, onClose }: Props) {
           <div className="border border-slate-200 rounded-xl overflow-hidden">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-600">
-                <tr><th className="p-2 text-right">التاريخ</th><th className="p-2 text-right">الحركة</th><th className="p-2 text-right">ملاحظة</th>{canViewCost && <th className="p-2 text-center">سعر التكلفة</th>}<th className="p-2 text-center">سعر البيع</th>{showExpiry && <th className="p-2 text-center">تاريخ الانتهاء</th>}<th className="p-2 text-center">الكمية</th></tr>
+                <tr><th className="p-2 text-right">التاريخ</th><th className="p-2 text-right">الحركة</th><th className="p-2 text-right">اسم الزبون</th><th className="p-2 text-right">نوع الحركة</th><th className="p-2 text-right">ملاحظة</th>{canViewCost && <th className="p-2 text-center">سعر التكلفة</th>}<th className="p-2 text-center">سعر البيع</th>{showExpiry && <th className="p-2 text-center">تاريخ الانتهاء</th>}<th className="p-2 text-center">الكمية</th></tr>
               </thead>
               <tbody>
                 {rows.length === 0 ? (
-                  <tr><td colSpan={(canViewCost ? 6 : 5) + (showExpiry ? 1 : 0)} className="p-4 text-center text-slate-400">لا توجد حركة في هذه الفترة</td></tr>
+                  <tr><td colSpan={(canViewCost ? 8 : 7) + (showExpiry ? 1 : 0)} className="p-4 text-center text-slate-400">لا توجد حركة في هذه الفترة</td></tr>
                 ) : rows.map(r => (
                   <tr key={r.key} className="border-t border-slate-100">
                     <td className="p-2 whitespace-nowrap">{r.estimated ? dayKey(r.date) : fmtDate(r.date)}</td>
                     <td className="p-2">{r.label}</td>
+                    <td className="p-2 font-bold text-slate-700">{r.customer || '-'}</td>
+                    <td className="p-2 whitespace-nowrap">{r.saleType ? <span className={`px-1.5 py-0.5 rounded-md font-bold ${r.saleType === 'آجل' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{r.saleType}</span> : '-'}</td>
                     <td className="p-2 text-slate-600">{r.note || '-'}</td>
                     {canViewCost && <td className="p-2 text-center whitespace-nowrap">
                       {typeof r.cost === 'number' ? (

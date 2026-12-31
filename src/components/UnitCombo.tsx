@@ -34,6 +34,7 @@ export const UnitCombo: React.FC<{ value: string; onChange: (v: string) => void;
   return (
     <div ref={box} className="relative" data-testid={testId}>
       <input
+        data-enter-own="1"
         value={value}
         onChange={(e) => { onChange(e.target.value); setTyped(true); setOpen(true); }}
         onFocus={() => { setOpen(true); setTyped(false); }}

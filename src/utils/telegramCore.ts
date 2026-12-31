@@ -69,6 +69,8 @@ export interface FmtCtx {
   currency: string;
   storeName?: string;
   actor?: string;
+  /** اسم الموظف (يظهر في رسائل الزبائن أيضاً) */
+  employee?: string;
   includeItems?: boolean;
   includeProfit?: boolean;
 }
@@ -96,6 +98,7 @@ export function formatInvoice(inv: Invoice, ctx: FmtCtx, title: string, forCusto
   lines.push(`💳 النوع: ${typeLabel(inv.type)}`);
   lines.push(`👤 الزبون: ${esc(inv.customerName || 'غير مسجل')}${inv.customerPhone ? ` — ${esc(inv.customerPhone)}` : ''}`);
   if (!forCustomer && ctx.actor) lines.push(`🧑‍💼 المنفذ: ${esc(ctx.actor)}`);
+  if (forCustomer && ctx.employee) lines.push(`🧑‍💼 الموظف: ${esc(ctx.employee)}`);
   if (inv.salesRepName) lines.push(`🚚 المندوب: ${esc(inv.salesRepName)}`);
   if (inv.paymentDueDate) lines.push(`📅 تاريخ الاستحقاق: ${esc(inv.paymentDueDate)}`);
   if (ctx.includeItems !== false) {
@@ -130,10 +133,11 @@ export function formatPayment(p: PaymentRecord, remainingDebt: number, ctx: FmtC
     p.notes ? `📝 ${esc(p.notes)}` : '',
     `🧾 سند: <code>${esc(p.receiptNumber)}</code>`,
     !forCustomer && ctx.actor ? `🧑‍💼 المنفذ: ${esc(ctx.actor)}` : '',
+    forCustomer && ((p as any).employee || ctx.employee) ? `🧑‍💼 الموظف: ${esc((p as any).employee || ctx.employee)}` : '',
   ].filter(Boolean).join('\n');
 }
 
-export function formatManualDebt(e: { customerName: string; amount: number; date: string; notes?: string; receiptNumber: string }, newDebt: number, ctx: FmtCtx, forCustomer = false): string {
+export function formatManualDebt(e: { customerName: string; amount: number; date: string; notes?: string; receiptNumber: string; employee?: string }, newDebt: number, ctx: FmtCtx, forCustomer = false): string {
   const cur = ctx.currency;
   return [
     `📌 <b>دين مضاف يدوياً</b>${ctx.storeName ? ` — ${esc(ctx.storeName)}` : ''}`,
@@ -144,6 +148,60 @@ export function formatManualDebt(e: { customerName: string; amount: number; date
     e.notes ? `📝 ${esc(e.notes)}` : '',
     `🧾 رقم: <code>${esc(e.receiptNumber)}</code>`,
     !forCustomer && ctx.actor ? `🧑‍💼 المنفذ: ${esc(ctx.actor)}` : '',
+    forCustomer && (e.employee || ctx.employee) ? `🧑‍💼 الموظف: ${esc(e.employee || ctx.employee)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/** ما تغيّر في قائمة بعد تعديلها (للزبون): أسطر «قبل ← بعد» للقيم التي تغيّرت فقط */
+export function invoiceChangeLines(before: Invoice, after: Invoice, cur: string): string[] {
+  const out: string[] = [];
+  const row = (label: string, a: unknown, b: unknown, isMoney = true) => {
+    if (a === b) return;
+    out.push(isMoney ? `${label}: ${money(a, cur)} ← <b>${money(b, cur)}</b>` : `${label}: ${esc(a)} ← <b>${esc(b)}</b>`);
+  };
+  row('الإجمالي', Number(before.total) || 0, Number(after.total) || 0);
+  row('المدفوع', Number(before.paidAmount) || 0, Number(after.paidAmount) || 0);
+  row('المتبقي من القائمة', Number(before.remainingAmount) || 0, Number(after.remainingAmount) || 0);
+  if (before.type !== after.type) row('نوع القائمة', typeLabel(before.type), typeLabel(after.type), false);
+  const sig = (i: Invoice) => (i.items || []).map(x => `${x.productId}|${x.quantity}|${x.unitPrice}|${(x as any).discount || 0}`).sort().join(';');
+  if (sig(before) !== sig(after)) out.push('🛒 تم تعديل مواد القائمة (الكمية أو السعر)');
+  if (String(before.paymentDueDate || '') !== String(after.paymentDueDate || '')) out.push(`📅 تاريخ الاستحقاق: ${esc(after.paymentDueDate || 'بلا تاريخ')}`);
+  if (String(before.notes || '') !== String(after.notes || '')) out.push('📝 تم تعديل الملاحظات');
+  return out;
+}
+
+/** إشعار الزبون بتعديل قائمته (نفس الزبون) */
+export function formatInvoiceEditedForCustomer(before: Invoice, after: Invoice, debtNow: number | undefined, ctx: FmtCtx): string {
+  const cur = ctx.currency;
+  const changes = invoiceChangeLines(before, after, cur);
+  return [
+    `✏️ <b>تم تعديل قائمتك</b>${ctx.storeName ? ` — ${esc(ctx.storeName)}` : ''}`,
+    `🧾 رقم القائمة: <code>${esc(after.invoiceNumber)}</code>`,
+    `🕒 ${when()}`,
+    '',
+    ...(changes.length ? ['<b>ما تغيّر:</b>', ...changes] : ['تم تحديث بيانات القائمة دون تغيير في المبالغ.']),
+    '',
+    `الإجمالي الحالي: <b>${money(after.total, cur)}</b>`,
+    `المدفوع: ${money(after.paidAmount, cur)}`,
+    `المتبقي من هذه القائمة: <b>${money(after.remainingAmount, cur)}</b>`,
+    debtNow !== undefined ? `إجمالي حسابك الآن: <b>${money(debtNow, cur)}</b>` : null,
+    ctx.employee ? `🧑‍💼 الموظف: ${esc(ctx.employee)}` : null,
+  ].filter((x): x is string => x !== null).join('\n');
+}
+
+/** إشعار الزبون القديم: القائمة نُقلت من حسابه إلى زبون آخر */
+export function formatInvoiceRemovedFromCustomer(inv: Invoice, wasCredit: number, debtNow: number | undefined, ctx: FmtCtx): string {
+  const cur = ctx.currency;
+  return [
+    `↩️ <b>إلغاء قائمة من حسابك</b>${ctx.storeName ? ` — ${esc(ctx.storeName)}` : ''}`,
+    `🧾 رقم القائمة: <code>${esc(inv.invoiceNumber)}</code>`,
+    `🕒 ${when()}`,
+    '',
+    wasCredit > 0
+      ? `تم إلغاء قائمة بمبلغ <b>${money(wasCredit, cur)}</b> كانت مسجّلة آجلاً على حسابك، وحُذفت من ذمتك بعد تصحيح خطأ في التسجيل.`
+      : 'تم إلغاء هذه القائمة من حسابك بعد تصحيح خطأ في التسجيل.',
+    debtNow !== undefined ? `إجمالي حسابك الآن: <b>${money(debtNow, cur)}</b>` : '',
+    ctx.employee ? `🧑‍💼 الموظف: ${esc(ctx.employee)}` : '',
   ].filter(Boolean).join('\n');
 }
 

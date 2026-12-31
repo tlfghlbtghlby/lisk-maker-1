@@ -377,7 +377,7 @@ export function ReceiveGoodsModal({ supplier, suppliers, onClose, onSave }: {
         {mode === 'simple' && <div className="rounded-xl border border-slate-200 p-3 bg-slate-50 space-y-2">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (results.length === 1) addProduct(results[0]); } }} placeholder="ابحث عن مادة بالاسم أو الباركود لإضافتها..." className={`${inputCls} pr-9`} />
+            <input data-no-enter-nav="1" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (results.length === 1) addProduct(results[0]); } }} placeholder="ابحث عن مادة بالاسم أو الباركود لإضافتها..." className={`${inputCls} pr-9`} />
             {q.trim() && (
               <div className="absolute z-10 mt-1 w-full bg-white border border-slate-300 rounded-lg shadow-lg max-h-56 overflow-auto">
                 {results.map((p) => (

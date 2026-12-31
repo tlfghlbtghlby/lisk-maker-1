@@ -65,6 +65,7 @@ export const SearchSelect: React.FC<{
   return (
     <div ref={box} className="relative" data-testid={testId}>
       <input
+        data-enter-own="1"
         autoFocus={autoFocus}
         value={open ? q : (sel?.label ?? (value ? value : ''))}
         onFocus={() => { setOpen(true); setHi(0); }}

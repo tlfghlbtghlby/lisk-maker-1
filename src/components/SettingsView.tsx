@@ -102,6 +102,7 @@ import NavLayoutSettings from './NavLayoutSettings';
 import CheckerPlusSettings from './CheckerPlusSettings';
 import DefaultCartonSetting from './DefaultCartonSetting';
 import AutoContrastToggle from './AutoContrastToggle';
+import EnterNavToggle from './EnterNavToggle';
 import PremiumButtonsToggle from './PremiumButtonsToggle';
 import UiModeSelector from './UiModeSelector';
 import QuickCreditSetting from './QuickCreditSetting';
@@ -1326,6 +1327,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'store'
 
           <UiModeSelector />
           <AutoContrastToggle />
+          <EnterNavToggle />
           <PremiumButtonsToggle />
           <ThemeCustomizer />
           <ViewOptionsSetting />

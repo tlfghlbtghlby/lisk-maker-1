@@ -708,7 +708,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             {(prod.extraCodes || []).map((c) => <div key={c} data-testid="inl-extra-code">#{c}</div>)}
                             {bcAdd === prod.id ? (
                               <input
-                                autoFocus data-testid="inl-new-barcode" dir="ltr" placeholder="امسح أو اكتب الباركود"
+                                autoFocus data-no-enter-nav="1" data-testid="inl-new-barcode" dir="ltr" placeholder="امسح أو اكتب الباركود"
                                 className="w-36 px-1.5 py-1 rounded-md border border-sky-400 bg-white text-slate-900 font-mono text-xs outline-none"
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') { e.preventDefault(); addBarcode(prod, (e.target as HTMLInputElement).value); }
@@ -753,6 +753,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         {editOn && canEditFields && unitAdd === prod.id ? (
                           <input
                             data-testid="inl-unit-new"
+                            data-no-enter-nav="1"
                             autoFocus
                             maxLength={30}
                             placeholder="اكتب الوحدة ثم Enter"

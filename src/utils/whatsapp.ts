@@ -20,7 +20,7 @@ const dt = (v: unknown): string => {
 };
 const fmt = (n: number) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 3 });
 
-export type DebtEventKind = 'invoice' | 'payment' | 'manual' | 'notice';
+export type DebtEventKind = 'invoice' | 'payment' | 'manual' | 'notice' | 'edit' | 'removed';
 export interface DebtEvent {
   customerId: string;
   kind: DebtEventKind;
@@ -34,6 +34,12 @@ export interface DebtEvent {
   invoice?: any;
   prevDebt?: number;
   notes?: string;
+  /** اسم الموظف الذي نفّذ الحركة */
+  employee?: string;
+  /** للتعديل: أسطر ما تغيّر (نص عادي) */
+  changes?: string[];
+  /** للتعديل/الإلغاء: القائمة بعد التعديل أو الملغاة */
+  oldTotal?: number;
 }
 
 const curName = (c: string) => (/^(د\.?\s?ع\.?|iqd)$/i.test((c || '').trim()) || !c ? 'دينار عراقي' : c);
@@ -49,13 +55,21 @@ export function buildDebtMessage(c: Customer, ev: DebtEvent, storeName: string, 
     if (ev.extraPaid) body += `\nزيادة مسددة خُصمت من الدين القديم: ${fmt(ev.extraPaid)} ${cur}.`;
     const invNote = [ev.invoice?.notes, ev.invoice?.specialNote].filter(Boolean).join(' — ');
     if (invNote) body += `\nالملاحظة: ${invNote}`;
+  } else if (ev.kind === 'edit') {
+    body = `تم تعديل قائمتكم${ev.invoiceNumber ? ' رقم ' + ev.invoiceNumber : ''}.`;
+    if (ev.changes?.length) body += `\nما تغيّر:\n${ev.changes.map((x) => '• ' + x).join('\n')}`;
+    body += `\nالإجمالي الحالي: ${fmt(ev.amount)} ${cur}.`;
+    if (ev.paid !== undefined) body += `\nالمسدد: ${fmt(ev.paid)} ${cur}.`;
+  } else if (ev.kind === 'removed') {
+    body = `تم إلغاء القائمة${ev.invoiceNumber ? ' رقم ' + ev.invoiceNumber : ''} بمبلغ ${fmt(ev.amount)} ${cur} من حسابكم بعد تصحيح خطأ في التسجيل.`;
   } else if (ev.kind === 'notice') body = 'نذكّركم بحسابكم لدينا.';
   else if (ev.kind === 'manual') body = `تمت إضافة دين على حسابكم بقيمة ${fmt(ev.amount)} ${cur}${ev.notes ? `\nالبيان: ${ev.notes}` : ''}.`;
   else body = `تم تسجيل حركة على حسابكم بقيمة ${fmt(ev.amount)} ${cur}.`;
   const debtLine = ev.newDebt > 0
     ? `إجمالي الدين: ${fmt(ev.newDebt)} ${cur}.`
     : ev.newDebt < 0 ? `لكم رصيد: ${fmt(-ev.newDebt)} ${cur}.` : 'لا يوجد دين مستحق عليكم.';
-  return `${head}\n\n${body}\n${debtLine}\n\nشكراً لتعاملكم معنا 🌹`;
+  const who = ev.employee ? `\nالموظف: ${ev.employee}` : '';
+  return `${head}\n\n${body}\n${debtLine}${who}\n\nشكراً لتعاملكم معنا 🌹`;
 }
 
 const noteOf = (...n: any[]) => n.filter(Boolean).join(' — ');

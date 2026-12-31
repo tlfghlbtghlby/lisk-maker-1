@@ -48,7 +48,7 @@ import pkg from '../../package.json';
 import type { TelegramEventKey, StockLogEntry, IncomeEntry, PaymentAllocation, LooseReturnEntry } from '../types';
 import { incomeProfitOf } from '../utils/income';
 import {
-  tgNotify, formatDebtReminder, formatInvoice, formatPayment, formatManualDebt, formatReturnFull, formatReturnPartial, formatDeletedInvoice,
+  tgNotify, formatDebtReminder, formatInvoice, formatPayment, formatManualDebt, formatReturnFull, formatReturnPartial, formatDeletedInvoice, formatInvoiceEditedForCustomer, formatInvoiceRemovedFromCustomer,
   formatProductEvent, diffProduct, formatSimple, esc as tgEsc, FmtCtx,
 } from '../utils/telegram';
 import { generateStoreSecret, getStoreCode, computeInvoiceSeal } from '../utils/invoiceSeal';
@@ -1610,6 +1610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currency: stateRef.current.settings?.currency || 'د.ع',
         storeName: currentUser?.storeName || currentUser?.displayName || '',
         actor: getActorLabel(),
+        employee: activeShift?.openedBy?.name || undefined,
         includeItems: tgs.includeItems !== false,
         includeProfit: tgs.includeProfit !== false,
       };
@@ -2762,9 +2763,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
     }
 
-    if (debtCustomer && (remainingAmount > 0 || extraPaid > 0)) {
+    // واتساب للزبون المسجّل: في النقد والآجل معاً (للزبائن الذين فُعّل لهم الإرسال التلقائي)
+    if (debtCustomer) {
       try {
-        window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId: debtCustomer.id, kind: 'invoice', amount: total, newDebt: previousDebt + remainingAmount - extraPaid, invoiceNumber: String(invoiceNumberNew), paid: paidAmount, extraPaid, invoice: newInv, prevDebt: previousDebt } }));
+        window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId: debtCustomer.id, kind: 'invoice', amount: total, newDebt: previousDebt + remainingAmount - extraPaid, invoiceNumber: String(invoiceNumberNew), paid: paidAmount, extraPaid, invoice: newInv, prevDebt: previousDebt, employee: activeShift?.openedBy?.name || undefined } }));
       } catch {}
     }
 
@@ -3578,10 +3580,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (touchedShift) broadcastSyncEvent('SHIFT_UPDATED', { shift: touchedShift, allShifts: updatedShiftsList }, currentSessionId, currentUser?.uid);
 
     const debtAfter = newCustomer ? custs.find(c => c.id === newCustId)?.totalDebt : undefined;
+    const movedAway = !!oldCustId && oldCustId !== newCustId;
+    const employeeName = activeShift?.openedBy?.name || undefined;
+    // الزبون القديم (إن نُقلت القائمة إلى زبون آخر): إشعار بأنها أُلغيت من حسابه
+    const oldDebtAfter = movedAway ? custs.find(c => c.id === oldCustId)?.totalDebt : undefined;
+    const oldCredit = oldApplied > 0 ? oldApplied : (Number(old.remainingAmount) || 0);
+    const cur0 = settings.currency || 'د.ع';
+    const plainChanges: string[] = [];
+    const nz = (n: number) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 3 });
+    if ((old.total || 0) !== total) plainChanges.push(`الإجمالي: ${nz(old.total)} ← ${nz(total)} ${cur0}`);
+    if ((old.paidAmount || 0) !== paidAmount) plainChanges.push(`المدفوع: ${nz(old.paidAmount)} ← ${nz(paidAmount)} ${cur0}`);
+    if ((old.remainingAmount || 0) !== remainingAmount) plainChanges.push(`المتبقي: ${nz(old.remainingAmount)} ← ${nz(remainingAmount)} ${cur0}`);
+    if (old.type !== data.type) plainChanges.push(`النوع: ${old.type === 'credit' ? 'آجل' : 'نقدي'} ← ${data.type === 'credit' ? 'آجل' : 'نقدي'}`);
+    const itemSig = (arr: any[]) => (arr || []).map(x => `${x.productId}|${x.quantity}|${x.unitPrice}|${x.discount || 0}`).sort().join(';');
+    if (itemSig(old.items) !== itemSig(items)) plainChanges.push('تم تعديل مواد القائمة (الكمية أو السعر)');
+    if (String(old.notes || '') !== String(data.notes || '')) plainChanges.push('تم تعديل الملاحظات');
+
+    // واتساب: الزبون الجديد/نفسه + الزبون القديم عند النقل (للمفعَّل لهم الإرسال التلقائي)
+    try {
+      if (newCustId && newCustomer) {
+        if (movedAway) {
+          window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId: newCustId, kind: 'invoice', amount: total, newDebt: Number(debtAfter) || 0, invoiceNumber: String(old.invoiceNumber), paid: paidAmount, invoice: updatedInv, prevDebt: previousDebt, employee: employeeName } }));
+        } else {
+          window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId: newCustId, kind: 'edit', amount: total, newDebt: Number(debtAfter) || 0, invoiceNumber: String(old.invoiceNumber), paid: paidAmount, invoice: updatedInv, prevDebt: previousDebt, employee: employeeName, changes: plainChanges } }));
+        }
+      }
+      if (movedAway) {
+        window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId: oldCustId, kind: 'removed', amount: old.total || 0, newDebt: Number(oldDebtAfter) || 0, invoiceNumber: String(old.invoiceNumber), employee: employeeName } }));
+      }
+    } catch {}
+
     emitTelegram('invoiceEdited', ctx => ({
       store: formatSimple('✏️ <b>تعديل قائمة</b>', [
         `🧾 القائمة: <code>${tgEsc(old.invoiceNumber)}</code>`,
-        `👤 الزبون: ${tgEsc(customerNameNew)}`,
+        movedAway ? `👤 الزبون: ${tgEsc(old.customerName || '')} ← <b>${tgEsc(customerNameNew)}</b>` : `👤 الزبون: ${tgEsc(customerNameNew)}`,
         `الإجمالي: ${old.total.toLocaleString()} ← <b>${total.toLocaleString()} ${tgEsc(ctx.currency)}</b>`,
         `المدفوع: ${old.paidAmount.toLocaleString()} ← <b>${paidAmount.toLocaleString()}</b>`,
         `المتبقي: ${old.remainingAmount.toLocaleString()} ← <b>${remainingAmount.toLocaleString()}</b>`,
@@ -3590,14 +3622,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ], ctx),
       customerId: newCustId || undefined,
       customer: newCustId
-        ? formatSimple('✏️ <b>تم تعديل قائمتك</b>', [
-            `🧾 القائمة: <code>${tgEsc(old.invoiceNumber)}</code>`,
-            `الإجمالي الجديد: <b>${total.toLocaleString()} ${tgEsc(ctx.currency)}</b>`,
-            `المتبقي من هذه القائمة: <b>${remainingAmount.toLocaleString()} ${tgEsc(ctx.currency)}</b>`,
-            debtAfter !== undefined ? `إجمالي دينك الآن: <b>${Number(debtAfter).toLocaleString()} ${tgEsc(ctx.currency)}</b>` : '',
-          ], ctx)
+        ? (movedAway
+            ? formatInvoice(updatedInv, ctx, '🧾 <b>تم تسجيل قائمة على حسابك</b>', true)
+            : formatInvoiceEditedForCustomer(old, updatedInv, debtAfter !== undefined ? Number(debtAfter) : undefined, ctx))
         : undefined,
     }));
+    // الزبون القديم عند نقل القائمة: إشعار مستقل بأنها أُزيلت من حسابه (يصل حتى لو أُوقف إشعار المحل لهذا الحدث)
+    if (movedAway) {
+      emitTelegram('invoiceEdited', ctx => ({
+        customerId: oldCustId,
+        customer: formatInvoiceRemovedFromCustomer(old, oldCredit, oldDebtAfter !== undefined ? Number(oldDebtAfter) : undefined, ctx),
+      }));
+    }
 
     consumeGrant('edit', id);
     return { success: true };
@@ -3641,7 +3677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
     const remainingAfter = updatedCustomers.find(c => c.id === customerId)?.totalDebt || 0;
     try {
-      window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'payment', amount: paid, newDebt: remainingAfter, notes: p.notes || undefined, payment: p } }));
+      window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'payment', amount: paid, newDebt: remainingAfter, notes: p.notes || undefined, payment: p, employee: (p as any).employee || activeShift?.openedBy?.name || undefined } }));
     } catch {}
     emitTelegram('debtPayment', ctx => ({
       store: formatPayment(p, remainingAfter, ctx),
@@ -3715,7 +3751,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // إشعارات الدين اليدوي: واتساب (للزبون الذي فعّل له الخيار) + تليجرام (للمحل وللزبون إن كان مربوطاً)
     const newDebtAfter = (Number(cust.totalDebt) || 0) + amt;
     try {
-      window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'manual', amount: amt, newDebt: newDebtAfter, notes: entry.notes } }));
+      window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'manual', amount: amt, newDebt: newDebtAfter, notes: entry.notes, employee: (entry as any).employee || undefined } }));
     } catch {}
     emitTelegram('manualDebt', ctx => ({
       store: formatManualDebt(entry, newDebtAfter, ctx),
