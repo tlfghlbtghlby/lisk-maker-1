@@ -194,6 +194,8 @@ export type TelegramEventKey =
   | 'creditSale'
   | 'debtPayment'
   | 'manualDebt'
+  | 'paymentVoided'
+  | 'manualDebtDeleted'
   | 'invoiceDeleted'
   | 'invoiceReturnedFull'
   | 'invoiceReturnedPartial'

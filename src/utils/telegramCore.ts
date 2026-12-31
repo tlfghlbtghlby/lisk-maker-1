@@ -8,6 +8,8 @@ export const TELEGRAM_EVENT_LABELS: Record<TelegramEventKey, { label: string; hi
   creditSale: { label: 'بيع بالدين', hint: 'عند إضافة دين على زبون (الدين القديم والجديد)' },
   debtPayment: { label: 'تسديد دين', hint: 'دفعات الزبائن والمتبقي بعدها' },
   manualDebt: { label: 'دين يدوي', hint: 'دين يُضاف على زبون بمبلغ محدد (بدون قائمة مشتريات)' },
+  paymentVoided: { label: 'حذف تسديد', hint: 'إلغاء سند تسديد دين وعودة المبلغ على الزبون' },
+  manualDebtDeleted: { label: 'حذف دين يدوي', hint: 'حذف دين أُضيف يدوياً على زبون' },
   invoiceDeleted: { label: 'حذف قائمة', hint: 'من حذفها ومتى وتفاصيلها' },
   invoiceReturnedFull: { label: 'إرجاع كامل', hint: 'الجهة التي أرجعت، الوقت، السبب' },
   invoiceReturnedPartial: { label: 'إرجاع جزئي', hint: 'المواد المرجعة، السبب، من قام به' },

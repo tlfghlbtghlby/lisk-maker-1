@@ -20,7 +20,7 @@ const dt = (v: unknown): string => {
 };
 const fmt = (n: number) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 3 });
 
-export type DebtEventKind = 'invoice' | 'payment' | 'manual' | 'notice' | 'edit' | 'removed';
+export type DebtEventKind = 'invoice' | 'payment' | 'manual' | 'notice' | 'edit' | 'removed' | 'custom';
 export interface DebtEvent {
   customerId: string;
   kind: DebtEventKind;
@@ -40,6 +40,8 @@ export interface DebtEvent {
   changes?: string[];
   /** للتعديل/الإلغاء: القائمة بعد التعديل أو الملغاة */
   oldTotal?: number;
+  /** نص جاهز لحركة عامة (حذف/استعادة...) */
+  text?: string;
 }
 
 const curName = (c: string) => (/^(د\.?\s?ع\.?|iqd)$/i.test((c || '').trim()) || !c ? 'دينار عراقي' : c);
@@ -62,7 +64,8 @@ export function buildDebtMessage(c: Customer, ev: DebtEvent, storeName: string, 
     if (ev.paid !== undefined) body += `\nالمسدد: ${fmt(ev.paid)} ${cur}.`;
   } else if (ev.kind === 'removed') {
     body = `تم إلغاء القائمة${ev.invoiceNumber ? ' رقم ' + ev.invoiceNumber : ''} بمبلغ ${fmt(ev.amount)} ${cur} من حسابكم بعد تصحيح خطأ في التسجيل.`;
-  } else if (ev.kind === 'notice') body = 'نذكّركم بحسابكم لدينا.';
+  } else if (ev.kind === 'custom') body = ev.text || 'تم تسجيل حركة على حسابكم.';
+  else if (ev.kind === 'notice') body = 'نذكّركم بحسابكم لدينا.';
   else if (ev.kind === 'manual') body = `تمت إضافة دين على حسابكم بقيمة ${fmt(ev.amount)} ${cur}${ev.notes ? `\nالبيان: ${ev.notes}` : ''}.`;
   else body = `تم تسجيل حركة على حسابكم بقيمة ${fmt(ev.amount)} ${cur}.`;
   const debtLine = ev.newDebt > 0

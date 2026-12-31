@@ -1631,6 +1631,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
   };
 
+  // إشعار الزبون (واتساب للمفعَّل له + تليجرام) بحركة على حسابه: حذف تسديد/دين/قائمة أو استعادتها
+  const notifyCustomerEvent = (customerId: string | undefined, o: { waText: string; tgTitle: string; rows: string[]; debtNow: number; storeKey?: TelegramEventKey; storeRows?: string[] }) => {
+    if (!customerId) return;
+    const emp = activeShift?.openedBy?.name || undefined;
+    try { window.dispatchEvent(new CustomEvent('wa-debt', { detail: { customerId, kind: 'custom', amount: 0, newDebt: o.debtNow, text: o.waText, employee: emp } })); } catch {}
+    emitTelegram(o.storeKey || 'invoiceEdited', ctx => ({
+      ...(o.storeKey ? { store: formatSimple(o.tgTitle, [...(o.storeRows || o.rows), `🧑‍💼 المنفذ: ${tgEsc(ctx.actor || '')}`], ctx) } : {}),
+      customerId,
+      customer: formatSimple(o.tgTitle, [...o.rows, `إجمالي حسابك الآن: <b>${Number(o.debtNow).toLocaleString()} ${tgEsc(ctx.currency)}</b>`, ctx.employee ? `🧑‍💼 الموظف: ${tgEsc(ctx.employee)}` : ''], ctx),
+    }));
+  };
+
   // ميزة مفعّلة لهذا المتجر؟ (يُلغيها مالك البرنامج من لوحة التحكم: في إعدادات المتجر أو في حساب العميل)
   const featureOn = (key: 'enableTelegram' | 'enableModernDesign' | 'enableCustomerPriceChecker' | 'enableSupervisor' | 'enableEmployee' | 'enableWholesalePrice' | 'enableSpecialPrice' | 'enableAccounting' | 'enableStaff' | 'enableSessions'): boolean =>
     (stateRef.current.settings as any)?.[key] !== false && (currentUser as any)?.[key] !== false && featureTimerOk((currentUser as any)?.featureTimers, key);
@@ -2230,6 +2242,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try { localStorage.setItem('cached_pos_invoices', JSON.stringify(updated)); } catch {}
       persistTrash(nextTrash, tombs);
       saveStoreToCloud({ invoices: updated });
+      if (entry.reason === 'deleted' && !existing && inv.customerId) {
+        const readded = inv.debtApplied && inv.status !== 'returned' && inv.remainingAmount > 0 ? Number(inv.remainingAmount) : 0;
+        const debtNow = (Number(customers.find(c => c.id === inv.customerId)?.totalDebt) || 0) + readded;
+        const cur0 = settings.currency || 'د.ع';
+        notifyCustomerEvent(inv.customerId, {
+          waText: `تمت استعادة القائمة رقم ${inv.invoiceNumber} بمبلغ ${(Number(inv.total) || 0).toLocaleString('en-US')} ${cur0} إلى حسابكم.`,
+          tgTitle: '♻️ <b>استعادة قائمة إلى حسابك</b>',
+          rows: [`🧾 رقم القائمة: <code>${tgEsc(inv.invoiceNumber)}</code>`, `قيمة القائمة: <b>${(Number(inv.total) || 0).toLocaleString()} ${tgEsc(cur0)}</b>`, `المتبقي منها: <b>${(Number(inv.remainingAmount) || 0).toLocaleString()} ${tgEsc(cur0)}</b>`],
+          debtNow,
+        });
+      }
     } else if (entry.section === 'shifts') {
       const updated = [data as any as Shift, ...shifts.filter(sh => sh.id !== entry.entityId)];
       setShifts(updated);
@@ -2878,6 +2901,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     saveStoreToCloud(customersAfterDelete !== customers ? { invoices: updated, customers: customersAfterDelete } : { invoices: updated });
     broadcastSyncEvent('INVOICE_DELETED', { invoiceId: id, updatedInvoices: updated }, currentSessionId, currentUser?.uid);
+    if (inv.customerId) {
+      const debtNow = Number(customersAfterDelete.find(c => c.id === inv.customerId)?.totalDebt) || 0;
+      const cur0 = settings.currency || 'د.ع';
+      notifyCustomerEvent(inv.customerId, {
+        waText: `تم حذف القائمة رقم ${inv.invoiceNumber} بمبلغ ${(Number(inv.total) || 0).toLocaleString('en-US')} ${cur0} من حسابكم بعد تصحيح خطأ في التسجيل.`,
+        tgTitle: '🗑️ <b>حذف قائمة من حسابك</b>',
+        rows: [`🧾 رقم القائمة: <code>${tgEsc(inv.invoiceNumber)}</code>`, `قيمة القائمة: <b>${(Number(inv.total) || 0).toLocaleString()} ${tgEsc(cur0)}</b>`, 'حُذفت بعد تصحيح خطأ في التسجيل.'],
+        debtNow,
+      });
+    }
   };
 
   const archiveInvoicesByIds = (ids: string[]): number => {
@@ -3775,6 +3808,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
     updateSettings({ customerDebtEntries: entries.filter(x => x.id !== entryId) });
     logAudit('حذف دين يدوي', `${e.customerName || ''} · ${e.amount} · ${e.receiptNumber}`, getActorLabel());
+    {
+      const debtNow = Number(updatedCustomers.find(c => c.id === e.customerId)?.totalDebt) || 0;
+      const amt = Number(e.amount) || 0;
+      notifyCustomerEvent(e.customerId, {
+        waText: `تم حذف دين مضاف على حسابكم بمبلغ ${amt.toLocaleString('en-US')} ${settings.currency || 'د.ع'} (رقم ${e.receiptNumber}) بعد تصحيح خطأ في التسجيل.`,
+        tgTitle: '🗑️ <b>حذف دين من حسابك</b>',
+        rows: [`🧾 رقم: <code>${tgEsc(e.receiptNumber)}</code>`, `المبلغ المحذوف: <b>${amt.toLocaleString()} ${tgEsc(settings.currency || 'د.ع')}</b>`, ...(e.notes ? [`📝 ${tgEsc(e.notes)}`] : []), 'حُذف من ذمتك بعد تصحيح خطأ في التسجيل.'],
+        storeRows: [`👤 الزبون: ${tgEsc(e.customerName || '')}`, `🧾 رقم: <code>${tgEsc(e.receiptNumber)}</code>`, `المبلغ المحذوف: <b>${amt.toLocaleString()}</b>`, `الدين الآن: <b>${debtNow.toLocaleString()}</b>`],
+        debtNow, storeKey: 'manualDebtDeleted',
+      });
+    }
     return true;
   };
 
@@ -3806,6 +3850,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     broadcastSyncEvent('CUSTOMERS_UPDATED', { customers: updatedCustomers }, currentSessionId, currentUser?.uid);
     logAudit('إلغاء سند تسديد', `${pay.customerName || ''} · ${pay.amount} · ${pay.receiptNumber}`, getActorLabel());
+    {
+      const debtNow = Number(updatedCustomers.find(c => c.id === pay.customerId)?.totalDebt) || 0;
+      const amt = Number(pay.amount) || 0;
+      notifyCustomerEvent(pay.customerId, {
+        waText: `تم إلغاء سند التسديد ${pay.receiptNumber} بمبلغ ${amt.toLocaleString('en-US')} ${settings.currency || 'د.ع'} وإعادته إلى حسابكم بعد تصحيح خطأ في التسجيل.`,
+        tgTitle: '↩️ <b>إلغاء سند تسديد</b>',
+        rows: [`🧾 السند: <code>${tgEsc(pay.receiptNumber)}</code>`, `المبلغ الملغى: <b>${amt.toLocaleString()} ${tgEsc(settings.currency || 'د.ع')}</b>`, 'أُعيد المبلغ إلى حسابك بعد تصحيح خطأ في التسجيل.'],
+        storeRows: [`👤 الزبون: ${tgEsc(pay.customerName || '')}`, `🧾 السند: <code>${tgEsc(pay.receiptNumber)}</code>`, `المبلغ الملغى: <b>${amt.toLocaleString()}</b>`, `الدين الآن: <b>${debtNow.toLocaleString()}</b>`],
+        debtNow, storeKey: 'paymentVoided',
+      });
+    }
     return true;
   };
 
