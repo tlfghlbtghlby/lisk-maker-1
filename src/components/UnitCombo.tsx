@@ -21,9 +21,11 @@ export const UnitCombo: React.FC<{ value: string; onChange: (v: string) => void;
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }
     const place = () => {
-      const r = box.current?.getBoundingClientRect(); if (!r) return;
-      const below = window.innerHeight - r.bottom - 8; const above = r.top - 8; const up = below < 160 && above > below;
-      setPos({ left: r.left, width: r.width, maxH: Math.max(110, Math.min(220, up ? above : below)), ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+      const el = box.current; const r = el?.getBoundingClientRect(); if (!el || !r) return;
+      const z = (el.offsetWidth ? r.width / el.offsetWidth : 1) || 1; // تكبير الواجهة (zoom)
+      const vh = window.innerHeight / z;
+      const below = vh - r.bottom / z - 8; const above = r.top / z - 8; const up = below < 160 && above > below;
+      setPos({ left: r.left / z, width: r.width / z, maxH: Math.max(110, Math.min(220, up ? above : below)), ...(up ? { bottom: vh - r.top / z + 4 } : { top: r.bottom / z + 4 }) });
     };
     place();
     window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
