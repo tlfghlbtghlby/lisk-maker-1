@@ -43,13 +43,33 @@ function nextInScope(target: HTMLElement): HTMLElement | null {
   return i >= 0 && i < list.length - 1 ? list[i + 1] : null;
 }
 
-/** جدول التعديل المباشر: نفس العمود في السطر التالي */
-function nextRowCell(target: HTMLInputElement): HTMLElement | null {
-  const tid = target.getAttribute('data-testid');
-  const table = target.closest('table') || document;
-  const col = Array.from(table.querySelectorAll<HTMLInputElement>('input[data-inline-cell]')).filter((x) => x.getAttribute('data-testid') === tid && usable(x));
-  const i = col.indexOf(target);
-  return i >= 0 && i < col.length - 1 ? col[i + 1] : null;
+/** جدول التعديل المباشر: الحقل التالي داخل نفس السطر أولاً، وعند انتهاء السطر أول حقل في السطر التالي */
+function inlineRowOf(t: HTMLElement): HTMLTableRowElement | null {
+  const tr = t.closest('tr') as HTMLTableRowElement | null;
+  return tr && tr.querySelector('[data-inline-cell]') ? tr : null;
+}
+function nextRowWise(target: HTMLElement): HTMLElement | null {
+  const row = inlineRowOf(target);
+  if (!row) return null;
+  const fieldsOf = (tr: Element) => Array.from(tr.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')).filter(usable);
+  const here = fieldsOf(row);
+  const i = here.indexOf(target as any);
+  if (i >= 0 && i < here.length - 1) return here[i + 1];
+  let tr: Element | null = row.nextElementSibling;
+  while (tr) {
+    const f = tr.querySelector('[data-inline-cell]') ? fieldsOf(tr) : [];
+    if (f.length) return f[0];
+    tr = tr.nextElementSibling;
+  }
+  return null;
+}
+
+/** آخر حقل في النافذة: نحفظ صراحةً بزر الحفظ الأول في النموذج */
+function saveForm(t: HTMLElement): boolean {
+  const form = t.closest('form') as HTMLFormElement | null;
+  if (!form) return false;
+  const btn = Array.from(form.querySelectorAll<HTMLButtonElement>('button[type="submit"]')).find((b) => !b.disabled && b.getClientRects().length > 0);
+  try { form.requestSubmit(btn); return true; } catch { return false; }
 }
 
 const plainEnter = (e: KeyboardEvent) => e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && e.isTrusted;
@@ -59,28 +79,33 @@ export function installEnterNav() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
 
-  // الحقول العادية: نمنع الإجراء الافتراضي (الحفظ) وننتقل للحقل التالي؛ آخر حقل يُترك لحفظه الطبيعي
+  // الحقول العادية: ننتقل للحقل التالي؛ في آخر حقل من النموذج نحفظ صراحةً
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (!plainEnter(e) || !isEnterNavOn()) return;
     const t = e.target as HTMLElement | null;
     if (!isField(t) || t instanceof HTMLTextAreaElement) return;
     if (t instanceof HTMLInputElement && SKIP_TYPES.has(t.type)) return;
     if (t.closest('[data-no-enter-nav]') || t.closest('[data-enter-own]')) return;
-    const next = t instanceof HTMLInputElement && t.hasAttribute('data-inline-cell') ? nextRowCell(t) : nextInScope(t);
-    if (!next) return; // آخر حقل: يُنفَّذ الحفظ/الإجراء الأصلي
-    e.preventDefault();
-    e.stopPropagation();
-    focusField(next);
+    const inline = !!inlineRowOf(t);
+    const next = inline ? nextRowWise(t) : nextInScope(t);
+    if (next) { e.preventDefault(); e.stopPropagation(); focusField(next); return; }
+    if (inline) return; // آخر خلية في الجدول: يحفظها InlineCell عند Enter
+    const overlay = topmostOverlay();
+    if (overlay && overlay.contains(t) && saveForm(t)) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
-  // حقول لها Enter خاص بها (اختيار من قائمة منسدلة...): نترك فعلها يتم أولاً ثم ننتقل
+  // حقول لها Enter خاص بها (اختيار من قائمة...): نترك فعلها أولاً؛ إن لم يستهلكه ننتقل أو نحفظ
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (!plainEnter(e) || !isEnterNavOn()) return;
     const t = e.target as HTMLElement | null;
     if (!isField(t) || !t.closest('[data-enter-own]') || t.closest('[data-no-enter-nav]')) return;
     const next = nextInScope(t);
-    if (!next) return;
-    e.preventDefault(); // لا حفظ قبل آخر حقل
-    setTimeout(() => focusField(next), 0);
+    const consumed = e.defaultPrevented; // اختار عنصراً من القائمة
+    e.preventDefault();
+    if (next) { setTimeout(() => focusField(next), 0); return; }
+    if (!consumed) {
+      const overlay = topmostOverlay();
+      if (overlay && overlay.contains(t)) saveForm(t);
+    }
   }, false);
 }
