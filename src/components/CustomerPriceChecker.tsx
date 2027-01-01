@@ -538,8 +538,9 @@ export const CustomerPriceChecker: React.FC<{ storeId?: string | null }> = ({ st
           });
         }
 
-        // 2. استخراج المواد من الفواتير لضمان شمولية الأصناف
-        if (Array.isArray(foundData.invoices)) {
+        // 2. المواد من الفواتير: احتياط فقط إن لم تصل قائمة مواد المحل أصلًا.
+        //    (سابقًا كانت تُضاف دائمًا فتظهر في الموقع مواد باعها المحل ثم حذفها من مخزنه)
+        if (!Array.isArray(foundData.products) && Array.isArray(foundData.invoices)) {
           foundData.invoices.forEach((inv: any) => {
             if (Array.isArray(inv.items)) {
               inv.items.forEach((item: any) => {
